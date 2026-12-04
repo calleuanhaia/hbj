@@ -1,0 +1,262 @@
+import { DialogueLine, MangaPanelBeat } from './types';
+
+export const HOSPITAL_ARRIVAL_LINES: DialogueLine[] = [
+  {
+    id: 'ha1',
+    speaker: 'Princeton-Plainsboro ER',
+    speakerRole: 'Hospital Lobby · Chapter 1',
+    portrait: 'none',
+    memeTag: 'CHECK-IN',
+    text: 'You walked into the hospital expecting a quick checkup—only for the lobby lights to turn strangely crimson and retro 16-bit tiles to shimmer beneath your boots. Dr. Gregory House is waiting for you up north in Exam Room 2.',
+  },
+];
+
+export const HOUSE_EXAM_LINES: DialogueLine[] = [
+  {
+    id: 'p2',
+    speaker: 'Dr. Gregory House',
+    speakerRole: 'Attending Diagnostician · Initial Diagnosis',
+    portrait: 'house',
+    memeTag: 'HOUSE M.D. EXAMINATION',
+    text: 'Alright, Julia, hop on the exam table. Everybody lies—especially patients who claim "I feel totally fine, I don’t need anything for my birthday." Good news: your vitals look weirdly heroic. Bad news: standard bloodwork won’t fix this.',
+  },
+  {
+    id: 'p3',
+    speaker: 'Dr. Gregory House',
+    speakerRole: 'Attending Diagnostician · Stand Arrow',
+    portrait: 'house_arrow',
+    memeTag: 'HOUSE + STAND ARROW',
+    text: 'My initial diagnosis? I found this golden Stand Arrow in the hospital supply closet. One prick decides your fate—there are SIX possible Stands in the lottery, and you only get ONE. (Rumor says Gold Experience has a secret Requiem reaction.) Ready?',
+    choices: [
+      {
+        id: 'p3_jojo',
+        label: 'Strike a JoJo pose: "Yare yare daze, let’s roll my Stand!"',
+        statReward: { charm: 2, guts: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'Bold posture. Remember—just ONE Stand out of six, chosen purely by fate. Let’s prick that finger and see which Stand the Arrow draws!',
+      },
+      {
+        id: 'p3_ff',
+        label: '"Wait—is this a 6-way Stand gacha inside Final Fantasy?"',
+        statReward: { knowledge: 2, charm: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'Zero microtransactions, 100% medical malpractice. Step right up to the Stand Arrow Lottery!',
+      },
+      {
+        id: 'p3_lupus',
+        label: '"Just promise the Stand lottery won’t roll Lupus."',
+        statReward: { guts: 2, knowledge: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'It’s NEVER Lupus! Six legendary Stands are in the pool—and you only get ONE. Step up and spin!',
+      },
+    ],
+  },
+];
+
+export const PROLOGUE_LINES: DialogueLine[] = [
+  {
+    id: 'p5',
+    speaker: 'Shadow It’s-Never-Lupus',
+    speakerRole: 'Ridge Guardian · Mt. Differential',
+    portrait: 'lupus',
+    memeTag: 'MENACING ゴゴゴ',
+    text: 'AWOOOO! So you survived Dr. House’s Stand Arrow lottery! Nobody reaches the summit of Mt. Differential—unless you diagnose my weakness and unleash an All-Out Attack!',
+  },
+];
+
+export const INTERMISSION_LINES: DialogueLine[] = [
+  {
+    id: 'i1',
+    speaker: 'Dr. Gregory House',
+    speakerRole: 'Summit Basecamp · Whiteboard Differential',
+    portrait: 'house',
+    memeTag: 'DIFFERENTIAL DIAGNOSIS',
+    text: 'Not bad, kid. Before we push to the peak, pop quiz on my portable whiteboard: Patient arrives listening to One-Winged Angel, glowing faintly gold, and refusing birthday cake. Differential diagnosis—go!',
+    choices: [
+      {
+        id: 'i1_quiz_good',
+        label: '"Final Fantasy dramatic boss syndrome—prescribe Fire & Lightning!"',
+        statReward: { knowledge: 2, charm: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house',
+        replyText:
+          'Ding ding ding. Someone actually read ER Chart #404 instead of eating the green herbs raw. +2 Knowledge!',
+      },
+      {
+        id: 'i1_quiz_lupus',
+        label: '"Clearly it’s Lupus."',
+        statReward: { guts: 2 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house',
+        replyText:
+          'Get off my mountain. It’s NEVER Lupus—wait, why did the summit storm clouds flicker purple for a second? Take +2 Guts anyway.',
+      },
+      {
+        id: 'i1_quiz_jojo',
+        label: '"Enemy Stand User aura—needs a Requiem Arrow check."',
+        statReward: { charm: 2 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house',
+        replyText:
+          'Only works if you rolled Gold Experience, smartass—otherwise it’s just an overpriced toothpick with a feather. Still, solid instincts.',
+      },
+    ],
+  },
+  {
+    id: 'i2',
+    speaker: 'Julia',
+    speakerRole: 'Destined Stand Bearer · Basecamp Piano',
+    portrait: 'julia',
+    text: 'Wait—why is there a grand piano sitting on a snowy mountain trail? And why is Giorno’s theme echoing across the valley?',
+    choices: [
+      {
+        id: 'i2_piano',
+        label: 'Play the Il Vento d’Oro piano riff together',
+        statReward: { charm: 2, confidantRank: 9 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'You know I actually play piano. Grab the left keys—hit that iconic 3:45 JoJo drop with me and let’s charge your Stand into full Overdrive!',
+        rankUpLabel: 'PIANO DROP READY! Sync With Dr. House',
+      },
+      {
+        id: 'i2_mints',
+        label: 'Share emergency Chocobo mints & RE Herbs',
+        statReward: { guts: 2, confidantRank: 9 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'Better than hospital cafeteria coffee AND green herbs combined. Now step up to the grand piano—let’s trigger your Stand Overdrive on the 3:45 drop!',
+        rankUpLabel: 'PIANO DROP READY! Sync With Dr. House',
+      },
+      {
+        id: 'i2_roast',
+        label: '"I still bet you cheated at FF7 Chocobo racing."',
+        statReward: { knowledge: 2, confidantRank: 9 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house_arrow',
+        replyText:
+          'It’s not cheating if the gold Chocobo technically consented. Show me your finger speed on this piano before the summit boss descends!',
+        rankUpLabel: 'PIANO DROP READY! Sync With Dr. House',
+      },
+    ],
+  },
+];
+
+export const SEPHIROTH_INTRO_LINES: DialogueLine[] = [
+  {
+    id: 'i3',
+    speaker: 'One-Winged Sephiroth',
+    speakerRole: 'Summit Boss · Estuans Interius',
+    portrait: 'sephiroth',
+    memeTag: 'ONE-WINGED ANGEL × JOJO',
+    text: 'You really played Giorno’s 3:45 piano drop at full volume on my mountain?! Behold one dramatic black wing and a katana longer than a hospital bill! Show me your Overdrive, Julia!',
+  },
+];
+
+export function createHospitalExitMangaPanels(
+  standName: string
+): MangaPanelBeat[] {
+  return [
+    {
+      id: 'm1',
+      page: 1,
+      imageSrc: '/src/assets/images/manga_exit_doors_1796407306906.jpg',
+      imageAlt:
+        'Manga panel of Julia and Dr. House bursting through Princeton-Plainsboro glass doors into the snowy night',
+      speaker: 'Dr. Gregory House',
+      speechText:
+        'Hospital discharged! Walking out against medical advice is only malpractice if you don’t have a Stand.',
+      narration: 'PRINCETON-PLAINSBORO · EMERGENCY EXIT',
+      sfxKana: 'バァーン!!',
+      sfxMeaning: 'CRASH OPEN',
+      sfxColor: '#e11d48',
+    },
+    {
+      id: 'm2',
+      page: 1,
+      imageSrc: '/src/assets/images/manga_house_pose_1796407305154.jpg',
+      imageAlt:
+        'Manga close-up of Dr. House pointing his cane dramatically toward the jagged mountain summit',
+      speaker: 'Dr. Gregory House',
+      speechText:
+        'Look up there, rookie—Mt. Differential. Whatever is hiding your birthday diagnosis is waiting at the summit.',
+      sfxKana: 'ゴゴゴゴ',
+      sfxMeaning: 'MENACING',
+      sfxColor: '#9333ea',
+    },
+    {
+      id: 'm3',
+      page: 2,
+      imageSrc: '/src/assets/images/manga_julia_stand_1796407307471.jpg',
+      imageAlt:
+        'Manga dramatic low-angle pose of Julia gripping her collar with Stand energy rising behind her',
+      speaker: 'Julia',
+      speechText: `Yare yare daze... ${standName} is already itching for a fight. Lead the way, Doctor!`,
+      narration: `STAND AWAKENED: ${standName.toUpperCase()}`,
+      sfxKana: 'ドドドド',
+      sfxMeaning: 'RUMBLE',
+      sfxColor: '#b91c1c',
+    },
+    {
+      id: 'm4',
+      page: 2,
+      imageSrc: '/src/assets/images/manga_mountain_walk_1796407306948.jpg',
+      imageAlt:
+        'Wide JoJo-style manga panel of Julia and Dr. House walking heroically toward Mt. Differential under a crescent moon',
+      speaker: 'Narrator',
+      speechText:
+        'Neither blizzards, questionable Vicodin mints, nor One-Winged bosses could stop the strangest differential team alive.',
+      narration: 'THE BIZARRE ASCENT BEGINS',
+      sfxKana: 'ズズズズ',
+      sfxMeaning: 'APPROACHING',
+      sfxColor: '#d97706',
+    },
+  ];
+}
+
+export const FINALE_INTRO_LINES: DialogueLine[] = [
+  {
+    id: 'f1',
+    speaker: 'One-Winged Sephiroth',
+    speakerRole: 'Summit Shadow Vanquished',
+    portrait: 'sephiroth',
+    memeTag: 'LIMIT BREAK VICTORY',
+    text: 'No... defeated at the mountain summit?! Tell Cloud... I’m canceling the meteor... Happy Birthday, Julia...',
+  },
+  {
+    id: 'f2',
+    speaker: 'Dr. Gregory House',
+    speakerRole: 'Attending Diagnostician · Final Check',
+    portrait: 'house',
+    memeTag: 'FINAL DIAGNOSIS REVEALED',
+    text: 'Alright, moment of truth before we open the party room. For the official hospital record: what WAS your final diagnosis on top of Mt. Differential?',
+    choices: [
+      {
+        id: 'f2_awesome',
+        label: '"Critical levels of being genuinely awesome (and great friends)."',
+        statReward: { charm: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house',
+        replyText:
+          'Textbook diagnosis. Warm room, cake, and your sealed birthday card are waiting just inside. Go open it, Julia.',
+      },
+      {
+        id: 'f2_lupus',
+        label: '"Wait... check the chart one more time. Was it actually Lupus?"',
+        statReward: { guts: 1 },
+        replySpeaker: 'Dr. Gregory House',
+        replyPortrait: 'house',
+        replyText:
+          '...I hate you so much right now. Wait—why did the summit stamp turn purple?! Fine, you unlocked the cursed Lupus birthday card. Go open it.',
+        rankUpLabel: 'SECRET ENDING IV UNLOCKED: IT WAS LUPUS?!',
+      },
+    ],
+  },
+];

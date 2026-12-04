@@ -1,0 +1,121 @@
+let audioCtx: AudioContext | null = null;
+let isMuted = false;
+
+function getCtx(): AudioContext | null {
+  if (typeof window === 'undefined' || isMuted) return null;
+  if (!audioCtx) {
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioContextClass) return null;
+    audioCtx = new AudioContextClass();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+export function setAudioMuted(muted: boolean): void {
+  isMuted = muted;
+}
+
+export function getAudioMuted(): boolean {
+  return isMuted;
+}
+
+function playTone(
+  freq: number,
+  duration: number,
+  type: OscillatorType = 'triangle',
+  gainPeak = 0.08,
+  delay = 0
+): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const start = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+
+  gain.gain.setValueAtTime(0.001, start);
+  gain.gain.exponentialRampToValueAtTime(gainPeak, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.02);
+}
+
+export function playUiTick(): void {
+  playTone(620, 0.06, 'triangle', 0.05);
+}
+
+export function playSlash(): void {
+  playTone(280, 0.09, 'sawtooth', 0.07, 0);
+  playTone(170, 0.12, 'square', 0.06, 0.04);
+}
+
+export function playWeaknessHit(): void {
+  playTone(523.25, 0.1, 'sawtooth', 0.08, 0);
+  playTone(659.25, 0.1, 'sawtooth', 0.08, 0.06);
+  playTone(987.77, 0.18, 'triangle', 0.1, 0.12);
+}
+
+export function playAllOutAttack(): void {
+  const notes = [330, 440, 554.37, 659.25, 880, 1108.73];
+  notes.forEach((n, idx) => {
+    playTone(n, 0.16, 'sawtooth', 0.075, idx * 0.055);
+  });
+}
+
+export function playHeal(): void {
+  playTone(440, 0.14, 'sine', 0.07, 0);
+  playTone(554.37, 0.16, 'sine', 0.07, 0.08);
+  playTone(659.25, 0.22, 'sine', 0.08, 0.16);
+}
+
+export function playEnemyHit(): void {
+  playTone(155, 0.14, 'sawtooth', 0.08, 0);
+  playTone(110, 0.18, 'square', 0.07, 0.05);
+}
+
+export function playLevelUp(): void {
+  const chord = [392, 493.88, 587.33, 783.99];
+  chord.forEach((freq, idx) => {
+    playTone(freq, 0.25, 'triangle', 0.07, idx * 0.07);
+  });
+}
+
+export function playBirthdayFanfare(): void {
+  // Cheerful warm birthday melody cadence
+  const melody: Array<[number, number, number]> = [
+    [523.25, 0.16, 0],
+    [523.25, 0.16, 0.18],
+    [587.33, 0.28, 0.36],
+    [523.25, 0.28, 0.66],
+    [698.46, 0.28, 0.96],
+    [659.25, 0.45, 1.26],
+  ];
+  melody.forEach(([freq, dur, delay]) => {
+    playTone(freq, dur, 'triangle', 0.08, delay);
+  });
+}
+
+export function playToBeContinuedChime(): void {
+  const riff: Array<[number, number, number]> = [
+    [329.63, 0.14, 0],
+    [369.99, 0.14, 0.11],
+    [392.0, 0.16, 0.22],
+    [493.88, 0.22, 0.34],
+    [659.25, 0.45, 0.48],
+  ];
+  riff.forEach(([freq, dur, delay]) => {
+    playTone(freq, dur, 'triangle', 0.085, delay);
+  });
+}

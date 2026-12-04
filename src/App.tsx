@@ -1,0 +1,573 @@
+import { useCallback, useEffect, useState } from 'react';
+import { GAME_ASSETS } from './components/AssetImage';
+import { BattleArena } from './components/BattleArena';
+import { BirthdayFinale } from './components/BirthdayFinale';
+import { DialogueScene } from './components/DialogueScene';
+import { GameHud } from './components/GameHud';
+import { HospitalExplore } from './components/HospitalExplore';
+import { JoJoMangaCutscene } from './components/JoJoMangaCutscene';
+import { PianoRhythmBattle } from './components/PianoRhythmBattle';
+import { ReInventoryModal, UseSlotOutcome } from './components/ReInventoryModal';
+import { StandLotteryModal } from './components/StandLotteryModal';
+import { StatusModal } from './components/StatusModal';
+import { TitleScreen } from './components/TitleScreen';
+import {
+  getAudioMuted,
+  playAllOutAttack,
+  playHeal,
+  playLevelUp,
+  playUiTick,
+  setAudioMuted,
+} from './game/audio';
+import {
+  applyInventoryEffectToBattle,
+  applyStatReward,
+  createBattleState,
+  createInitialStats,
+} from './game/combatEngine';
+import {
+  ALL_ENDING_IDS,
+  loadUnlockedEndings,
+  resolveVictoryEnding,
+  saveUnlockedEnding,
+} from './game/endings';
+import {
+  addInventoryItem,
+  combineInventorySlots,
+  createInitialInventory,
+  moveInventorySlot,
+  ReInventoryItem,
+  ReItemId,
+  useInventorySlot,
+} from './game/inventory';
+import {
+  FINALE_INTRO_LINES,
+  HOSPITAL_ARRIVAL_LINES,
+  HOUSE_EXAM_LINES,
+  INTERMISSION_LINES,
+  PROLOGUE_LINES,
+  SEPHIROTH_INTRO_LINES,
+} from './game/storyData';
+import {
+  BattleState,
+  ChapterStage,
+  EndingId,
+  GameShellState,
+  SocialStats,
+  StandId,
+} from './game/types';
+
+export default function App() {
+  const [shellState, setShellState] = useState<GameShellState>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1' ||
+      params.get('finale') === '1' ||
+      params.get('cutscene') === '1' ||
+      params.get('rhythm') === '1'
+      ? 'playing'
+      : 'title';
+  });
+
+  const [stage, setStage] = useState<ChapterStage>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('finale') === '1') return 'FINALE';
+    if (params.get('cutscene') === '1') return 'HOSPITAL_EXIT_CUTSCENE';
+    if (params.get('rhythm') === '1') return 'PIANO_RHYTHM';
+    if (params.get('hospital') === '1') return 'HOSPITAL_EXPLORE';
+    return 'PROLOGUE';
+  });
+
+  const [finaleSubPhase, setFinaleSubPhase] = useState<'intro' | 'card'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('finale') === '1' ? 'card' : 'intro';
+  });
+
+  const [stats, setStats] = useState<SocialStats>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('finale') === '1') {
+      return { charm: 6, guts: 5, knowledge: 5, confidantRank: 10 };
+    }
+    return createInitialStats();
+  });
+  const [hasSeenHouse, setHasSeenHouse] = useState(false);
+  const [hasShownChapterBanner, setHasShownChapterBanner] = useState(false);
+  const [drawnStandId, setDrawnStandId] = useState<StandId | null>(null);
+  const [collectedIds, setCollectedIds] = useState<string[]>([]);
+  const [standOverdrive, setStandOverdrive] = useState(false);
+  const [inventory, setInventory] = useState<Array<ReInventoryItem | null>>(
+    createInitialInventory
+  );
+  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
+  const [battle, setBattle] = useState<BattleState | null>(null);
+  const [totalAllOuts, setTotalAllOuts] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('finale') === '1' ? 3 : 0;
+  });
+  const [totalDamage, setTotalDamage] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('finale') === '1' ? 580 : 0;
+  });
+  const [pickedLupusFinale, setPickedLupusFinale] = useState(false);
+  const [currentEndingId, setCurrentEndingId] = useState<EndingId>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('ending');
+    if (q && ALL_ENDING_IDS.includes(q as EndingId)) {
+      return q as EndingId;
+    }
+    return 'differential_cure';
+  });
+  const [unlockedEndings, setUnlockedEndings] = useState<EndingId[]>(() => {
+    const existing = loadUnlockedEndings();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('finale') === '1') {
+      const q = params.get('ending');
+      const target: EndingId =
+        q && ALL_ENDING_IDS.includes(q as EndingId)
+          ? (q as EndingId)
+          : 'differential_cure';
+      return saveUnlockedEnding(target);
+    }
+    return existing;
+  });
+  const [isMuted, setIsMuted] = useState(getAudioMuted());
+
+  useEffect(() => {
+    if (stage === 'FINALE' && finaleSubPhase === 'card' && shellState === 'playing') {
+      document.body.dataset.state = 'gameover';
+      return;
+    }
+    if (battle?.outcome === 'defeat' && shellState === 'playing') {
+      document.body.dataset.state = 'gameover';
+      return;
+    }
+    document.body.dataset.state = shellState;
+  }, [shellState, stage, finaleSubPhase, battle?.outcome]);
+
+  const startNewRun = useCallback(() => {
+    const freshStats = createInitialStats();
+    setStats(freshStats);
+    setHasSeenHouse(false);
+    setHasShownChapterBanner(false);
+    setDrawnStandId(null);
+    setCollectedIds([]);
+    setStandOverdrive(false);
+    setPickedLupusFinale(false);
+    setCurrentEndingId('differential_cure');
+    setInventory(createInitialInventory());
+    setIsInventoryOpen(false);
+    setBattle(null);
+    setTotalAllOuts(0);
+    setTotalDamage(0);
+    setFinaleSubPhase('intro');
+    setStage('PROLOGUE');
+    setShellState('playing');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const next = !isMuted;
+    setAudioMuted(next);
+    setIsMuted(next);
+    if (!next) {
+      playUiTick();
+    }
+  }, [isMuted]);
+
+  const handleTogglePause = useCallback(() => {
+    setShellState((prev) => {
+      if (prev === 'playing') return 'paused';
+      if (prev === 'paused') return 'playing';
+      return prev;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (shellState === 'title') return;
+      if (isInventoryOpen) return;
+
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handleTogglePause();
+      } else if (e.key.toLowerCase() === 'i' && stage !== 'FINALE') {
+        e.preventDefault();
+        playUiTick();
+        setIsInventoryOpen(true);
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        handleToggleMute();
+      } else if (e.key.toLowerCase() === 'r' && shellState === 'paused') {
+        e.preventDefault();
+        startNewRun();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    shellState,
+    stage,
+    isInventoryOpen,
+    handleTogglePause,
+    handleToggleMute,
+    startNewRun,
+  ]);
+
+  const handleApplyReward = useCallback((reward?: Partial<SocialStats>) => {
+    setStats((prev) => applyStatReward(prev, reward));
+  }, []);
+
+  const startBattle = useCallback(
+    (
+      battleId: 'lupus' | 'sephiroth',
+      currentStats: SocialStats,
+      standId: StandId,
+      overdrive: boolean
+    ) => {
+      setBattle(createBattleState(battleId, currentStats, standId, overdrive));
+      setStage(battleId === 'lupus' ? 'BATTLE_1' : 'BATTLE_2');
+    },
+    []
+  );
+
+  const handlePickupItem = useCallback((spotId: string, itemId: ReItemId) => {
+    setCollectedIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
+    setInventory((prev) => addInventoryItem(prev, itemId).items);
+  }, []);
+
+  const handleUseInventorySlot = useCallback(
+    (slotIdx: number): UseSlotOutcome => {
+      const inBattle = Boolean(battle && battle.outcome === 'ongoing');
+      const currentStand = battle ? battle.player.activeStandId : drawnStandId;
+      const result = useInventorySlot(inventory, slotIdx, inBattle, currentStand);
+      setInventory(result.items);
+
+      if (result.evolveToRequiem) {
+        setDrawnStandId('gold_experience_requiem');
+        setStandOverdrive(true);
+        playAllOutAttack();
+        playLevelUp();
+      } else if (result.hpRestore || result.spRestore || result.fullHp) {
+        playHeal();
+      } else {
+        playUiTick();
+      }
+
+      if (
+        battle &&
+        (result.hpRestore ||
+          result.spRestore ||
+          result.fullHp ||
+          result.evolveToRequiem)
+      ) {
+        setBattle((prev) =>
+          prev
+            ? applyInventoryEffectToBattle(prev, {
+                hpRestore: result.hpRestore,
+                spRestore: result.spRestore,
+                fullHp: result.fullHp,
+                evolveToRequiem: result.evolveToRequiem,
+                message: result.message,
+              })
+            : prev
+        );
+      }
+
+      return {
+        message: result.message,
+        houseRejectionQuote: result.houseRejectionQuote,
+        evolvedToRequiem: result.evolveToRequiem,
+      };
+    },
+    [inventory, battle, drawnStandId]
+  );
+
+  const handleCombineInventorySlots = useCallback(
+    (sourceIdx: number, targetIdx: number): string => {
+      const result = combineInventorySlots(inventory, sourceIdx, targetIdx);
+      setInventory(result.items);
+      if (result.items[sourceIdx]?.id === 'requiem_arrow') {
+        playLevelUp();
+      } else {
+        playUiTick();
+      }
+      return result.message;
+    },
+    [inventory]
+  );
+
+  const handleMoveInventorySlot = useCallback(
+    (fromIdx: number, toIdx: number): string => {
+      const result = moveInventorySlot(inventory, fromIdx, toIdx);
+      setInventory(result.items);
+      playUiTick();
+      return result.message;
+    },
+    [inventory]
+  );
+
+  if (shellState === 'title') {
+    return (
+      <TitleScreen
+        unlockedEndingsCount={unlockedEndings.length}
+        onStart={startNewRun}
+      />
+    );
+  }
+
+  const resolvedStandId: StandId = drawnStandId ?? 'star_platinum';
+  const fallbackMaxHp = 150 + stats.guts * 8 + (standOverdrive ? 25 : 0);
+  const fallbackMaxSp = 70 + stats.knowledge * 6 + (standOverdrive ? 20 : 0);
+
+  return (
+    <div className="min-h-screen bg-[#0e1016] text-[#f8f6f0]">
+      <GameHud
+        stage={stage}
+        stats={stats}
+        isMuted={isMuted}
+        onToggleMute={handleToggleMute}
+        onOpenInventory={() => {
+          playUiTick();
+          setIsInventoryOpen(true);
+        }}
+        onPause={handleTogglePause}
+        onRestart={startNewRun}
+      />
+
+      {stage === 'PROLOGUE' && (
+        <DialogueScene
+          lines={HOSPITAL_ARRIVAL_LINES}
+          backdropSrc={GAME_ASSETS.titleBg}
+          onApplyReward={handleApplyReward}
+          onComplete={() => setStage('HOSPITAL_EXPLORE')}
+          continueLabel="Enter Hospital"
+        />
+      )}
+
+      {stage === 'HOSPITAL_EXPLORE' && (
+        <HospitalExplore
+          hasSeenHouse={hasSeenHouse}
+          hasShownChapterBanner={hasShownChapterBanner}
+          collectedIds={collectedIds}
+          isPaused={shellState === 'paused'}
+          isInventoryOpen={isInventoryOpen}
+          onChapterBannerShown={() => setHasShownChapterBanner(true)}
+          onMeetHouse={() => {
+            if (!hasSeenHouse) {
+              setStage('HOUSE_EXAM');
+            } else {
+              setStage('HOUSE_EXAM');
+            }
+          }}
+          onPickupItem={handlePickupItem}
+          onStartAdventure={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
+        />
+      )}
+
+      {stage === 'HOUSE_EXAM' && (
+        <DialogueScene
+          lines={HOUSE_EXAM_LINES}
+          backdropSrc={GAME_ASSETS.titleBg}
+          onApplyReward={handleApplyReward}
+          onComplete={() => {
+            if (!drawnStandId) {
+              setStage('STAND_LOTTERY');
+            } else {
+              setStage('HOSPITAL_EXPLORE');
+            }
+          }}
+          continueLabel={drawnStandId ? 'Return to Hospital' : 'Spin Stand Arrow Lottery!'}
+        />
+      )}
+
+      {stage === 'STAND_LOTTERY' && (
+        <StandLotteryModal
+          onClaimStand={(standId) => {
+            setDrawnStandId(standId);
+            setHasSeenHouse(true);
+            setInventory((prev) => addInventoryItem(prev, 'stand_arrow').items);
+            playLevelUp();
+            setStage('HOSPITAL_EXPLORE');
+          }}
+        />
+      )}
+
+      {stage === 'HOSPITAL_EXIT_CUTSCENE' && (
+        <JoJoMangaCutscene
+          standId={resolvedStandId}
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onComplete={() => setStage('BATTLE_INTRO')}
+        />
+      )}
+
+      {stage === 'BATTLE_INTRO' && (
+        <DialogueScene
+          lines={PROLOGUE_LINES}
+          backdropSrc={GAME_ASSETS.titleBg}
+          onApplyReward={handleApplyReward}
+          onComplete={() =>
+            startBattle('lupus', stats, resolvedStandId, standOverdrive)
+          }
+          continueLabel="Engage Shadow!"
+        />
+      )}
+
+      {(stage === 'BATTLE_1' || stage === 'BATTLE_2') && battle && (
+        <BattleArena
+          battle={battle}
+          stats={stats}
+          isPaused={shellState === 'paused'}
+          isInventoryOpen={isInventoryOpen}
+          onOpenInventory={() => {
+            playUiTick();
+            setIsInventoryOpen(true);
+          }}
+          onUpdateBattle={setBattle}
+          onVictoryProceed={(summary) => {
+            setTotalAllOuts((prev) => prev + summary.allOutCount);
+            setTotalDamage((prev) => prev + summary.damageDealt);
+            if (stage === 'BATTLE_1') {
+              setBattle(null);
+              setStage('INTERMISSION');
+            } else {
+              setBattle(null);
+              setFinaleSubPhase('intro');
+              setStage('FINALE');
+            }
+          }}
+          onRetryBattle={() =>
+            startBattle(
+              stage === 'BATTLE_1' ? 'lupus' : 'sephiroth',
+              stats,
+              resolvedStandId,
+              standOverdrive
+            )
+          }
+          onRestartGame={startNewRun}
+          onLupusDischargeEnding={() => {
+            setBattle(null);
+            setPickedLupusFinale(true);
+            setCurrentEndingId('lupus_discharge');
+            setUnlockedEndings(saveUnlockedEnding('lupus_discharge'));
+            setFinaleSubPhase('card');
+            setStage('FINALE');
+          }}
+        />
+      )}
+
+      {stage === 'INTERMISSION' && (
+        <DialogueScene
+          lines={INTERMISSION_LINES}
+          backdropSrc={GAME_ASSETS.titleBg}
+          onApplyReward={handleApplyReward}
+          onUnlockRequiem={() => setStandOverdrive(true)}
+          onComplete={() => setStage('PIANO_RHYTHM')}
+          continueLabel="Hit the Basecamp Piano!"
+        />
+      )}
+
+      {stage === 'PIANO_RHYTHM' && (
+        <PianoRhythmBattle
+          standId={resolvedStandId}
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onComplete={(reward) => {
+            setStats((prev) =>
+              applyStatReward(prev, {
+                charm: reward.charmBonus,
+                knowledge: reward.knowledgeBonus,
+                guts: reward.gutsBonus,
+              })
+            );
+            setStandOverdrive(true);
+            playLevelUp();
+            setStage('BOSS_INTRO');
+          }}
+        />
+      )}
+
+      {stage === 'BOSS_INTRO' && (
+        <DialogueScene
+          lines={SEPHIROTH_INTRO_LINES}
+          backdropSrc={GAME_ASSETS.titleBg}
+          onApplyReward={handleApplyReward}
+          onComplete={() =>
+            startBattle('sephiroth', stats, resolvedStandId, true)
+          }
+          continueLabel="Face Summit Boss!"
+        />
+      )}
+
+      {stage === 'FINALE' && finaleSubPhase === 'intro' && (
+        <DialogueScene
+          lines={FINALE_INTRO_LINES}
+          backdropSrc={GAME_ASSETS.finaleCake}
+          onApplyReward={handleApplyReward}
+          onChoicePicked={(choiceId) => {
+            if (choiceId === 'f2_lupus') {
+              setPickedLupusFinale(true);
+            }
+          }}
+          onComplete={() => {
+            const resolved = resolveVictoryEnding({
+              standId: resolvedStandId,
+              collectedCount: collectedIds.length,
+              pickedLupusFinale,
+            });
+            setCurrentEndingId(resolved);
+            setUnlockedEndings(saveUnlockedEnding(resolved));
+            setFinaleSubPhase('card');
+          }}
+          continueLabel="Approach Birthday Table"
+        />
+      )}
+
+      {stage === 'FINALE' && finaleSubPhase === 'card' && (
+        <BirthdayFinale
+          endingId={currentEndingId}
+          unlockedEndings={unlockedEndings}
+          drawnStandId={drawnStandId}
+          stats={stats}
+          totalAllOuts={totalAllOuts}
+          totalDamage={totalDamage}
+          onPlayAgain={startNewRun}
+        />
+      )}
+
+      {isInventoryOpen && (
+        <ReInventoryModal
+          items={inventory}
+          hp={battle ? battle.player.hp : fallbackMaxHp}
+          maxHp={battle ? battle.player.maxHp : fallbackMaxHp}
+          sp={battle ? battle.player.sp : fallbackMaxSp}
+          maxSp={battle ? battle.player.maxSp : fallbackMaxSp}
+          activeStandId={battle ? battle.player.activeStandId : drawnStandId}
+          requiemOverdrive={
+            battle ? battle.player.requiemOverdrive : standOverdrive
+          }
+          inBattle={Boolean(battle && battle.outcome === 'ongoing')}
+          onUseSlot={handleUseInventorySlot}
+          onCombineSlots={handleCombineInventorySlots}
+          onMoveSlot={handleMoveInventorySlot}
+          onClose={() => {
+            playUiTick();
+            setIsInventoryOpen(false);
+          }}
+        />
+      )}
+
+      {shellState === 'paused' && (
+        <StatusModal
+          stats={stats}
+          onResume={() => setShellState('playing')}
+          onRestart={startNewRun}
+          onTitle={() => {
+            setBattle(null);
+            setIsInventoryOpen(false);
+            setShellState('title');
+          }}
+        />
+      )}
+    </div>
+  );
+}
