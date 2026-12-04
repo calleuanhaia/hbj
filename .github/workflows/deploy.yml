@@ -29,6 +29,8 @@ jobs:
           node-version: "20"
 
       - name: Install and build
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           npm install --legacy-peer-deps
           npm run build
