@@ -14,12 +14,12 @@ export const ENDINGS: Record<EndingId, EndingDefinition> = {
   requiem_true: {
     id: 'requiem_true',
     roman: 'ENDING I',
-    title: 'Golden Requiem Diagnosis',
-    subtitle: 'Secret True Ending · Return to Zero',
+    title: 'Golden Requiem & Infinite Spin',
+    subtitle: 'Secret True Evolution Ending · Return to Zero / Saint’s Corpse',
     accentColor: '#f59e0b',
     epilogueLead:
-      'By awakening normal Gold Experience and fusing the Stand Arrow with a Chocobo Feather into the Requiem Arrow, you nullified Sephiroth’s meteor before it ever existed. Even Dr. House stood speechless—then quietly slid a golden birthday envelope across the table.',
-    hint: 'Draw Gold Experience, loot the Chocobo Feather, craft the Requiem Arrow, and win.',
+      'By awakening your Stand’s ultimate secret evolution—fusing the Requiem Arrow with Gold Experience or assembling all 7 Saint’s Corpse fragments in the Steel Ball Run Horse Race for Tusk Act 4 or D4C: Love Train—you shattered Sephiroth’s meteor in timeless style. Even Dr. House stood speechless, then quietly slid a golden birthday envelope across the table.',
+    hint: 'Evolve Gold Experience to Requiem, OR grab the Steel Ball early, draw Tusk or D4C, collect all 7 Saint’s Corpse parts in the Horse Race, and win.',
   },
   differential_cure: {
     id: 'differential_cure',
@@ -39,7 +39,7 @@ export const ENDINGS: Record<EndingId, EndingDefinition> = {
     accentColor: '#fb7185',
     epilogueLead:
       'You ignored almost every herb, mint, and medical chart in Princeton-Plainsboro, climbed an entire snowy mountain anyway, and defeated Sephiroth on pure stubbornness. House is furious—and deeply impressed.',
-    hint: 'Win with 0 or 1 hospital pickups and no Requiem evolution.',
+    hint: 'Win with 0 or 1 hospital pickups and no secret Stand evolution.',
   },
   lupus_discharge: {
     id: 'lupus_discharge',
@@ -68,7 +68,11 @@ export function resolveVictoryEnding(params: {
   if (params.pickedLupusFinale) {
     return 'lupus_discharge';
   }
-  if (params.standId === 'gold_experience_requiem') {
+  if (
+    params.standId === 'gold_experience_requiem' ||
+    params.standId === 'tusk_act_4' ||
+    params.standId === 'd4c_love_train'
+  ) {
     return 'requiem_true';
   }
   if (params.collectedCount >= 2) {

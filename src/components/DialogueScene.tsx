@@ -1,27 +1,32 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { AssetImage, GAME_ASSETS, getHouseAsset } from './AssetImage';
 import { DialogueChoice, DialogueLine, SocialStats } from '../game/types';
 import { playLevelUp, playUiTick } from '../game/audio';
 
 interface DialogueSceneProps {
   lines: DialogueLine[];
   backdropSrc: string;
+  hasSteelBall?: boolean;
   onApplyReward: (reward?: Partial<SocialStats>) => void;
   onUnlockRequiem?: () => void;
   onChoicePicked?: (choiceId: string) => void;
   onComplete: () => void;
   continueLabel?: string;
+  isBlocked?: boolean;
 }
 
-function getPortraitSrc(portrait: DialogueLine['portrait']): string | null {
+function getPortraitSrc(
+  portrait: DialogueLine['portrait'],
+  hasSteelBall: boolean
+): string | null {
   switch (portrait) {
     case 'julia':
       return GAME_ASSETS.julia;
     case 'house':
-      return GAME_ASSETS.house;
+      return getHouseAsset('house', hasSteelBall);
     case 'house_arrow':
-      return GAME_ASSETS.houseArrow;
+      return getHouseAsset('houseArrow', hasSteelBall);
     case 'lupus':
       return GAME_ASSETS.lupus;
     case 'sephiroth':
@@ -34,20 +39,24 @@ function getPortraitSrc(portrait: DialogueLine['portrait']): string | null {
 export function DialogueScene({
   lines,
   backdropSrc,
+  hasSteelBall = false,
   onApplyReward,
   onUnlockRequiem,
   onChoicePicked,
   onComplete,
   continueLabel = 'Continue',
+  isBlocked = false,
 }: DialogueSceneProps) {
   const [lineIndex, setLineIndex] = useState(0);
   const [activeReply, setActiveReply] = useState<DialogueChoice | null>(null);
 
-  // Reset local index whenever the lines array changes (e.g. Prologue -> Intermission)
+  const linesSignature = lines.map((l) => l.id).join('|');
+
+  // Reset local index only when the dialogue scene's line sequence actually changes
   useEffect(() => {
     setLineIndex(0);
     setActiveReply(null);
-  }, [lines]);
+  }, [linesSignature]);
 
   const currentLine = lines[lineIndex];
   const isLastLine = lineIndex >= lines.length - 1;
@@ -79,6 +88,7 @@ export function DialogueScene({
   };
 
   useEffect(() => {
+    if (isBlocked) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (hasPendingChoices) return;
       if (e.key === 'Enter' || e.key === ' ') {
@@ -96,7 +106,8 @@ export function DialogueScene({
   const displayedRole = activeReply ? 'Confidant Response' : currentLine.speakerRole;
   const displayedText = activeReply ? activeReply.replyText : currentLine.text;
   const portraitSrc = getPortraitSrc(
-    activeReply ? activeReply.replyPortrait : currentLine.portrait
+    activeReply ? activeReply.replyPortrait : currentLine.portrait,
+    hasSteelBall
   );
 
   return (

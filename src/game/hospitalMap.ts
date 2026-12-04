@@ -9,6 +9,7 @@ export type TileKind =
   | 'bed'
   | 'plant'
   | 'mri'
+  | 'locker'
   | 'exit';
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
@@ -25,25 +26,34 @@ export interface HospitalHotspot {
   dialogText?: string;
 }
 
-// 16 cols x 11 rows top-down hospital layout
-// W = wall, . = clinical floor, H = hallway tile, C = carpet, D = desk, B = bed, P = plant, M = MRI, E = mountain exit
+// 20 cols x 13 rows top-down multi-room hospital layout
+// Rooms:
+//  - Top-Left (cols 1-4, rows 1-3): Pharmacy & Bio Lab
+//  - Top-Center (cols 6-10, rows 1-3): Records & Locker Room (L = lockers)
+//  - Top-Right (cols 12-18, rows 1-3): Exam Room 2 (House + Mountain Portal)
+//  - Center (cols 1-18, rows 5-6): Main East-West Corridor
+//  - Bottom-Left (cols 1-4, rows 8-11): Exam Room 1
+//  - Bottom-Center (cols 6-13, rows 8-11): Waiting Lobby
+//  - Bottom-Right (cols 15-18, rows 8-11): Radiology & Spin Research Wing
 const RAW_MAP = [
-  'WWWWWWWWWWWWWWWW',
-  'W...D..W..B..MEW',
-  'W......W.......W',
-  'W.P....HHHHHH..W',
-  'W...DD.HHHHHH..W',
-  'WWW..W.HHHHHH..W',
-  'W....HHHHHHHH..W',
-  'W.B..HHHHHHHHP.W',
-  'W....CCHHHHCC..W',
-  'W.P..CCHHHHCC..W',
-  'WWWWWWWWWWWWWWWW',
+  'WWWWWWWWWWWWWWWWWWWW',
+  'W.D..W.LL..W..B...EW',
+  'W....W.....W.......W',
+  'W.P..W.....W.......W',
+  'WWW.WW.WW.WWW.WW.WWW',
+  'W...HHHHHHHHHHHH...W',
+  'W...HHHHHHHHHHHH...W',
+  'WWW.WW.HHHHHH.WW.WWW',
+  'W.B..W.CCHHCC.W..M.W',
+  'W....W.CCHHCC.W....W',
+  'W.DD.W.CCHHCC.W.P..W',
+  'W.P..W........W....W',
+  'WWWWWWWWWWWWWWWWWWWW',
 ];
 
 export const MAP_COLS = RAW_MAP[0].length;
 export const MAP_ROWS = RAW_MAP.length;
-export const TILE_SIZE = 48;
+export const TILE_SIZE = 46;
 
 export function parseTile(ch: string): TileKind {
   switch (ch) {
@@ -61,6 +71,8 @@ export function parseTile(ch: string): TileKind {
       return 'plant';
     case 'M':
       return 'mri';
+    case 'L':
+      return 'locker';
     case 'E':
       return 'exit';
     default:
@@ -78,6 +90,7 @@ export const SOLID_TILES = new Set<TileKind>([
   'bed',
   'plant',
   'mri',
+  'locker',
 ]);
 
 export function isTileWalkable(col: number, row: number): boolean {
@@ -87,16 +100,16 @@ export function isTileWalkable(col: number, row: number): boolean {
   return !SOLID_TILES.has(HOSPITAL_GRID[row][col]);
 }
 
-export const HOUSE_TILE = { x: 11, y: 2 };
+export const HOUSE_TILE = { x: 15, y: 2 };
 
 export function canMoveRect(
   px: number,
   py: number,
-  radius = 14
+  radius = 13
 ): boolean {
   const houseCx = HOUSE_TILE.x * TILE_SIZE + TILE_SIZE / 2;
   const houseCy = HOUSE_TILE.y * TILE_SIZE + TILE_SIZE / 2;
-  if (Math.abs(px - houseCx) < 26 && Math.abs(py - houseCy) < 26) {
+  if (Math.abs(px - houseCx) < 25 && Math.abs(py - houseCy) < 25) {
     return false;
   }
 
@@ -113,66 +126,132 @@ export function canMoveRect(
   });
 }
 
+export function getHospitalRoomName(px: number, py: number): string {
+  const col = Math.floor(px / TILE_SIZE);
+  const row = Math.floor(py / TILE_SIZE);
+
+  if (row <= 4) {
+    if (col <= 5) return 'Pharmacy & Bio Lab';
+    if (col <= 11) return 'Records & Locker Room';
+    return 'Exam Room 2 (Dr. House)';
+  }
+  if (row <= 7) {
+    return 'Main Hospital Corridor';
+  }
+  if (col <= 5) return 'Exam Room 1';
+  if (col <= 14) return 'Waiting Lobby';
+  return 'Radiology & Spin Wing';
+}
+
 export const HOSPITAL_HOTSPOTS: HospitalHotspot[] = [
   {
     id: 'dr_house',
     title: 'Dr. Gregory House',
-    x: 11,
+    x: 15,
     y: 2,
     kind: 'house',
   },
   {
     id: 'pickup_red_herb',
     title: 'Red Herb',
-    x: 2,
-    y: 9,
+    x: 6,
+    y: 11,
     kind: 'pickup',
     itemId: 'red_herb',
     dialogText:
-      'Found a RED HERB tucked behind the waiting room fern! Try combining it with a Green Herb in your RE Case.',
+      'Found a RED HERB tucked in the Waiting Lobby! Combine it with your Green Herb in the RE Case.',
   },
   {
     id: 'pickup_feather',
     title: 'Chocobo Feather',
     x: 1,
-    y: 7,
+    y: 9,
     kind: 'pickup',
     itemId: 'chocobo_feather',
     dialogText:
-      'Found a gleaming CHOCOBO FEATHER on the exam bed! House insists it came from Gold Saucer.',
-  },
-  {
-    id: 'pickup_mints',
-    title: 'House’s Tic-Tac Mints',
-    x: 4,
-    y: 1,
-    kind: 'pickup',
-    itemId: 'vicodin_mints',
-    dialogText:
-      'Found HOUSE’S TIC-TAC MINTS on the nurse’s station! Restores +35 SP in battle.',
+      'Found a gleaming CHOCOBO FEATHER in Exam Room 1! House insists it came from Gold Saucer.',
   },
   {
     id: 'pickup_chart',
     title: 'ER Chart #404',
-    x: 4,
-    y: 4,
+    x: 3,
+    y: 9,
     kind: 'pickup',
     itemId: 'er_chart',
     dialogText:
       'Picked up ER CHART #404! "Notes: Lupus crossed out 47 times. Ridge Shadow weak to Elec; Summit Boss weak to Fire & Elec."',
   },
   {
+    id: 'pickup_mints',
+    title: 'House’s Tic-Tac Mints',
+    x: 3,
+    y: 1,
+    kind: 'pickup',
+    itemId: 'vicodin_mints',
+    dialogText:
+      'Found HOUSE’S TIC-TAC MINTS in the Pharmacy! Restores +35 SP in battle.',
+  },
+  {
+    id: 'pickup_tetanus_report',
+    title: 'Zero-Tetanus Bio-Assay',
+    x: 1,
+    y: 2,
+    kind: 'pickup',
+    itemId: 'tetanus_report',
+    dialogText:
+      'Found ZERO-TETANUS BIO-ASSAY in the Bio Lab! Toxicology proves 0% Clostridium tetani spores and zero lockjaw toxin. Crucial courtroom proof!',
+  },
+  {
+    id: 'pickup_never_lupus_note',
+    title: 'Locker #7 ("It’s Never Lupus")',
+    x: 7,
+    y: 1,
+    kind: 'pickup',
+    itemId: 'never_lupus_note',
+    dialogText:
+      'Opened Locker #7 and found a folded paper inside! Written in bold crimson ink: "IT’S NEVER LUPUS — Dr. House." Added to your Case as courtroom proof!',
+  },
+  {
+    id: 'inspect_locker_8',
+    title: 'Locker #8',
+    x: 8,
+    y: 1,
+    kind: 'inspect',
+    dialogText:
+      'Locker #8 is stuffed with decoy Tic-Tac bottles and a counterfeit horse-racing pass signed "Johnny H."',
+  },
+  {
+    id: 'pickup_stand_scan',
+    title: 'Spectral Aura EEG Scan',
+    x: 16,
+    y: 9,
+    kind: 'pickup',
+    itemId: 'stand_scan',
+    dialogText:
+      'Collected SPECTRAL AURA EEG SCAN! Imaging captures a towering Stand silhouette beside Julia—invisible to non-Stand normies. Proves you awakened a special power!',
+  },
+  {
+    id: 'pickup_steel_ball',
+    title: 'Gyro’s Steel Ball',
+    x: 18,
+    y: 11,
+    kind: 'pickup',
+    itemId: 'steel_ball',
+    dialogText:
+      'FOUND GYRO’S STEEL BALL!! Golden Spin surges through the clinic—Dr. House unlocked his JOHNNY JOESTAR SKIN, Dance With Steel Ball Run is armed, and if you haven’t spun House’s Stand Arrow yet, the Steel Ball Run Stands await!',
+  },
+  {
     id: 'inspect_mri',
     title: 'MRI Machine',
-    x: 13,
-    y: 1,
+    x: 17,
+    y: 8,
     kind: 'inspect',
     dialogText:
       'The MRI machine is humming to One-Winged Angel. Somebody taped a sticky note: "NO METAL KATANAS NEAR MAGNETS."',
   },
   {
-    id: 'inspect_plant',
-    title: 'Suspicious Waiting Room Plant',
+    id: 'inspect_plant_pharmacy',
+    title: 'Pharmacy Fern',
     x: 2,
     y: 3,
     kind: 'inspect',
@@ -182,20 +261,20 @@ export const HOSPITAL_HOTSPOTS: HospitalHotspot[] = [
   {
     id: 'mountain_exit',
     title: 'Portal to Mt. Differential',
-    x: 14,
+    x: 18,
     y: 1,
     kind: 'exit',
   },
 ];
 
 export const INITIAL_PLAYER_POS = {
-  x: 8 * TILE_SIZE + TILE_SIZE / 2,
-  y: 8 * TILE_SIZE + TILE_SIZE / 2,
+  x: 10 * TILE_SIZE + TILE_SIZE / 2,
+  y: 10 * TILE_SIZE + TILE_SIZE / 2,
   dir: 'up' as Direction,
 };
 
 export const HOUSE_RETURN_POS = {
-  x: 11 * TILE_SIZE + TILE_SIZE / 2,
+  x: 15 * TILE_SIZE + TILE_SIZE / 2,
   y: 3 * TILE_SIZE + TILE_SIZE / 2,
   dir: 'up' as Direction,
 };
@@ -224,7 +303,7 @@ export function findNearbyHotspot(
     const distToFacing = Math.hypot(cx - targetX, cy - targetY);
     const effectiveDist = Math.min(distToPlayer, distToFacing);
 
-    if (effectiveDist <= 60 && effectiveDist < bestDist) {
+    if (effectiveDist <= 58 && effectiveDist < bestDist) {
       bestDist = effectiveDist;
       best = spot;
     }

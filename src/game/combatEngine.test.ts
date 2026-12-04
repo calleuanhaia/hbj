@@ -11,8 +11,10 @@ import {
   executeEnemyTurn,
   executeGuard,
   executePlayerSkill,
+  getDrawableStands,
   getSkillsForStand,
   rollStandLottery,
+  SBR_DRAWABLE_STANDS,
 } from './combatEngine';
 import { resolveVictoryEnding } from './endings';
 import { createHospitalExitMangaPanels } from './storyData';
@@ -27,6 +29,7 @@ import {
 import {
   canMoveRect,
   findNearbyHotspot,
+  getHospitalRoomName,
   HOUSE_RETURN_POS,
   HOUSE_TILE,
   INITIAL_PLAYER_POS,
@@ -254,7 +257,7 @@ test('resolveVictoryEnding selects all 4 endings based on Requiem, hospital loot
   );
 });
 
-test('Hospital pixel-art map spawns Julia on walkable tiles and detects Dr. House, pickups & exit', () => {
+test('Hospital pixel-art 6-room map spawns Julia cleanly and detects all pickups, Locker #7, Steel Ball & exit', () => {
   assert.equal(canMoveRect(INITIAL_PLAYER_POS.x, INITIAL_PLAYER_POS.y), true);
   assert.equal(canMoveRect(HOUSE_RETURN_POS.x, HOUSE_RETURN_POS.y), true);
   assert.equal(canMoveRect(10, 10), false);
@@ -267,29 +270,98 @@ test('Hospital pixel-art map spawns Julia on walkable tiles and detects Dr. Hous
   );
 
   assert.equal(
+    getHospitalRoomName(2 * TILE_SIZE + 23, 2 * TILE_SIZE + 23),
+    'Pharmacy & Bio Lab'
+  );
+  assert.equal(
+    getHospitalRoomName(8 * TILE_SIZE + 23, 2 * TILE_SIZE + 23),
+    'Records & Locker Room'
+  );
+  assert.equal(
+    getHospitalRoomName(17 * TILE_SIZE + 23, 10 * TILE_SIZE + 23),
+    'Radiology & Spin Wing'
+  );
+
+  assert.equal(
     findNearbyHotspot(HOUSE_RETURN_POS.x, HOUSE_RETURN_POS.y, 'up', [])?.id,
     'dr_house'
   );
   assert.equal(
-    findNearbyHotspot(2 * TILE_SIZE + 24, 8 * TILE_SIZE + 24, 'down', [])?.id,
+    findNearbyHotspot(6 * TILE_SIZE + 23, 10 * TILE_SIZE + 23, 'down', [])?.id,
     'pickup_red_herb'
   );
   assert.equal(
-    findNearbyHotspot(1 * TILE_SIZE + 24, 7 * TILE_SIZE + 24, 'left', [])?.id,
+    findNearbyHotspot(2 * TILE_SIZE + 23, 9 * TILE_SIZE + 23, 'left', [])?.id,
     'pickup_feather'
   );
   assert.equal(
-    findNearbyHotspot(4 * TILE_SIZE + 24, 2 * TILE_SIZE + 24, 'up', [])?.id,
+    findNearbyHotspot(3 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
     'pickup_mints'
   );
   assert.equal(
-    findNearbyHotspot(4 * TILE_SIZE + 24, 3 * TILE_SIZE + 24, 'down', [])?.id,
+    findNearbyHotspot(3 * TILE_SIZE + 23, 8 * TILE_SIZE + 23, 'down', [])?.id,
     'pickup_chart'
   );
   assert.equal(
-    findNearbyHotspot(14 * TILE_SIZE + 24, 2 * TILE_SIZE + 24, 'up', [])?.id,
+    findNearbyHotspot(2 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'left', [])?.id,
+    'pickup_tetanus_report'
+  );
+  assert.equal(
+    findNearbyHotspot(7 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
+    'pickup_never_lupus_note'
+  );
+  assert.equal(
+    findNearbyHotspot(16 * TILE_SIZE + 23, 8 * TILE_SIZE + 23, 'down', [])?.id,
+    'pickup_stand_scan'
+  );
+  assert.equal(
+    findNearbyHotspot(17 * TILE_SIZE + 23, 11 * TILE_SIZE + 23, 'right', [])?.id,
+    'pickup_steel_ball'
+  );
+  assert.equal(
+    findNearbyHotspot(18 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
     'mountain_exit'
   );
+});
+
+test('Steel Ball grants Golden Spin battle skill, deals non-consumable inventory damage, and proofs populate 12-slot case', () => {
+  let inv = createInitialInventory();
+  assert.equal(inv.length, 12);
+
+  inv = addInventoryItem(inv, 'steel_ball').items; // idx 2
+  inv = addInventoryItem(inv, 'never_lupus_note').items; // idx 3
+  inv = addInventoryItem(inv, 'tetanus_report').items; // idx 4
+  inv = addInventoryItem(inv, 'stand_scan').items; // idx 5
+
+  assert.equal(inv[3]?.name, 'Locker Note: "It’s Never Lupus"');
+
+  const outsideSpin = useInventorySlot(inv, 2, false, 'star_platinum');
+  assert.ok(outsideSpin.message.includes('Johnny Joestar'));
+  assert.equal(outsideSpin.items[2]?.id, 'steel_ball');
+
+  const battleSpin = useInventorySlot(inv, 2, true, 'star_platinum');
+  assert.equal(battleSpin.steelBallDamage, 62);
+  assert.equal(battleSpin.spRestore, 8);
+  assert.equal(battleSpin.items[2]?.id, 'steel_ball');
+
+  const stats = createInitialStats();
+  const battleWithSpin = createBattleState(
+    'lupus',
+    stats,
+    'silver_chariot',
+    false,
+    true
+  );
+  assert.ok(battleWithSpin.skills.some((s) => s.id === 'steel_ball_spin'));
+
+  const afterItemSpin = applyInventoryEffectToBattle(battleWithSpin, {
+    steelBallDamage: battleSpin.steelBallDamage,
+    spRestore: battleSpin.spRestore,
+    message: battleSpin.message,
+  });
+  assert.equal(afterItemSpin.enemy.hp, battleWithSpin.enemy.hp - 62);
+  assert.equal(afterItemSpin.enemy.isDown, true);
+  assert.equal(afterItemSpin.oneMore, true);
 });
 
 test('social stat rewards and confidant rank cap properly', () => {
@@ -304,8 +376,8 @@ test('social stat rewards and confidant rank cap properly', () => {
   assert.equal(boosted.confidantRank, 10);
 });
 
-test('JoJo manga hospital exit cutscene builds 4 panels across 2 pages with drawn Stand callout', () => {
-  const panels = createHospitalExitMangaPanels('Gold Experience');
+test('JoJo manga hospital exit cutscene builds 4 panels across 2 pages with drawn Stand callout and Johnny skin flag', () => {
+  const panels = createHospitalExitMangaPanels('Gold Experience', true);
   assert.equal(panels.length, 4);
   assert.deepEqual(
     panels.map((p) => p.page),
@@ -313,4 +385,60 @@ test('JoJo manga hospital exit cutscene builds 4 panels across 2 pages with draw
   );
   assert.ok(panels[2].speechText.includes('Gold Experience'));
   assert.ok(panels[2].narration?.includes('GOLD EXPERIENCE'));
+});
+
+test('Steel Ball Run lottery replaces pool with 6 SBR Stands and Tusk Act 4 unlocks evolved stats & ending', () => {
+  assert.equal(SBR_DRAWABLE_STANDS.length, 6);
+  assert.equal(getDrawableStands(false), DRAWABLE_STANDS);
+  assert.equal(getDrawableStands(true), SBR_DRAWABLE_STANDS);
+
+  assert.equal(rollStandLottery(() => 0.05, true), 'tusk');
+  assert.equal(rollStandLottery(() => 0.25, true), 'ball_breaker');
+  assert.equal(rollStandLottery(() => 0.45, true), 'd4c');
+  assert.equal(rollStandLottery(() => 0.6, true), 'scary_monsters');
+  assert.equal(rollStandLottery(() => 0.75, true), 'mandom');
+  assert.equal(rollStandLottery(() => 0.95, true), 'the_world_sbr');
+
+  const stats = createInitialStats();
+  const baseTusk = createBattleState('sephiroth', stats, 'tusk', false, true);
+  const act4 = createBattleState('sephiroth', stats, 'tusk_act_4', true, true);
+  assert.equal(act4.player.activeStandId, 'tusk_act_4');
+  assert.equal(act4.player.requiemOverdrive, true);
+  assert.equal(act4.player.maxHp, baseTusk.player.maxHp + 25);
+  assert.ok(act4.skills.some((s) => s.id === 'ta4_act4_finale'));
+
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'tusk_act_4',
+      collectedCount: 3,
+      pickedLupusFinale: false,
+    }),
+    'requiem_true'
+  );
+
+  let inv = createInitialInventory();
+  inv = addInventoryItem(inv, 'stand_arrow').items;
+  inv = addInventoryItem(inv, 'chocobo_feather').items;
+  const forged = combineInventorySlots(inv, 2, 3);
+  const tuskRoast = useInventorySlot(forged.items, 2, false, 'tusk');
+  assert.ok(
+    tuskRoast.houseRejectionQuote &&
+      tuskRoast.houseRejectionQuote.includes('Tusk Act 4')
+  );
+});
+
+test('Stand Rush mash hits scale All-Out Attack burst damage up to 2.0x and log battle cry', () => {
+  const stats = createInitialStats();
+  const baseState = createBattleState('sephiroth', stats, 'tusk_act_4', true, true);
+  const downed = {
+    ...baseState,
+    enemy: { ...baseState.enemy, isDown: true },
+  };
+
+  const zeroHits = executeAllOutAttack(downed, stats, 0, 'ORA! CHUMIMIN!');
+  const highHits = executeAllOutAttack(downed, stats, 23, 'ORA! CHUMIMIN!');
+
+  assert.ok(highHits.damageDealtTotal > zeroHits.damageDealtTotal);
+  assert.equal(highHits.damageDealtTotal, zeroHits.damageDealtTotal * 2);
+  assert.ok(highHits.logs.some((entry) => entry.text.includes('23x ORA! CHUMIMIN RUSH')));
 });

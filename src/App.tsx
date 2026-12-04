@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GAME_ASSETS } from './components/AssetImage';
 import { BattleArena } from './components/BattleArena';
 import { BirthdayFinale } from './components/BirthdayFinale';
 import { DialogueScene } from './components/DialogueScene';
+import { ForemanTrialScene } from './components/ForemanTrialScene';
 import { GameHud } from './components/GameHud';
+import { HorseRaceMinigame } from './components/HorseRaceMinigame';
 import { HospitalExplore } from './components/HospitalExplore';
 import { JoJoMangaCutscene } from './components/JoJoMangaCutscene';
 import { PianoRhythmBattle } from './components/PianoRhythmBattle';
 import { ReInventoryModal, UseSlotOutcome } from './components/ReInventoryModal';
+import { StandArrowCutscene } from './components/StandArrowCutscene';
+import {
+  StandEvolutionKind,
+  StandEvolutionOverlay,
+} from './components/StandEvolutionOverlay';
 import { StandLotteryModal } from './components/StandLotteryModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -17,6 +24,7 @@ import {
   playHeal,
   playLevelUp,
   playUiTick,
+  playWeaknessHit,
   setAudioMuted,
 } from './game/audio';
 import {
@@ -41,10 +49,10 @@ import {
   useInventorySlot,
 } from './game/inventory';
 import {
+  createHouseExamLines,
+  createIntermissionLines,
   FINALE_INTRO_LINES,
   HOSPITAL_ARRIVAL_LINES,
-  HOUSE_EXAM_LINES,
-  INTERMISSION_LINES,
   PROLOGUE_LINES,
   SEPHIROTH_INTRO_LINES,
 } from './game/storyData';
@@ -63,7 +71,11 @@ export default function App() {
     return params.get('autostart') === '1' ||
       params.get('finale') === '1' ||
       params.get('cutscene') === '1' ||
-      params.get('rhythm') === '1'
+      params.get('race') === '1' ||
+      params.get('rhythm') === '1' ||
+      params.get('arrow') === '1' ||
+      params.get('lottery') === '1' ||
+      params.get('trial') === '1'
       ? 'playing'
       : 'title';
   });
@@ -72,7 +84,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('finale') === '1') return 'FINALE';
     if (params.get('cutscene') === '1') return 'HOSPITAL_EXIT_CUTSCENE';
+    if (params.get('race') === '1') return 'HORSE_RACE';
     if (params.get('rhythm') === '1') return 'PIANO_RHYTHM';
+    if (params.get('arrow') === '1') return 'ARROW_CUTSCENE';
+    if (params.get('lottery') === '1') return 'STAND_LOTTERY';
+    if (params.get('trial') === '1') return 'FOREMAN_TRIAL';
     if (params.get('hospital') === '1') return 'HOSPITAL_EXPLORE';
     return 'PROLOGUE';
   });
@@ -91,13 +107,57 @@ export default function App() {
   });
   const [hasSeenHouse, setHasSeenHouse] = useState(false);
   const [hasShownChapterBanner, setHasShownChapterBanner] = useState(false);
-  const [drawnStandId, setDrawnStandId] = useState<StandId | null>(null);
-  const [collectedIds, setCollectedIds] = useState<string[]>([]);
+  const [drawnStandId, setDrawnStandId] = useState<StandId | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get('stand');
+    if (
+      s === 'tusk' ||
+      s === 'ball_breaker' ||
+      s === 'd4c' ||
+      s === 'scary_monsters' ||
+      s === 'mandom' ||
+      s === 'the_world_sbr' ||
+      s === 'tusk_act_4' ||
+      s === 'd4c_love_train' ||
+      s === 'gold_experience' ||
+      s === 'gold_experience_requiem'
+    ) {
+      return s;
+    }
+    return null;
+  });
+  const [collectedIds, setCollectedIds] = useState<string[]>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ids: string[] = [];
+    if (params.get('trial') === '1' && params.get('lame') !== '1') {
+      ids.push(
+        'pickup_tetanus_report',
+        'pickup_stand_scan',
+        'pickup_never_lupus_note'
+      );
+    }
+    if (params.get('johnny') === '1' || params.get('steelball') === '1') {
+      ids.push('pickup_steel_ball');
+    }
+    return ids;
+  });
   const [standOverdrive, setStandOverdrive] = useState(false);
-  const [inventory, setInventory] = useState<Array<ReInventoryItem | null>>(
-    createInitialInventory
-  );
+  const [inventory, setInventory] = useState<Array<ReInventoryItem | null>>(() => {
+    const params = new URLSearchParams(window.location.search);
+    let items = createInitialInventory();
+    if (params.get('trial') === '1' && params.get('lame') !== '1') {
+      items = addInventoryItem(items, 'tetanus_report').items;
+      items = addInventoryItem(items, 'stand_scan').items;
+      items = addInventoryItem(items, 'never_lupus_note').items;
+    }
+    if (params.get('johnny') === '1' || params.get('steelball') === '1') {
+      items = addInventoryItem(items, 'steel_ball').items;
+    }
+    return items;
+  });
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
+  const [evolutionCutscene, setEvolutionCutscene] =
+    useState<StandEvolutionKind | null>(null);
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [totalAllOuts, setTotalAllOuts] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -155,6 +215,7 @@ export default function App() {
     setCurrentEndingId('differential_cure');
     setInventory(createInitialInventory());
     setIsInventoryOpen(false);
+    setEvolutionCutscene(null);
     setBattle(null);
     setTotalAllOuts(0);
     setTotalDamage(0);
@@ -186,7 +247,7 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shellState === 'title') return;
-      if (isInventoryOpen) return;
+      if (isInventoryOpen || evolutionCutscene) return;
 
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -209,6 +270,7 @@ export default function App() {
     shellState,
     stage,
     isInventoryOpen,
+    evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
     startNewRun,
@@ -223,9 +285,18 @@ export default function App() {
       battleId: 'lupus' | 'sephiroth',
       currentStats: SocialStats,
       standId: StandId,
-      overdrive: boolean
+      overdrive: boolean,
+      steelBallActive: boolean
     ) => {
-      setBattle(createBattleState(battleId, currentStats, standId, overdrive));
+      setBattle(
+        createBattleState(
+          battleId,
+          currentStats,
+          standId,
+          overdrive,
+          steelBallActive
+        )
+      );
       setStage(battleId === 'lupus' ? 'BATTLE_1' : 'BATTLE_2');
     },
     []
@@ -246,8 +317,12 @@ export default function App() {
       if (result.evolveToRequiem) {
         setDrawnStandId('gold_experience_requiem');
         setStandOverdrive(true);
+        setIsInventoryOpen(false);
+        setEvolutionCutscene('gold_experience_requiem');
         playAllOutAttack();
         playLevelUp();
+      } else if (result.steelBallDamage) {
+        playWeaknessHit();
       } else if (result.hpRestore || result.spRestore || result.fullHp) {
         playHeal();
       } else {
@@ -259,6 +334,7 @@ export default function App() {
         (result.hpRestore ||
           result.spRestore ||
           result.fullHp ||
+          result.steelBallDamage ||
           result.evolveToRequiem)
       ) {
         setBattle((prev) =>
@@ -267,6 +343,7 @@ export default function App() {
                 hpRestore: result.hpRestore,
                 spRestore: result.spRestore,
                 fullHp: result.fullHp,
+                steelBallDamage: result.steelBallDamage,
                 evolveToRequiem: result.evolveToRequiem,
                 message: result.message,
               })
@@ -307,6 +384,30 @@ export default function App() {
     [inventory]
   );
 
+  const resolvedStandId: StandId = drawnStandId ?? 'star_platinum';
+  const hasSteelBall =
+    collectedIds.includes('pickup_steel_ball') ||
+    inventory.some((item) => item?.id === 'steel_ball');
+  const hasTetanusReport =
+    collectedIds.includes('pickup_tetanus_report') ||
+    inventory.some((item) => item?.id === 'tetanus_report');
+  const hasStandScan =
+    collectedIds.includes('pickup_stand_scan') ||
+    inventory.some((item) => item?.id === 'stand_scan');
+  const hasNeverLupusNote =
+    collectedIds.includes('pickup_never_lupus_note') ||
+    inventory.some((item) => item?.id === 'never_lupus_note');
+  const fallbackMaxHp = 150 + stats.guts * 8 + (standOverdrive ? 25 : 0);
+  const fallbackMaxSp = 70 + stats.knowledge * 6 + (standOverdrive ? 20 : 0);
+  const houseExamLines = useMemo(
+    () => createHouseExamLines(hasSteelBall),
+    [hasSteelBall]
+  );
+  const intermissionLines = useMemo(
+    () => createIntermissionLines(hasSteelBall, resolvedStandId),
+    [hasSteelBall, resolvedStandId]
+  );
+
   if (shellState === 'title') {
     return (
       <TitleScreen
@@ -315,10 +416,6 @@ export default function App() {
       />
     );
   }
-
-  const resolvedStandId: StandId = drawnStandId ?? 'star_platinum';
-  const fallbackMaxHp = 150 + stats.guts * 8 + (standOverdrive ? 25 : 0);
-  const fallbackMaxSp = 70 + stats.knowledge * 6 + (standOverdrive ? 20 : 0);
 
   return (
     <div className="min-h-screen bg-[#0e1016] text-[#f8f6f0]">
@@ -339,6 +436,7 @@ export default function App() {
         <DialogueScene
           lines={HOSPITAL_ARRIVAL_LINES}
           backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
           onApplyReward={handleApplyReward}
           onComplete={() => setStage('HOSPITAL_EXPLORE')}
           continueLabel="Enter Hospital"
@@ -349,6 +447,7 @@ export default function App() {
         <HospitalExplore
           hasSeenHouse={hasSeenHouse}
           hasShownChapterBanner={hasShownChapterBanner}
+          hasSteelBall={hasSteelBall}
           collectedIds={collectedIds}
           isPaused={shellState === 'paused'}
           isInventoryOpen={isInventoryOpen}
@@ -361,28 +460,38 @@ export default function App() {
             }
           }}
           onPickupItem={handlePickupItem}
-          onStartAdventure={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
+          onStartAdventure={() => setStage('FOREMAN_TRIAL')}
         />
       )}
 
       {stage === 'HOUSE_EXAM' && (
         <DialogueScene
-          lines={HOUSE_EXAM_LINES}
+          lines={houseExamLines}
           backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
           onApplyReward={handleApplyReward}
           onComplete={() => {
             if (!drawnStandId) {
-              setStage('STAND_LOTTERY');
+              setStage('ARROW_CUTSCENE');
             } else {
               setStage('HOSPITAL_EXPLORE');
             }
           }}
-          continueLabel={drawnStandId ? 'Return to Hospital' : 'Spin Stand Arrow Lottery!'}
+          continueLabel={drawnStandId ? 'Return to Hospital' : 'Use the Stand Arrow!'}
+        />
+      )}
+
+      {stage === 'ARROW_CUTSCENE' && (
+        <StandArrowCutscene
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onComplete={() => setStage('STAND_LOTTERY')}
         />
       )}
 
       {stage === 'STAND_LOTTERY' && (
         <StandLotteryModal
+          hasSteelBall={hasSteelBall}
           onClaimStand={(standId) => {
             setDrawnStandId(standId);
             setHasSeenHouse(true);
@@ -393,11 +502,52 @@ export default function App() {
         />
       )}
 
+      {stage === 'FOREMAN_TRIAL' && (
+        <ForemanTrialScene
+          standId={resolvedStandId}
+          proofs={{
+            hasTetanusReport,
+            hasStandScan,
+            hasNeverLupusNote,
+            hasSteelBall,
+          }}
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onApplyReward={handleApplyReward}
+          onComplete={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
+        />
+      )}
+
       {stage === 'HOSPITAL_EXIT_CUTSCENE' && (
         <JoJoMangaCutscene
           standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
           isBlocked={shellState === 'paused' || isInventoryOpen}
-          onComplete={() => setStage('BATTLE_INTRO')}
+          onComplete={() => setStage('HORSE_RACE')}
+        />
+      )}
+
+      {stage === 'HORSE_RACE' && (
+        <HorseRaceMinigame
+          standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          onComplete={(reward) => {
+            setStats((prev) =>
+              applyStatReward(prev, {
+                charm: reward.charmBonus,
+                guts: reward.gutsBonus,
+                knowledge: reward.knowledgeBonus,
+              })
+            );
+            if (reward.evolvedStandId) {
+              setDrawnStandId(reward.evolvedStandId);
+              setStandOverdrive(true);
+              setEvolutionCutscene(reward.evolvedStandId);
+            } else if (reward.collectedAll) {
+              setStandOverdrive(true);
+            }
+            setStage('BATTLE_INTRO');
+          }}
         />
       )}
 
@@ -405,9 +555,11 @@ export default function App() {
         <DialogueScene
           lines={PROLOGUE_LINES}
           backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
           onApplyReward={handleApplyReward}
           onComplete={() =>
-            startBattle('lupus', stats, resolvedStandId, standOverdrive)
+            startBattle('lupus', stats, resolvedStandId, standOverdrive, hasSteelBall)
           }
           continueLabel="Engage Shadow!"
         />
@@ -417,7 +569,7 @@ export default function App() {
         <BattleArena
           battle={battle}
           stats={stats}
-          isPaused={shellState === 'paused'}
+          isPaused={shellState === 'paused' || Boolean(evolutionCutscene)}
           isInventoryOpen={isInventoryOpen}
           onOpenInventory={() => {
             playUiTick();
@@ -441,7 +593,8 @@ export default function App() {
               stage === 'BATTLE_1' ? 'lupus' : 'sephiroth',
               stats,
               resolvedStandId,
-              standOverdrive
+              standOverdrive,
+              hasSteelBall
             )
           }
           onRestartGame={startNewRun}
@@ -458,8 +611,9 @@ export default function App() {
 
       {stage === 'INTERMISSION' && (
         <DialogueScene
-          lines={INTERMISSION_LINES}
+          lines={intermissionLines}
           backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
           onApplyReward={handleApplyReward}
           onUnlockRequiem={() => setStandOverdrive(true)}
           onComplete={() => setStage('PIANO_RHYTHM')}
@@ -470,7 +624,8 @@ export default function App() {
       {stage === 'PIANO_RHYTHM' && (
         <PianoRhythmBattle
           standId={resolvedStandId}
-          isBlocked={shellState === 'paused' || isInventoryOpen}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
             setStats((prev) =>
               applyStatReward(prev, {
@@ -490,9 +645,11 @@ export default function App() {
         <DialogueScene
           lines={SEPHIROTH_INTRO_LINES}
           backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
           onApplyReward={handleApplyReward}
           onComplete={() =>
-            startBattle('sephiroth', stats, resolvedStandId, true)
+            startBattle('sephiroth', stats, resolvedStandId, true, hasSteelBall)
           }
           continueLabel="Face Summit Boss!"
         />
@@ -502,6 +659,7 @@ export default function App() {
         <DialogueScene
           lines={FINALE_INTRO_LINES}
           backdropSrc={GAME_ASSETS.finaleCake}
+          hasSteelBall={hasSteelBall}
           onApplyReward={handleApplyReward}
           onChoicePicked={(choiceId) => {
             if (choiceId === 'f2_lupus') {
@@ -545,6 +703,7 @@ export default function App() {
           requiemOverdrive={
             battle ? battle.player.requiemOverdrive : standOverdrive
           }
+          hasSteelBall={hasSteelBall}
           inBattle={Boolean(battle && battle.outcome === 'ongoing')}
           onUseSlot={handleUseInventorySlot}
           onCombineSlots={handleCombineInventorySlots}
@@ -556,6 +715,15 @@ export default function App() {
         />
       )}
 
+      {evolutionCutscene && (
+        <StandEvolutionOverlay
+          kind={evolutionCutscene}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onComplete={() => setEvolutionCutscene(null)}
+        />
+      )}
+
       {shellState === 'paused' && (
         <StatusModal
           stats={stats}
@@ -564,6 +732,7 @@ export default function App() {
           onTitle={() => {
             setBattle(null);
             setIsInventoryOpen(false);
+            setEvolutionCutscene(null);
             setShellState('title');
           }}
         />

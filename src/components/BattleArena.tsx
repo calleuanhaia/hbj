@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Shield,
   Search,
@@ -10,6 +10,7 @@ import {
   Briefcase,
 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { StandArtwork, getStandRushWord } from './StandArtwork';
 import {
   executeAllOutAttack,
   executeAnalyze,
@@ -57,6 +58,30 @@ function getElementIcon(element: ElementType) {
   }
 }
 
+interface RushStamp {
+  id: number;
+  x: number;
+  y: number;
+  rot: number;
+  label: string;
+}
+
+interface StandRushState {
+  active: boolean;
+  phase: 'mashing' | 'finisher';
+  hits: number;
+  timeLeftMs: number;
+  stamps: RushStamp[];
+}
+
+const INITIAL_RUSH_STATE: StandRushState = {
+  active: false,
+  phase: 'mashing',
+  hits: 0,
+  timeLeftMs: 2500,
+  stamps: [],
+};
+
 export function BattleArena({
   battle,
   stats,
@@ -71,17 +96,22 @@ export function BattleArena({
 }: BattleArenaProps) {
   const [enemyShake, setEnemyShake] = useState(false);
   const [playerShake, setPlayerShake] = useState(false);
+  const [rushState, setRushState] = useState<StandRushState>(INITIAL_RUSH_STATE);
+  const rushHitsRef = useRef(0);
+  const stampSeqRef = useRef(1);
 
   const isPlayerTurn =
     battle.outcome === 'ongoing' && battle.actorTurn === 'player';
 
   const activeStand = getStandDefinition(battle.player.activeStandId);
+  const rushWord = getStandRushWord(activeStand.id);
 
   // Automatic enemy turn after 650ms delay
   useEffect(() => {
     if (
       isPaused ||
       isInventoryOpen ||
+      rushState.active ||
       battle.outcome !== 'ongoing' ||
       battle.actorTurn !== 'enemy'
     ) {
@@ -97,7 +127,7 @@ export function BattleArena({
     }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [battle, isPaused, isInventoryOpen, onUpdateBattle]);
+  }, [battle, isPaused, isInventoryOpen, rushState.active, onUpdateBattle]);
 
   useEffect(() => {
     if (battle.outcome === 'victory') {
@@ -105,13 +135,56 @@ export function BattleArena({
     }
   }, [battle.outcome]);
 
-  const triggerEnemyHitShake = () => {
+  const triggerEnemyHitShake = useCallback(() => {
     setEnemyShake(true);
     window.setTimeout(() => setEnemyShake(false), 320);
-  };
+  }, []);
+
+  const commitAllOutAttack = useCallback(
+    (finalHits: number) => {
+      setRushState(INITIAL_RUSH_STATE);
+      triggerEnemyHitShake();
+      onUpdateBattle(executeAllOutAttack(battle, stats, finalHits, rushWord));
+    },
+    [battle, stats, rushWord, triggerEnemyHitShake, onUpdateBattle]
+  );
+
+  // Countdown tick during Stand Rush mashing
+  useEffect(() => {
+    if (!rushState.active || rushState.phase !== 'mashing' || isPaused || isInventoryOpen) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setRushState((prev) => {
+        if (!prev.active || prev.phase !== 'mashing') return prev;
+        const nextTime = prev.timeLeftMs - 50;
+        if (nextTime <= 0) {
+          playAllOutAttack();
+          return { ...prev, timeLeftMs: 0, phase: 'finisher' };
+        }
+        return { ...prev, timeLeftMs: nextTime };
+      });
+    }, 50);
+
+    return () => window.clearInterval(interval);
+  }, [rushState.active, rushState.phase, isPaused, isInventoryOpen]);
+
+  // Brief finisher beat ("SHOW'S OVER!!") before applying burst damage
+  useEffect(() => {
+    if (!rushState.active || rushState.phase !== 'finisher' || isPaused || isInventoryOpen) {
+      return;
+    }
+
+    const finisherTimer = window.setTimeout(() => {
+      commitAllOutAttack(rushHitsRef.current);
+    }, 520);
+
+    return () => window.clearTimeout(finisherTimer);
+  }, [rushState.active, rushState.phase, isPaused, isInventoryOpen, commitAllOutAttack]);
 
   const handleUseSkill = (skillId: string) => {
-    if (!isPlayerTurn || isInventoryOpen) return;
+    if (!isPlayerTurn || isInventoryOpen || rushState.active) return;
     const skill = battle.skills.find((s) => s.id === skillId);
     if (!skill || battle.player.sp < skill.spCost) return;
 
@@ -129,30 +202,78 @@ export function BattleArena({
   };
 
   const handleAnalyze = () => {
-    if (!isPlayerTurn || isInventoryOpen) return;
+    if (!isPlayerTurn || isInventoryOpen || rushState.active) return;
     playUiTick();
     onUpdateBattle(executeAnalyze(battle));
   };
 
   const handleGuard = () => {
-    if (!isPlayerTurn || isInventoryOpen) return;
+    if (!isPlayerTurn || isInventoryOpen || rushState.active) return;
     playUiTick();
     onUpdateBattle(executeGuard(battle));
   };
 
-  const handleAllOutAttack = () => {
-    if (!isPlayerTurn || isInventoryOpen || !battle.enemy.isDown) return;
-    playAllOutAttack();
+  const handleRegisterRushHit = useCallback(() => {
+    if (!rushState.active || rushState.phase !== 'mashing' || isPaused || isInventoryOpen) {
+      return;
+    }
+    const nextHits = rushHitsRef.current + 1;
+    rushHitsRef.current = nextHits;
+    if (nextHits % 3 === 0) {
+      playWeaknessHit();
+    } else {
+      playSlash();
+    }
     triggerEnemyHitShake();
-    onUpdateBattle(executeAllOutAttack(battle, stats));
+
+    const stampId = stampSeqRef.current++;
+    const x = 14 + ((stampId * 29) % 72);
+    const y = 16 + ((stampId * 23) % 64);
+    const rot = ((stampId * 19) % 32) - 16;
+
+    setRushState((prev) => ({
+      ...prev,
+      hits: nextHits,
+      stamps: [...prev.stamps.slice(-7), { id: stampId, x, y, rot, label: rushWord }],
+    }));
+  }, [rushState.active, rushState.phase, isPaused, isInventoryOpen, rushWord, triggerEnemyHitShake]);
+
+  const handleAllOutAttack = () => {
+    if (!isPlayerTurn || isInventoryOpen || !battle.enemy.isDown || rushState.active) return;
+    playUiTick();
+    rushHitsRef.current = 1;
+    const initialStampId = stampSeqRef.current++;
+    setRushState({
+      active: true,
+      phase: 'mashing',
+      hits: 1,
+      timeLeftMs: 2500,
+      stamps: [{ id: initialStampId, x: 50, y: 42, rot: -8, label: rushWord }],
+    });
   };
 
-  // Keyboard shortcuts during player turn
+  // Keyboard shortcuts during player turn & Stand Rush mashing
   useEffect(() => {
-    if (isPaused || isInventoryOpen || !isPlayerTurn) return;
+    if (isPaused || isInventoryOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key >= '1' && e.key <= '3') {
+      if (rushState.active) {
+        if (
+          rushState.phase === 'mashing' &&
+          (e.key === ' ' ||
+            e.key === 'Enter' ||
+            e.key.toLowerCase() === 'e' ||
+            e.key.toLowerCase() === 'f')
+        ) {
+          e.preventDefault();
+          handleRegisterRushHit();
+        }
+        return;
+      }
+
+      if (!isPlayerTurn) return;
+
+      if (e.key >= '1' && e.key <= '4') {
         const idx = Number(e.key) - 1;
         const skill = battle.skills[idx];
         if (skill) {
@@ -306,19 +427,51 @@ export function BattleArena({
             </div>
           </div>
 
-          {/* Right: Enemy Artwork + Cut-in Banner */}
+          {/* Right: Summoned Stand + Enemy VS Duel Showcase */}
           <div className="lg:col-span-5 flex flex-col items-center justify-center relative">
-            <div
-              className={`w-56 h-56 sm:w-68 sm:h-68 border-2 border-[#f8f6f0] bg-[#141720] shadow-[8px_8px_0px_#e11d48] overflow-hidden ${
-                enemyShake ? 'animate-hit-shake' : 'animate-persona-float'
-              }`}
-            >
-              <AssetImage
-                src={enemyImage}
-                alt={battle.enemy.name}
-                className="w-full h-full object-cover"
-                fallbackLabel={battle.enemy.name}
-              />
+            <div className="flex items-end justify-center gap-3 sm:gap-4 w-full">
+              {/* Summoned Stand Portrait */}
+              <div className="flex flex-col items-center">
+                <div
+                  className={`w-36 h-44 sm:w-44 sm:h-52 border-2 bg-[#141720] overflow-hidden flex flex-col items-center justify-between p-2 ${
+                    playerShake ? 'animate-hit-shake' : ''
+                  }`}
+                  style={{
+                    borderColor: activeStand.accentColor,
+                    boxShadow: `6px 6px 0px ${activeStand.accentColor}`,
+                  }}
+                >
+                  <div className="w-full flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#cbd5e1]">
+                    <span className="truncate font-bold" style={{ color: activeStand.accentColor }}>
+                      {activeStand.name}
+                    </span>
+                    <span className="text-[#f59e0b] shrink-0">STAND</span>
+                  </div>
+                  <StandArtwork
+                    standId={activeStand.id}
+                    overdrive={battle.player.requiemOverdrive}
+                    size="md"
+                    className="w-full h-32 sm:h-36"
+                  />
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#f8f6f0] truncate max-w-full">
+                    "{activeStand.battleCry}"
+                  </div>
+                </div>
+              </div>
+
+              {/* Enemy Portrait */}
+              <div
+                className={`w-44 h-48 sm:w-56 sm:h-60 border-2 border-[#f8f6f0] bg-[#141720] shadow-[8px_8px_0px_#e11d48] overflow-hidden ${
+                  enemyShake ? 'animate-hit-shake' : 'animate-persona-float'
+                }`}
+              >
+                <AssetImage
+                  src={enemyImage}
+                  alt={battle.enemy.name}
+                  className="w-full h-full object-cover"
+                  fallbackLabel={battle.enemy.name}
+                />
+              </div>
             </div>
 
             {battle.lastBanner && (
@@ -411,15 +564,25 @@ export function BattleArena({
               className="bg-[#0e1016] border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
               style={{ borderColor: activeStand.accentColor }}
             >
-              <div>
-                <div className="text-[11px] font-mono uppercase tracking-wider text-[#94a3b8]">
-                  Stand Arrow Destiny · {activeStand.arcana}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 shrink-0 bg-[#141720] border border-[#334155]">
+                  <StandArtwork
+                    standId={activeStand.id}
+                    overdrive={battle.player.requiemOverdrive}
+                    size="sm"
+                    className="w-full h-full"
+                  />
                 </div>
-                <div
-                  className="font-display text-xl font-bold uppercase tracking-wide"
-                  style={{ color: activeStand.accentColor }}
-                >
-                  {activeStand.name}
+                <div className="min-w-0">
+                  <div className="text-[11px] font-mono uppercase tracking-wider text-[#94a3b8] truncate">
+                    Stand Arrow Destiny · {activeStand.arcana}
+                  </div>
+                  <div
+                    className="font-display text-xl font-bold uppercase tracking-wide truncate"
+                    style={{ color: activeStand.accentColor }}
+                  >
+                    {activeStand.name}
+                  </div>
                 </div>
               </div>
               <div className="text-right font-mono text-[11px]">
@@ -443,7 +606,11 @@ export function BattleArena({
             )}
 
             {/* Active Stand Skills */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div
+              className={`grid grid-cols-1 gap-2 ${
+                battle.skills.length > 3 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+              }`}
+            >
               {battle.skills.map((skill, idx) => {
                 const canAfford = battle.player.sp >= skill.spCost;
                 const isWeakHint =
@@ -541,6 +708,123 @@ export function BattleArena({
           </section>
         </div>
       </div>
+
+      {/* Interactive 2.5s ORA / MUDA / CHUMIMIN Stand Rush Mash Mini-Game */}
+      {rushState.active && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Stand Rush All-Out Attack"
+          className="fixed inset-0 z-40 bg-[#0e1016]/90 flex items-center justify-center p-4"
+        >
+          <div className="relative w-full max-w-2xl bg-[#141720] border-4 border-[#f8f6f0] shadow-[10px_10px_0px_#e11d48] p-5 sm:p-7 overflow-hidden">
+            {/* Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <p className="text-xs font-mono uppercase tracking-widest text-[#f59e0b]">
+                  All-Out Attack · Stand Rush Combo
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-wider text-[#f8f6f0]">
+                  {rushState.phase === 'finisher'
+                    ? "SHOW'S OVER!!"
+                    : `MASH! ${rushWord}`}
+                </h2>
+              </div>
+              <div className="text-right font-mono">
+                <div className="text-xs text-[#94a3b8] uppercase">Timer</div>
+                <div className="text-2xl font-extrabold text-[#fb7185] tabular-nums">
+                  {(rushState.timeLeftMs / 1000).toFixed(1)}s
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Rush Stage */}
+            <button
+              type="button"
+              onClick={handleRegisterRushHit}
+              disabled={rushState.phase !== 'mashing'}
+              className="relative w-full h-56 sm:h-64 bg-[#0e1016] border-2 border-[#f59e0b] overflow-hidden cursor-pointer flex items-center justify-between px-4 sm:px-8 select-none active:scale-[0.99] transition-transform"
+            >
+              {/* Stand on Left */}
+              <div className="w-32 h-32 sm:w-40 sm:h-40 shrink-0 z-10">
+                <StandArtwork
+                  standId={activeStand.id}
+                  overdrive
+                  size="md"
+                  className="w-full h-full"
+                />
+              </div>
+
+              {/* Center Counter */}
+              <div className="z-20 text-center">
+                <div className="font-display text-5xl sm:text-6xl font-extrabold text-[#facc15] drop-shadow-[3px_3px_0px_#e11d48] tabular-nums">
+                  {rushState.hits} HITS
+                </div>
+                <div className="mt-1 inline-block px-3 py-0.5 bg-[#e11d48] text-[#f8f6f0] font-mono text-xs font-bold uppercase tracking-wider border border-[#f8f6f0]">
+                  {(1 + Math.min(1.0, rushState.hits * 0.045)).toFixed(2)}x BURST DMG
+                </div>
+                <p className="mt-2 font-mono text-[11px] uppercase tracking-wider text-[#cbd5e1]">
+                  {rushState.phase === 'finisher'
+                    ? 'FINISHING BLOW LANDED!'
+                    : 'TAP / CLICK OR MASH [SPACE / E / F]!'}
+                </p>
+              </div>
+
+              {/* Shaking Enemy on Right */}
+              <div
+                className={`w-28 h-32 sm:w-36 sm:h-40 shrink-0 border-2 border-[#e11d48] overflow-hidden z-10 ${
+                  enemyShake ? 'animate-hit-shake' : ''
+                }`}
+              >
+                <AssetImage
+                  src={enemyImage}
+                  alt={battle.enemy.name}
+                  className="w-full h-full object-cover"
+                  fallbackLabel={battle.enemy.name}
+                />
+              </div>
+
+              {/* Comic Battle-Cry Stamps */}
+              {rushState.stamps.map((stamp) => (
+                <span
+                  key={stamp.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute z-30 font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wider text-[#facc15] drop-shadow-[2px_2px_0px_#e11d48]"
+                  style={{
+                    left: `${stamp.x}%`,
+                    top: `${stamp.y}%`,
+                    transform: `translate(-50%, -50%) rotate(${stamp.rot}deg)`,
+                  }}
+                >
+                  {stamp.label}
+                </span>
+              ))}
+            </button>
+
+            {/* Rush Power Bar */}
+            <div className="mt-4">
+              <div className="flex justify-between text-xs font-mono mb-1">
+                <span className="text-[#cbd5e1]">
+                  {rushState.hits >= 18
+                    ? 'Dr. House: "Differential confirmed: blunt-force Stand trauma!"'
+                    : rushState.hits >= 8
+                      ? `Julia: "${rushWord} Keep hammering!"`
+                      : 'Build up the Stand Rush gauge up to 2.00x!'}
+                </span>
+                <span className="text-[#f59e0b] font-bold tabular-nums">
+                  {Math.min(100, Math.round((rushState.hits / 22) * 100))}%
+                </span>
+              </div>
+              <div className="h-3 bg-[#0e1016] border border-[#334155]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#f59e0b] to-[#e11d48] transition-all duration-75"
+                  style={{ width: `${Math.min(100, (rushState.hits / 22) * 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Victory / Defeat Overlay Modal */}
       {battle.outcome !== 'ongoing' && (

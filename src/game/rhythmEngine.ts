@@ -27,6 +27,7 @@ export interface RhythmScoreState {
   missCount: number;
   totalNotes: number;
   overdriveCharge: number; // 0..100
+  overdriveReached: boolean;
 }
 
 export interface HitAttemptResult {
@@ -45,6 +46,7 @@ export interface RhythmStatReward {
   knowledgeBonus: number;
   gutsBonus: number;
   overdriveUnlocked: boolean;
+  overdriveReached: boolean;
   houseQuote: string;
 }
 
@@ -66,6 +68,7 @@ export function createInitialScoreState(totalNotes: number): RhythmScoreState {
     missCount: 0,
     totalNotes,
     overdriveCharge: 0,
+    overdriveReached: false,
   };
 }
 
@@ -153,6 +156,10 @@ export function judgeNoteHit(
   const scoreAdded = Math.round(basePoints * comboMultiplier * climaxBonus);
   const chargeGain = judgment === 'PERFECT' ? 6 : 3;
 
+  const nextOverdriveCharge = Math.min(100, scoreState.overdriveCharge + chargeGain);
+  const nextOverdriveReached =
+    scoreState.overdriveReached || nextOverdriveCharge >= 100;
+
   const nextState: RhythmScoreState = {
     ...scoreState,
     score: scoreState.score + scoreAdded,
@@ -161,7 +168,8 @@ export function judgeNoteHit(
     perfectCount:
       scoreState.perfectCount + (judgment === 'PERFECT' ? 1 : 0),
     goodCount: scoreState.goodCount + (judgment === 'GOOD' ? 1 : 0),
-    overdriveCharge: Math.min(100, scoreState.overdriveCharge + chargeGain),
+    overdriveCharge: nextOverdriveCharge,
+    overdriveReached: nextOverdriveReached,
   };
 
   return {
@@ -226,7 +234,10 @@ export function calculateRhythmGrade(accuracyPercent: number): RhythmGrade {
   return 'C';
 }
 
-export function getRhythmStatReward(accuracyPercent: number): RhythmStatReward {
+export function getRhythmStatReward(
+  accuracyPercent: number,
+  overdriveReached = true
+): RhythmStatReward {
   const grade = calculateRhythmGrade(accuracyPercent);
   switch (grade) {
     case 'S':
@@ -236,8 +247,9 @@ export function getRhythmStatReward(accuracyPercent: number): RhythmStatReward {
         knowledgeBonus: 2,
         gutsBonus: 2,
         overdriveUnlocked: true,
+        overdriveReached,
         houseQuote:
-          'Okay, Mozart—did you swallow a Stand disc? That 3:45 piano drop practically summoned an ambulance from orbit. Full Overdrive plus max morale!',
+          'Okay, Mozart—did you swallow a Stand disc? That solo practically summoned an ambulance from orbit. Full Overdrive plus max morale!',
       };
     case 'A':
       return {
@@ -246,8 +258,9 @@ export function getRhythmStatReward(accuracyPercent: number): RhythmStatReward {
         knowledgeBonus: 2,
         gutsBonus: 1,
         overdriveUnlocked: true,
+        overdriveReached,
         houseQuote:
-          'Clean fingers, killer tempo. Even Giorno would nod at that solo. Your Stand is buzzing in full Overdrive.',
+          'Clean fingers, killer tempo. Even Johnny & Giorno would nod at that solo. Your Stand is buzzing in full Overdrive.',
       };
     case 'B':
       return {
@@ -256,6 +269,7 @@ export function getRhythmStatReward(accuracyPercent: number): RhythmStatReward {
         knowledgeBonus: 1,
         gutsBonus: 1,
         overdriveUnlocked: true,
+        overdriveReached,
         houseQuote:
           'Slightly chaotic on the left hand, yet somehow contagious—just like half my clinic cases. Overdrive is live!',
       };
@@ -266,6 +280,7 @@ export function getRhythmStatReward(accuracyPercent: number): RhythmStatReward {
         knowledgeBonus: 1,
         gutsBonus: 1,
         overdriveUnlocked: true,
+        overdriveReached,
         houseQuote:
           'You treated that grand piano like a defibrillator, and weirdly enough, it worked. Your Stand woke up anyway!',
       };

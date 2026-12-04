@@ -119,3 +119,24 @@ export function playToBeContinuedChime(): void {
     playTone(freq, dur, 'triangle', 0.085, delay);
   });
 }
+
+export function playHorseJump(): void {
+  playTone(260, 0.08, 'triangle', 0.06, 0);
+  playTone(390, 0.11, 'triangle', 0.06, 0.04);
+}
+
+export function playCorpseCollect(): void {
+  playTone(587.33, 0.1, 'triangle', 0.08, 0);
+  playTone(783.99, 0.12, 'triangle', 0.085, 0.06);
+  playTone(1174.66, 0.2, 'sine', 0.09, 0.12);
+}
+
+export function playSprintBoost(): void {
+  playTone(330, 0.09, 'sawtooth', 0.05, 0);
+  playTone(493.88, 0.12, 'sawtooth', 0.055, 0.05);
+}
+
+export function playObstacleCrash(): void {
+  playTone(130, 0.14, 'sawtooth', 0.08, 0);
+  playTone(95, 0.18, 'square', 0.07, 0.05);
+}

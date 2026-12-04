@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DANCE_SBR_DURATION_SEC } from './danceSteelBallRun';
 import {
   buildIlVentoChart,
+  buildTrackChart,
+  getRhythmTrackMeta,
   IL_VENTO_DURATION_SEC,
 } from './ilVentoDoro';
 import {
@@ -25,6 +28,22 @@ test('Il Vento dOro chart is chronologically sorted and within track duration', 
     );
     assert.ok(chart[i].lane >= 0 && chart[i].lane <= 3);
     assert.ok(chart[i].timeSec < IL_VENTO_DURATION_SEC);
+  }
+});
+
+test('Dance With Steel Ball Run chart is synced at 130 BPM and chronologically sorted', () => {
+  const meta = getRhythmTrackMeta('dance_sbr');
+  assert.equal(meta.bpm, 130);
+  assert.equal(meta.title, 'Dance With Steel Ball Run');
+  const chart = buildTrackChart('dance_sbr');
+  assert.ok(chart.length >= 200, 'Dance SBR chart should span the full 90s mashup');
+  for (let i = 1; i < chart.length; i += 1) {
+    assert.ok(
+      chart[i].timeSec > chart[i - 1].timeSec,
+      'Dance SBR chart notes must strictly advance in time'
+    );
+    assert.ok(chart[i].lane >= 0 && chart[i].lane <= 3);
+    assert.ok(chart[i].timeSec < DANCE_SBR_DURATION_SEC);
   }
 });
 
@@ -93,4 +112,28 @@ test('mapKeyToRhythmLane supports both DFJK and Arrow keys', () => {
   assert.equal(mapKeyToRhythmLane('K'), 3);
   assert.equal(mapKeyToRhythmLane('ArrowRight'), 3);
   assert.equal(mapKeyToRhythmLane('x'), null);
+});
+
+test('hitting 100% Overdrive Meter locks overdriveReached true even after later misses', () => {
+  const chart = buildTrackChart('dance_sbr').slice(0, 20);
+  const runtime = createRuntimeChart(chart);
+  let score = createInitialScoreState(runtime.length);
+
+  assert.equal(score.overdriveReached, false);
+
+  for (let i = 0; i < 18; i += 1) {
+    const res = judgeNoteHit(runtime, score, runtime[i].lane, runtime[i].timeSec);
+    score = res.nextState;
+  }
+
+  assert.equal(score.overdriveCharge, 100);
+  assert.equal(score.overdriveReached, true);
+
+  const missedLater = pruneMissedNotes(runtime, score, runtime[19].timeSec + 0.5);
+  assert.equal(missedLater.nextState.overdriveReached, true);
+
+  const rewardYes = getRhythmStatReward(92, true);
+  const rewardNo = getRhythmStatReward(75, false);
+  assert.equal(rewardYes.overdriveReached, true);
+  assert.equal(rewardNo.overdriveReached, false);
 });

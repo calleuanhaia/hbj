@@ -1,4 +1,4 @@
-import { DialogueLine, MangaPanelBeat } from './types';
+import { DialogueLine, MangaPanelBeat, StandId } from './types';
 
 export const HOSPITAL_ARRIVAL_LINES: DialogueLine[] = [
   {
@@ -10,6 +10,60 @@ export const HOSPITAL_ARRIVAL_LINES: DialogueLine[] = [
     text: 'You walked into the hospital expecting a quick checkup—only for the lobby lights to turn strangely crimson and retro 16-bit tiles to shimmer beneath your boots. Dr. Gregory House is waiting for you up north in Exam Room 2.',
   },
 ];
+
+export function createHouseExamLines(hasSteelBall: boolean): DialogueLine[] {
+  if (!hasSteelBall) {
+    return HOUSE_EXAM_LINES;
+  }
+
+  return [
+    {
+      id: 'p2',
+      speaker: 'Dr. Gregory House',
+      speakerRole: 'Attending Diagnostician · Johnny Skin Active',
+      portrait: 'house',
+      memeTag: 'STEEL BALL RUN DETECTED',
+      text: 'Hold on—you actually wandered into Radiology and snagged Gyro’s Steel Ball BEFORE my exam?! Look at this baby blue Johnny Joestar drip. Even the Stand Arrow is spinning in my pocket!',
+    },
+    {
+      id: 'p3',
+      speaker: 'Dr. Gregory House',
+      speakerRole: 'Attending Diagnostician · SBR Stand Arrow',
+      portrait: 'house_arrow',
+      memeTag: 'STEEL BALL × STAND ARROW',
+      text: 'Because you brought the Steel Ball first, the lottery completely shifted into the STEEL BALL RUN universe! SIX Part 7 Stands are in the pool—and if you pull Tusk or D4C and gather all 7 Saint’s Corpse parts in the Horse Race, they evolve into Tusk Act 4 or D4C: Love Train!',
+      choices: [
+        {
+          id: 'p3_jojo',
+          label: 'Spin the Golden Rectangle: "Nyo-ho! Roll my Steel Ball Run Stand!"',
+          statReward: { charm: 2, guts: 1 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText:
+            'Lesson 1 complete. Six Steel Ball Run Stands await—and only ONE is yours for the climb. Let’s prick that finger!',
+        },
+        {
+          id: 'p3_tusk',
+          label: '"Wait—the Saint’s Corpse Horse Race unlocks Tusk Act 4 & Love Train?!"',
+          statReward: { knowledge: 2, charm: 1 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText:
+            'Grab all 7 Saint’s Corpse fragments on horseback and either Tusk evolves to Act 4 or D4C unlocks Love Train! Step up and spin!',
+        },
+        {
+          id: 'p3_lupus',
+          label: '"Just promise D4C won’t pull a parallel-universe Lupus."',
+          statReward: { guts: 2, knowledge: 1 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText:
+            'Across infinite dimensions, it is STILL NEVER Lupus! Step up and spin your Steel Ball Run Stand!',
+        },
+      ],
+    },
+  ];
+}
 
 export const HOUSE_EXAM_LINES: DialogueLine[] = [
   {
@@ -149,6 +203,57 @@ export const INTERMISSION_LINES: DialogueLine[] = [
   },
 ];
 
+export function createIntermissionLines(
+  hasSteelBall: boolean,
+  _standId: StandId
+): DialogueLine[] {
+  if (!hasSteelBall) {
+    return INTERMISSION_LINES;
+  }
+
+  const tip = ' Ride that 130 BPM brass drop and charge your Stand into Overdrive!';
+
+  return [
+    INTERMISSION_LINES[0],
+    {
+      id: 'i2',
+      speaker: 'Julia',
+      speakerRole: 'Destined Stand Bearer · Basecamp Piano',
+      portrait: 'julia',
+      text: 'Wait—why is there a grand piano sitting on a snowy mountain trail blasting Dance With Steel Ball Run at 130 BPM?!',
+      choices: [
+        {
+          id: 'i2_piano',
+          label: 'Jam Dance With Steel Ball Run together!',
+          statReward: { charm: 2, confidantRank: 9 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText: `You know I actually play piano. Grab the fret keys—${tip}`,
+          rankUpLabel: 'STEEL BALL DROP READY! Sync With Dr. House',
+        },
+        {
+          id: 'i2_mints',
+          label: 'Share emergency Chocobo mints & RE Herbs',
+          statReward: { guts: 2, confidantRank: 9 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText: `Better than hospital cafeteria coffee AND green herbs combined.${tip}`,
+          rankUpLabel: 'STEEL BALL DROP READY! Sync With Dr. House',
+        },
+        {
+          id: 'i2_roast',
+          label: '"I bet Johnny’s horse still runs faster than you on that cane."',
+          statReward: { knowledge: 2, confidantRank: 9 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText: `Low blow, rookie. Show me your finger speed on the Guitar Hero track before Sephiroth drops!${tip}`,
+          rankUpLabel: 'STEEL BALL DROP READY! Sync With Dr. House',
+        },
+      ],
+    },
+  ];
+}
+
 export const SEPHIROTH_INTRO_LINES: DialogueLine[] = [
   {
     id: 'i3',
@@ -161,13 +266,16 @@ export const SEPHIROTH_INTRO_LINES: DialogueLine[] = [
 ];
 
 export function createHospitalExitMangaPanels(
-  standName: string
+  standName: string,
+  hasSteelBall = false
 ): MangaPanelBeat[] {
   return [
     {
       id: 'm1',
       page: 1,
-      imageSrc: '/src/assets/images/manga_exit_doors_1796407306906.jpg',
+      imageSrc: hasSteelBall
+        ? '/src/assets/images/johnny_house_exit_doors_1796414400350.jpg'
+        : '/src/assets/images/manga_exit_doors_1796407306906.jpg',
       imageAlt:
         'Manga panel of Julia and Dr. House bursting through Princeton-Plainsboro glass doors into the snowy night',
       speaker: 'Dr. Gregory House',
@@ -181,7 +289,9 @@ export function createHospitalExitMangaPanels(
     {
       id: 'm2',
       page: 1,
-      imageSrc: '/src/assets/images/manga_house_pose_1796407305154.jpg',
+      imageSrc: hasSteelBall
+        ? '/src/assets/images/johnny_house_manga_pose_1796414395111.jpg'
+        : '/src/assets/images/manga_house_pose_1796407305154.jpg',
       imageAlt:
         'Manga close-up of Dr. House pointing his cane dramatically toward the jagged mountain summit',
       speaker: 'Dr. Gregory House',
@@ -207,7 +317,9 @@ export function createHospitalExitMangaPanels(
     {
       id: 'm4',
       page: 2,
-      imageSrc: '/src/assets/images/manga_mountain_walk_1796407306948.jpg',
+      imageSrc: hasSteelBall
+        ? '/src/assets/images/johnny_house_mountain_walk_1796414398053.jpg'
+        : '/src/assets/images/manga_mountain_walk_1796407306948.jpg',
       imageAlt:
         'Wide JoJo-style manga panel of Julia and Dr. House walking heroically toward Mt. Differential under a crescent moon',
       speaker: 'Narrator',

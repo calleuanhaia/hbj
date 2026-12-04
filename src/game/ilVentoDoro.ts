@@ -1,22 +1,83 @@
 import { getAudioMuted } from './audio';
+import {
+  buildDanceSbrChart,
+  DANCE_SBR_AUDIO_URL,
+  DANCE_SBR_BPM,
+  DANCE_SBR_CLIMAX_START_SEC,
+  DANCE_SBR_DURATION_SEC,
+  DANCE_SBR_STEP_SEC,
+} from './danceSteelBallRun';
 import { ChartNote, RhythmLane } from './rhythmEngine';
 
-// Faithful 132 BPM B-minor ("Il Vento d'Oro" 3:45 Piano Drop + Climax Hook)
-export const IL_VENTO_BPM = 132;
-export const STEP_SEC = 60 / IL_VENTO_BPM / 4; // 16th-note duration (~0.1136s)
+// Exact MP3 asset uploaded for "Il Vento d'Oro" (3:45 Piano Drop + Golden Wind Climax)
+export const IL_VENTO_AUDIO_URL =
+  '/assets/aistudio/VFvHWiWmG_0-1a1c1f5bfb513b8dea1bd2b25d33172c457_fe30beef.mp3';
 
-export interface BackingEvent {
-  step: number;
-  kind: 'bass' | 'chord' | 'kick' | 'snare' | 'hat';
-  midiNotes?: number[];
-  durationSteps?: number;
-  gain?: number;
+// Measured from the MP3 waveform (135 BPM main groove, 34.34s total file duration)
+export const IL_VENTO_BPM = 135;
+export const STEP_SEC = 60 / IL_VENTO_BPM / 4; // 16th-note duration (~0.1111s)
+export const IL_VENTO_DURATION_SEC = 33.6;
+export const IL_VENTO_CLIMAX_START_SEC = 17.8;
+
+export type RhythmTrackId = 'il_vento' | 'dance_sbr';
+
+export interface TrackMetadata {
+  id: RhythmTrackId;
+  title: string;
+  subtitle: string;
+  audioUrl: string;
+  bpm: number;
+  musicalKey: string;
+  durationSec: number;
+  climaxStartSec: number;
+  stepSec: number;
+  anchorSec: number;
+  trialOffsetSec: number;
+  loopStartSec: number;
+  loopEndSec: number;
+}
+
+export const TRACK_CATALOG: Record<RhythmTrackId, TrackMetadata> = {
+  il_vento: {
+    id: 'il_vento',
+    title: 'Il Vento d’Oro',
+    subtitle: '3:45 Piano Drop',
+    audioUrl: IL_VENTO_AUDIO_URL,
+    bpm: IL_VENTO_BPM,
+    musicalKey: 'B Minor',
+    durationSec: IL_VENTO_DURATION_SEC,
+    climaxStartSec: IL_VENTO_CLIMAX_START_SEC,
+    stepSec: STEP_SEC,
+    anchorSec: 1.85,
+    trialOffsetSec: 1.85,
+    loopStartSec: 1.85,
+    loopEndSec: 32.5,
+  },
+  dance_sbr: {
+    id: 'dance_sbr',
+    title: 'Dance With Steel Ball Run',
+    subtitle: 'Golden Spin Disco Remix',
+    audioUrl: DANCE_SBR_AUDIO_URL,
+    bpm: DANCE_SBR_BPM,
+    musicalKey: 'E Minor',
+    durationSec: DANCE_SBR_DURATION_SEC,
+    climaxStartSec: DANCE_SBR_CLIMAX_START_SEC,
+    stepSec: DANCE_SBR_STEP_SEC,
+    anchorSec: 0,
+    trialOffsetSec: 11.55,
+    loopStartSec: 11.55,
+    loopEndSec: 84.5,
+  },
+};
+
+export function getRhythmTrackMeta(trackId: RhythmTrackId): TrackMetadata {
+  return TRACK_CATALOG[trackId];
 }
 
 export interface LeadEvent {
-  step: number;
+  timeSec: number;
   midi: number;
-  durationSteps: number;
+  durationSec: number;
   lane: RhythmLane;
   isClimax?: boolean;
 }
@@ -25,15 +86,7 @@ export function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-// MIDI constants in B minor (B, C#, D, E, F#, G, A, A#)
-const B2 = 47;
-const E2 = 40;
-const FS2 = 42;
-const G2 = 43;
-const A2 = 45;
-const B3 = 59;
-const D4 = 62;
-const E4 = 64;
+// MIDI constants in B minor (B, C#, D, E, F#, G, A, A#) for crisp hit-feedback harmonics
 const FS4 = 66;
 const G4 = 67;
 const A4 = 69;
@@ -48,211 +101,197 @@ const A5 = 81;
 const B5 = 83;
 
 /**
- * Core 24-second arrangement of the iconic 3:45 "Il Vento d'Oro" piano solo drop
- * leading into the explosive Golden Wind climax riff.
- * Steps 0..15: 1-bar dramatic count-in (piano Bm chord hit + crisp hi-hat count)
- * Steps 16..79: Iconic 3:45 syncopated piano solo motif (Bm -> G -> Em -> F#)
- * Steps 80..143: Ascending 16th piano cascade & octave drive
- * Steps 144..207: Explosive "JoJo! Golden Wind!" piano + brass climax drop
+ * Sample-accurate chart mapped directly to the waveform onsets of the uploaded MP3:
+ * - 0.00s..1.84s: DJ tape scratch / rewind intro (notes scroll into view!)
+ * - 1.85s..7.15s: Iconic 3:45 solo piano motif & cascade
+ * - 7.15s..10.74s: Orchestral tension build-up
+ * - 10.74s..17.80s: Full band + drums drop
+ * - 17.82s..32.80s: "JOJO! GOLDEN WIND!" dual climax chorus + final chord
  */
 export const IL_VENTO_LEAD_EVENTS: LeadEvent[] = [
-  // === PHRASE 1: The famous 3:45 Piano Drop (Bars 2–3, steps 16..47) ===
-  { step: 16, midi: B4, durationSteps: 4, lane: 1 },
-  { step: 20, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 22, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 24, midi: CS5, durationSteps: 2, lane: 2 },
-  { step: 26, midi: D5, durationSteps: 2, lane: 3 },
-  { step: 28, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 30, midi: FS4, durationSteps: 2, lane: 0 },
+  // === ACT 1: 3:45 Piano Solo Intro (1.85s .. 7.15s) ===
+  { timeSec: 1.852, midi: B4, durationSec: 0.36, lane: 1 },
+  { timeSec: 2.299, midi: D5, durationSec: 0.42, lane: 2 },
+  { timeSec: 2.897, midi: B4, durationSec: 0.14, lane: 0 },
+  { timeSec: 3.045, midi: CS5, durationSec: 0.14, lane: 1 },
+  { timeSec: 3.197, midi: D5, durationSec: 0.15, lane: 2 },
+  { timeSec: 3.36, midi: FS5, durationSec: 0.15, lane: 3 },
+  { timeSec: 3.528, midi: E5, durationSec: 0.28, lane: 2 },
 
-  { step: 32, midi: B4, durationSteps: 3, lane: 1 },
-  { step: 36, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 38, midi: E5, durationSteps: 2, lane: 3 },
-  { step: 40, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 42, midi: CS5, durationSteps: 2, lane: 1 },
-  { step: 44, midi: B4, durationSteps: 2, lane: 0 },
-  { step: 46, midi: AS4, durationSteps: 2, lane: 1 },
+  { timeSec: 3.68, midi: D5, durationSec: 0.24, lane: 1 },
+  { timeSec: 4.003, midi: E5, durationSec: 0.24, lane: 2 },
+  { timeSec: 4.318, midi: B4, durationSec: 0.18, lane: 0 },
+  { timeSec: 4.506, midi: D5, durationSec: 0.22, lane: 1 },
+  { timeSec: 4.801, midi: E5, durationSec: 0.17, lane: 2 },
+  { timeSec: 4.973, midi: FS5, durationSec: 0.24, lane: 3 },
+  { timeSec: 5.292, midi: D5, durationSec: 0.16, lane: 1 },
+  { timeSec: 5.46, midi: E5, durationSec: 0.24, lane: 2 },
+  { timeSec: 5.787, midi: FS5, durationSec: 0.2, lane: 3 },
+  { timeSec: 6.01, midi: E5, durationSec: 0.15, lane: 2 },
+  { timeSec: 6.166, midi: D5, durationSec: 0.15, lane: 1 },
+  { timeSec: 6.322, midi: CS5, durationSec: 0.15, lane: 0 },
+  { timeSec: 6.469, midi: D5, durationSec: 0.32, lane: 2 },
+  { timeSec: 6.932, midi: FS5, durationSec: 0.28, lane: 3 },
 
-  // === PHRASE 2: Syncopated Piano Response (Bars 4–5, steps 48..79) ===
-  { step: 48, midi: B4, durationSteps: 3, lane: 1 },
-  { step: 52, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 54, midi: FS5, durationSteps: 3, lane: 3 },
-  { step: 58, midi: E5, durationSteps: 2, lane: 2 },
-  { step: 60, midi: D5, durationSteps: 2, lane: 1 },
-  { step: 62, midi: CS5, durationSteps: 2, lane: 2 },
+  // === ACT 2: Strings & Vocal Build-Up (7.15s .. 10.74s) ===
+  { timeSec: 7.156, midi: B4, durationSec: 0.28, lane: 1 },
+  { timeSec: 7.591, midi: D5, durationSec: 0.24, lane: 2 },
+  { timeSec: 7.866, midi: FS4, durationSec: 0.3, lane: 0 },
+  { timeSec: 8.293, midi: A4, durationSec: 0.32, lane: 1 },
+  { timeSec: 8.756, midi: CS5, durationSec: 0.15, lane: 2 },
+  { timeSec: 8.908, midi: D5, durationSec: 0.28, lane: 3 },
+  { timeSec: 9.315, midi: B4, durationSec: 0.24, lane: 1 },
+  { timeSec: 9.634, midi: G4, durationSec: 0.24, lane: 0 },
+  { timeSec: 9.941, midi: D5, durationSec: 0.22, lane: 2 },
+  { timeSec: 10.201, midi: CS5, durationSec: 0.2, lane: 1 },
+  { timeSec: 10.448, midi: D5, durationSec: 0.15, lane: 2 },
+  { timeSec: 10.6, midi: E5, durationSec: 0.15, lane: 3 },
 
-  { step: 64, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 66, midi: A4, durationSteps: 2, lane: 0 },
-  { step: 68, midi: G4, durationSteps: 2, lane: 0 },
-  { step: 70, midi: FS4, durationSteps: 2, lane: 1 },
-  { step: 72, midi: G4, durationSteps: 2, lane: 2 },
-  { step: 74, midi: A4, durationSteps: 2, lane: 3 },
-  { step: 76, midi: AS4, durationSteps: 2, lane: 2 },
-  { step: 78, midi: CS5, durationSteps: 2, lane: 3 },
+  // === ACT 3: Full Band & Orchestra Drop (10.74s .. 17.80s) ===
+  { timeSec: 10.744, midi: B4, durationSec: 0.26, lane: 0 },
+  { timeSec: 10.903, midi: D5, durationSec: 0.22, lane: 2 },
+  { timeSec: 11.207, midi: CS5, durationSec: 0.15, lane: 1 },
+  { timeSec: 11.358, midi: FS5, durationSec: 0.18, lane: 3 },
+  { timeSec: 11.558, midi: E5, durationSec: 0.24, lane: 2 },
+  { timeSec: 11.885, midi: B4, durationSec: 0.22, lane: 0 },
+  { timeSec: 12.172, midi: CS5, durationSec: 0.16, lane: 1 },
+  { timeSec: 12.336, midi: D5, durationSec: 0.24, lane: 2 },
+  { timeSec: 12.655, midi: FS5, durationSec: 0.15, lane: 3 },
+  { timeSec: 12.807, midi: E5, durationSec: 0.15, lane: 2 },
+  { timeSec: 12.955, midi: D5, durationSec: 0.22, lane: 1 },
+  { timeSec: 13.254, midi: B4, durationSec: 0.15, lane: 0 },
+  { timeSec: 13.41, midi: D5, durationSec: 0.24, lane: 2 },
+  { timeSec: 13.729, midi: E5, durationSec: 0.24, lane: 3 },
+  { timeSec: 14.056, midi: CS5, durationSec: 0.2, lane: 1 },
+  { timeSec: 14.3, midi: B4, durationSec: 0.14, lane: 0 },
+  { timeSec: 14.435, midi: D5, durationSec: 0.22, lane: 2 },
+  { timeSec: 14.699, midi: FS5, durationSec: 0.24, lane: 3 },
+  { timeSec: 14.986, midi: CS5, durationSec: 0.2, lane: 1 },
+  { timeSec: 15.209, midi: E5, durationSec: 0.22, lane: 2 },
+  { timeSec: 15.513, midi: B4, durationSec: 0.15, lane: 0 },
+  { timeSec: 15.66, midi: D5, durationSec: 0.24, lane: 1 },
+  { timeSec: 15.984, midi: FS5, durationSec: 0.15, lane: 3 },
+  { timeSec: 16.131, midi: E5, durationSec: 0.24, lane: 2 },
+  { timeSec: 16.467, midi: D5, durationSec: 0.16, lane: 1 },
+  { timeSec: 16.63, midi: B4, durationSec: 0.24, lane: 0 },
+  { timeSec: 16.957, midi: D5, durationSec: 0.17, lane: 2 },
+  { timeSec: 17.129, midi: E5, durationSec: 0.22, lane: 3 },
+  { timeSec: 17.424, midi: CS5, durationSec: 0.2, lane: 1 },
+  { timeSec: 17.676, midi: AS4, durationSec: 0.15, lane: 2 },
 
-  // === PHRASE 3: Driving Piano Solo Cascade (Bars 6–9, steps 80..143) ===
-  { step: 80, midi: FS4, durationSteps: 2, lane: 0 },
-  { step: 82, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 84, midi: CS5, durationSteps: 2, lane: 2 },
-  { step: 86, midi: D5, durationSteps: 2, lane: 3 },
-  { step: 88, midi: CS5, durationSteps: 2, lane: 2 },
-  { step: 90, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 92, midi: A4, durationSteps: 2, lane: 0 },
-  { step: 94, midi: FS4, durationSteps: 2, lane: 1 },
+  // === ACT 4: "JOJO! GOLDEN WIND!" Climax Chorus 1 (17.82s .. 24.85s) ===
+  { timeSec: 17.82, midi: FS5, durationSec: 0.32, lane: 3, isClimax: true },
+  { timeSec: 18.063, midi: D5, durationSec: 0.17, lane: 2, isClimax: true },
+  { timeSec: 18.239, midi: B4, durationSec: 0.15, lane: 0, isClimax: true },
+  { timeSec: 18.394, midi: CS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 18.55, midi: D5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 18.698, midi: E5, durationSec: 0.15, lane: 3, isClimax: true },
+  { timeSec: 18.849, midi: D5, durationSec: 0.16, lane: 2, isClimax: true },
+  { timeSec: 19.017, midi: CS5, durationSec: 0.16, lane: 1, isClimax: true },
+  { timeSec: 19.188, midi: B4, durationSec: 0.24, lane: 0, isClimax: true },
+  { timeSec: 19.488, midi: CS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 19.635, midi: D5, durationSec: 0.24, lane: 2, isClimax: true },
+  { timeSec: 19.947, midi: FS5, durationSec: 0.15, lane: 3, isClimax: true },
+  { timeSec: 20.094, midi: D5, durationSec: 0.22, lane: 1, isClimax: true },
+  { timeSec: 20.354, midi: E5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 20.501, midi: G5, durationSec: 0.22, lane: 3, isClimax: true },
+  { timeSec: 20.769, midi: B4, durationSec: 0.24, lane: 0, isClimax: true },
+  { timeSec: 21.064, midi: D5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 21.216, midi: E5, durationSec: 0.22, lane: 2, isClimax: true },
+  { timeSec: 21.483, midi: B5, durationSec: 0.28, lane: 3, isClimax: true },
+  { timeSec: 21.703, midi: A5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 21.85, midi: G5, durationSec: 0.24, lane: 1, isClimax: true },
+  { timeSec: 22.15, midi: FS5, durationSec: 0.15, lane: 0, isClimax: true },
+  { timeSec: 22.297, midi: G5, durationSec: 0.16, lane: 2, isClimax: true },
+  { timeSec: 22.465, midi: A5, durationSec: 0.22, lane: 3, isClimax: true },
+  { timeSec: 22.744, midi: E5, durationSec: 0.2, lane: 1, isClimax: true },
+  { timeSec: 22.964, midi: FS5, durationSec: 0.16, lane: 2, isClimax: true },
+  { timeSec: 23.131, midi: G5, durationSec: 0.24, lane: 3, isClimax: true },
+  { timeSec: 23.443, midi: D5, durationSec: 0.16, lane: 0, isClimax: true },
+  { timeSec: 23.602, midi: E5, durationSec: 0.24, lane: 1, isClimax: true },
+  { timeSec: 23.91, midi: FS5, durationSec: 0.16, lane: 2, isClimax: true },
+  { timeSec: 24.077, midi: B5, durationSec: 0.26, lane: 3, isClimax: true },
+  { timeSec: 24.409, midi: E5, durationSec: 0.22, lane: 1, isClimax: true },
+  { timeSec: 24.692, midi: FS5, durationSec: 0.14, lane: 2, isClimax: true },
+  { timeSec: 24.828, midi: D5, durationSec: 0.14, lane: 0, isClimax: true },
 
-  { step: 96, midi: G4, durationSteps: 2, lane: 0 },
-  { step: 98, midi: B4, durationSteps: 2, lane: 1 },
-  { step: 100, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 102, midi: G5, durationSteps: 2, lane: 3 },
-  { step: 104, midi: FS5, durationSteps: 2, lane: 2 },
-  { step: 106, midi: E5, durationSteps: 2, lane: 1 },
-  { step: 108, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 110, midi: CS5, durationSteps: 2, lane: 3 },
-
-  { step: 112, midi: B4, durationSteps: 2, lane: 0 },
-  { step: 114, midi: D5, durationSteps: 2, lane: 1 },
-  { step: 116, midi: FS5, durationSteps: 2, lane: 2 },
-  { step: 118, midi: E5, durationSteps: 2, lane: 3 },
-  { step: 120, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 122, midi: CS5, durationSteps: 2, lane: 1 },
-  { step: 124, midi: B4, durationSteps: 2, lane: 0 },
-  { step: 126, midi: A4, durationSteps: 2, lane: 1 },
-
-  // Rising tension run into the "JOJO! GOLDEN WIND!" drop
-  { step: 128, midi: FS4, durationSteps: 2, lane: 0 },
-  { step: 130, midi: G4, durationSteps: 2, lane: 1 },
-  { step: 132, midi: A4, durationSteps: 2, lane: 2 },
-  { step: 134, midi: AS4, durationSteps: 2, lane: 3 },
-  { step: 136, midi: B4, durationSteps: 2, lane: 0 },
-  { step: 138, midi: CS5, durationSteps: 2, lane: 1 },
-  { step: 140, midi: D5, durationSteps: 2, lane: 2 },
-  { step: 142, midi: E5, durationSteps: 2, lane: 3 },
-
-  // === PHRASE 4: Explosive "JOJO! GOLDEN WIND!" Climax Drop (Bars 10–13, steps 144..207) ===
-  { step: 144, midi: FS5, durationSteps: 4, lane: 3, isClimax: true },
-  { step: 148, midi: D5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 150, midi: B4, durationSteps: 2, lane: 0, isClimax: true },
-  { step: 152, midi: CS5, durationSteps: 2, lane: 1, isClimax: true },
-  { step: 154, midi: D5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 156, midi: E5, durationSteps: 2, lane: 3, isClimax: true },
-  { step: 158, midi: FS5, durationSteps: 2, lane: 2, isClimax: true },
-
-  { step: 160, midi: G5, durationSteps: 3, lane: 3, isClimax: true },
-  { step: 164, midi: FS5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 166, midi: E5, durationSteps: 2, lane: 1, isClimax: true },
-  { step: 168, midi: D5, durationSteps: 2, lane: 0, isClimax: true },
-  { step: 170, midi: E5, durationSteps: 2, lane: 1, isClimax: true },
-  { step: 172, midi: FS5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 174, midi: B5, durationSteps: 2, lane: 3, isClimax: true },
-
-  { step: 176, midi: A5, durationSteps: 2, lane: 3, isClimax: true },
-  { step: 178, midi: G5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 180, midi: FS5, durationSteps: 2, lane: 1, isClimax: true },
-  { step: 182, midi: E5, durationSteps: 2, lane: 0, isClimax: true },
-  { step: 184, midi: D5, durationSteps: 2, lane: 1, isClimax: true },
-  { step: 186, midi: CS5, durationSteps: 2, lane: 2, isClimax: true },
-  { step: 188, midi: B4, durationSteps: 4, lane: 0, isClimax: true },
-
-  // Final power resolve
-  { step: 192, midi: FS5, durationSteps: 3, lane: 2, isClimax: true },
-  { step: 196, midi: A5, durationSteps: 3, lane: 3, isClimax: true },
-  { step: 200, midi: B5, durationSteps: 8, lane: 3, isClimax: true },
+  // === ACT 5: "JOJO! GOLDEN WIND!" Climax Chorus 2 & Finale (24.96s .. 32.80s) ===
+  { timeSec: 24.967, midi: FS5, durationSec: 0.34, lane: 3, isClimax: true },
+  { timeSec: 25.239, midi: D5, durationSec: 0.2, lane: 2, isClimax: true },
+  { timeSec: 25.47, midi: B4, durationSec: 0.15, lane: 0, isClimax: true },
+  { timeSec: 25.626, midi: CS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 25.777, midi: D5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 25.933, midi: E5, durationSec: 0.18, lane: 3, isClimax: true },
+  { timeSec: 26.117, midi: D5, durationSec: 0.24, lane: 2, isClimax: true },
+  { timeSec: 26.424, midi: B4, durationSec: 0.16, lane: 0, isClimax: true },
+  { timeSec: 26.588, midi: CS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 26.743, midi: FS5, durationSec: 0.15, lane: 3, isClimax: true },
+  { timeSec: 26.895, midi: E5, durationSec: 0.24, lane: 2, isClimax: true },
+  { timeSec: 27.21, midi: D5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 27.366, midi: B4, durationSec: 0.22, lane: 0, isClimax: true },
+  { timeSec: 27.625, midi: D5, durationSec: 0.14, lane: 2, isClimax: true },
+  { timeSec: 27.761, midi: FS5, durationSec: 0.22, lane: 3, isClimax: true },
+  { timeSec: 28.044, midi: E5, durationSec: 0.18, lane: 1, isClimax: true },
+  { timeSec: 28.252, midi: B4, durationSec: 0.24, lane: 0, isClimax: true },
+  { timeSec: 28.567, midi: D5, durationSec: 0.16, lane: 2, isClimax: true },
+  { timeSec: 28.731, midi: G5, durationSec: 0.15, lane: 3, isClimax: true },
+  { timeSec: 28.882, midi: FS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 29.034, midi: E5, durationSec: 0.24, lane: 0, isClimax: true },
+  { timeSec: 29.345, midi: D5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 29.501, midi: FS5, durationSec: 0.15, lane: 3, isClimax: true },
+  { timeSec: 29.657, midi: E5, durationSec: 0.17, lane: 2, isClimax: true },
+  { timeSec: 29.828, midi: D5, durationSec: 0.16, lane: 1, isClimax: true },
+  { timeSec: 29.992, midi: B4, durationSec: 0.15, lane: 0, isClimax: true },
+  { timeSec: 30.143, midi: CS5, durationSec: 0.15, lane: 1, isClimax: true },
+  { timeSec: 30.299, midi: D5, durationSec: 0.2, lane: 2, isClimax: true },
+  { timeSec: 30.511, midi: FS5, durationSec: 0.26, lane: 3, isClimax: true },
+  { timeSec: 30.822, midi: E5, durationSec: 0.28, lane: 1, isClimax: true },
+  { timeSec: 31.177, midi: D5, durationSec: 0.15, lane: 2, isClimax: true },
+  { timeSec: 31.325, midi: A5, durationSec: 0.32, lane: 3, isClimax: true },
+  { timeSec: 31.74, midi: FS5, durationSec: 0.28, lane: 1, isClimax: true },
+  { timeSec: 32.103, midi: B5, durationSec: 0.78, lane: 3, isClimax: true },
 ];
-
-export const IL_VENTO_TOTAL_STEPS = 216;
-export const IL_VENTO_DURATION_SEC = IL_VENTO_TOTAL_STEPS * STEP_SEC; // ~24.5s
 
 export function buildIlVentoChart(): ChartNote[] {
   return IL_VENTO_LEAD_EVENTS.map((ev, idx) => ({
     id: idx + 1,
     lane: ev.lane,
-    timeSec: ev.step * STEP_SEC,
-    durationSec: ev.durationSteps * STEP_SEC,
+    timeSec: ev.timeSec,
+    durationSec: ev.durationSec,
     midi: ev.midi,
     isClimax: ev.isClimax,
   }));
 }
 
-function buildBackingTrack(): BackingEvent[] {
-  const events: BackingEvent[] = [];
-
-  // Count-in bar (steps 0..15): crisp hi-hats + dramatic Bm swell
-  events.push({ step: 0, kind: 'chord', midiNotes: [B3, D4, FS4], durationSteps: 14, gain: 0.045 });
-  for (let beat = 0; beat < 4; beat += 1) {
-    events.push({ step: beat * 4, kind: 'hat', gain: 0.08 });
-    events.push({ step: beat * 4, kind: 'kick', gain: 0.09 });
-  }
-
-  // Chord progression per 16-step bar from step 16 to 207
-  // Bm -> G -> Em -> F# repeating with driving octave bass & disco/rock beat
-  const chordCycle = [
-    { root: B2, chord: [B3, D4, FS4] },
-    { root: G2, chord: [G4 - 12, B3, D4] },
-    { root: E2, chord: [E4 - 12, G4 - 12, B3] },
-    { root: FS2, chord: [FS4 - 12, AS4 - 12, CS5 - 12] },
-  ];
-
-  for (let barIdx = 0; barIdx < 12; barIdx += 1) {
-    const baseStep = 16 + barIdx * 16;
-    const harmony = chordCycle[barIdx % chordCycle.length];
-    const isClimaxBar = baseStep >= 144;
-
-    // Bar-start piano/brass pad hit
-    events.push({
-      step: baseStep,
-      kind: 'chord',
-      midiNotes: harmony.chord,
-      durationSteps: isClimaxBar ? 8 : 12,
-      gain: isClimaxBar ? 0.06 : 0.04,
-    });
-    if (isClimaxBar) {
-      events.push({
-        step: baseStep + 8,
-        kind: 'chord',
-        midiNotes: harmony.chord,
-        durationSteps: 8,
-        gain: 0.055,
-      });
-    }
-
-    // Driving octave bassline on 8th notes
-    for (let eighth = 0; eighth < 8; eighth += 1) {
-      const s = baseStep + eighth * 2;
-      const octaveUp = eighth % 2 === 1 ? 12 : 0;
-      events.push({
-        step: s,
-        kind: 'bass',
-        midiNotes: [harmony.root + octaveUp],
-        durationSteps: 2,
-        gain: isClimaxBar ? 0.11 : 0.085,
-      });
-    }
-
-    // Four-on-the-floor kick + crisp 2/4 snare + 8th hi-hats
-    for (let q = 0; q < 4; q += 1) {
-      events.push({ step: baseStep + q * 4, kind: 'kick', gain: isClimaxBar ? 0.14 : 0.11 });
-      if (q === 1 || q === 3) {
-        events.push({ step: baseStep + q * 4, kind: 'snare', gain: isClimaxBar ? 0.11 : 0.08 });
-      }
-      events.push({ step: baseStep + q * 4, kind: 'hat', gain: 0.05 });
-      events.push({ step: baseStep + q * 4 + 2, kind: 'hat', gain: 0.065 });
-    }
-  }
-
-  return events;
+export function buildTrackChart(trackId: RhythmTrackId): ChartNote[] {
+  return trackId === 'dance_sbr' ? buildDanceSbrChart() : buildIlVentoChart();
 }
 
-const BACKING_EVENTS = buildBackingTrack();
-
 export interface IlVentoSynthController {
+  start: (offsetSec?: number, loop?: boolean) => Promise<void>;
+  pause: () => void;
+  resume: () => void;
+  getCurrentTimeSec: () => number;
+  isUsingBuffer: () => boolean;
+  syncMute: (muted: boolean) => void;
+  getFrequencyData: (target: Uint8Array) => boolean;
   scheduleUpTo: (songTimeSec: number) => void;
   playHitFeedback: (midi: number, isClimax?: boolean) => void;
   playMissFeedback: () => void;
   dispose: () => void;
 }
 
-function getOrCreateSynthCtx(): AudioContext | null {
-  if (typeof window === 'undefined' || getAudioMuted()) return null;
+const cachedBuffers: Record<RhythmTrackId, AudioBuffer | null> = {
+  il_vento: null,
+  dance_sbr: null,
+};
+const decodePromises: Record<RhythmTrackId, Promise<AudioBuffer | null> | null> = {
+  il_vento: null,
+  dance_sbr: null,
+};
+
+function getOrCreateRhythmCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
   const w = window as unknown as {
     __juliaRhythmCtx?: AudioContext;
     webkitAudioContext?: typeof AudioContext;
@@ -262,276 +301,306 @@ function getOrCreateSynthCtx(): AudioContext | null {
     if (!AudioCtx) return null;
     w.__juliaRhythmCtx = new AudioCtx();
   }
-  if (w.__juliaRhythmCtx.state === 'suspended') {
-    w.__juliaRhythmCtx.resume().catch(() => {});
-  }
   return w.__juliaRhythmCtx;
 }
 
-function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  const length = Math.floor(ctx.sampleRate * 0.25);
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i += 1) {
-    data[i] = Math.random() * 2 - 1;
+export async function preloadTrackAudio(
+  trackId: RhythmTrackId
+): Promise<boolean> {
+  if (cachedBuffers[trackId]) return true;
+  if (decodePromises[trackId]) {
+    return Boolean(await decodePromises[trackId]);
   }
-  return buffer;
+  const ctx = getOrCreateRhythmCtx();
+  if (!ctx || typeof fetch === 'undefined') return false;
+
+  const { audioUrl } = TRACK_CATALOG[trackId];
+  decodePromises[trackId] = fetch(audioUrl)
+    .then((res) => {
+      if (!res.ok) throw new Error('Audio fetch failed');
+      return res.arrayBuffer();
+    })
+    .then((arr) => ctx.decodeAudioData(arr))
+    .then((decoded) => {
+      cachedBuffers[trackId] = decoded;
+      return decoded;
+    })
+    .catch(() => null);
+
+  const result = await decodePromises[trackId];
+  return Boolean(result);
 }
 
-export function createIlVentoSynth(): IlVentoSynthController {
-  let noiseBuffer: AudioBuffer | null = null;
-  let lastLeadIdx = 0;
-  let lastBackingIdx = 0;
-  let leadDuckUntilMs = 0;
-  let activeNodes: AudioNode[] = [];
+export async function preloadIlVentoAudio(): Promise<boolean> {
+  return preloadTrackAudio('il_vento');
+}
 
-  const registerNode = (node: AudioNode) => {
-    activeNodes.push(node);
-    if (activeNodes.length > 96) {
-      activeNodes = activeNodes.slice(-48);
+export function createTrackSynth(
+  trackId: RhythmTrackId = 'il_vento'
+): IlVentoSynthController {
+  const trackMeta = TRACK_CATALOG[trackId];
+  let sourceNode: AudioBufferSourceNode | null = null;
+  let masterGain: GainNode | null = null;
+  let musicGain: GainNode | null = null;
+  let analyser: AnalyserNode | null = null;
+  let htmlAudio: HTMLAudioElement | null = null;
+
+  let isDisposed = false;
+  let isPaused = false;
+  let isStarted = false;
+  let shouldLoop = false;
+  let startedCtxTime = 0;
+  let pausedOffsetSec = 0;
+  let lastMutedState = getAudioMuted();
+  let duckRestoreTimer: number | null = null;
+
+  const ensureGraph = (ctx: AudioContext) => {
+    if (!masterGain) {
+      masterGain = ctx.createGain();
+      masterGain.gain.value = getAudioMuted() ? 0 : 1;
+      masterGain.connect(ctx.destination);
+    }
+    if (!analyser) {
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.connect(masterGain);
+    }
+    if (!musicGain) {
+      musicGain = ctx.createGain();
+      musicGain.gain.value = 0.88;
+      musicGain.connect(analyser);
     }
   };
 
-  const triggerPianoNote = (
-    ctx: AudioContext,
-    midi: number,
-    when: number,
-    durationSec: number,
-    gainLevel: number,
-    isClimax: boolean
-  ) => {
-    const freq = midiToFreq(midi);
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(isClimax ? 4400 : 3400, when);
-    filter.frequency.exponentialRampToValueAtTime(950, when + Math.min(durationSec, 0.25));
-    filter.Q.value = isClimax ? 2.2 : 1.1;
-
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(gainLevel, when + 0.009);
-    env.gain.exponentialRampToValueAtTime(gainLevel * 0.45, when + 0.09);
-    env.gain.exponentialRampToValueAtTime(0.0008, when + durationSec + 0.06);
-
-    const oscA = ctx.createOscillator();
-    oscA.type = 'triangle';
-    oscA.frequency.setValueAtTime(freq, when);
-
-    const oscB = ctx.createOscillator();
-    oscB.type = isClimax ? 'sawtooth' : 'triangle';
-    oscB.frequency.setValueAtTime(freq, when);
-    oscB.detune.setValueAtTime(5, when);
-
-    oscA.connect(filter);
-    oscB.connect(filter);
-    filter.connect(env);
-    env.connect(ctx.destination);
-
-    oscA.start(when);
-    oscB.start(when);
-    oscA.stop(when + durationSec + 0.08);
-    oscB.stop(when + durationSec + 0.08);
-
-    registerNode(env);
-
-    // Climax JoJo brass octave boost
-    if (isClimax) {
-      const brass = ctx.createOscillator();
-      const brassGain = ctx.createGain();
-      brass.type = 'sawtooth';
-      brass.frequency.setValueAtTime(freq * 0.5, when);
-      brassGain.gain.setValueAtTime(0.0001, when);
-      brassGain.gain.linearRampToValueAtTime(gainLevel * 0.42, when + 0.02);
-      brassGain.gain.exponentialRampToValueAtTime(0.0008, when + durationSec + 0.05);
-      brass.connect(filter);
-      brass.start(when);
-      brass.stop(when + durationSec + 0.07);
+  const stopBufferSource = () => {
+    if (sourceNode) {
+      try {
+        sourceNode.stop();
+      } catch {
+        // Ignore already stopped
+      }
+      try {
+        sourceNode.disconnect();
+      } catch {
+        // Ignore
+      }
+      sourceNode = null;
     }
   };
 
-  const triggerBass = (
+  const launchBufferAt = (
     ctx: AudioContext,
-    midi: number,
-    when: number,
-    durationSec: number,
-    gainLevel: number
+    buffer: AudioBuffer,
+    offsetSec: number,
+    loop = false
   ) => {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const env = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(midiToFreq(midi), when);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(480, when);
-
-    env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(gainLevel, when + 0.01);
-    env.gain.exponentialRampToValueAtTime(0.001, when + durationSec);
-
-    osc.connect(filter);
-    filter.connect(env);
-    env.connect(ctx.destination);
-    osc.start(when);
-    osc.stop(when + durationSec + 0.02);
-  };
-
-  const triggerDrum = (
-    ctx: AudioContext,
-    kind: 'kick' | 'snare' | 'hat',
-    when: number,
-    gainLevel: number
-  ) => {
-    if (kind === 'kick') {
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(140, when);
-      osc.frequency.exponentialRampToValueAtTime(42, when + 0.11);
-      env.gain.setValueAtTime(gainLevel, when);
-      env.gain.exponentialRampToValueAtTime(0.001, when + 0.13);
-      osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(when);
-      osc.stop(when + 0.14);
-      return;
-    }
-
-    if (!noiseBuffer) {
-      noiseBuffer = createNoiseBuffer(ctx);
-    }
+    stopBufferSource();
+    ensureGraph(ctx);
     const src = ctx.createBufferSource();
-    src.buffer = noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    const env = ctx.createGain();
-
-    if (kind === 'snare') {
-      filter.type = 'highpass';
-      filter.frequency.value = 950;
-      env.gain.setValueAtTime(gainLevel, when);
-      env.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
-      src.connect(filter);
-      filter.connect(env);
-      env.connect(ctx.destination);
-      src.start(when);
-      src.stop(when + 0.13);
-
-      // Snare thump body
-      const thump = ctx.createOscillator();
-      const tEnv = ctx.createGain();
-      thump.type = 'triangle';
-      thump.frequency.setValueAtTime(185, when);
-      thump.frequency.exponentialRampToValueAtTime(95, when + 0.08);
-      tEnv.gain.setValueAtTime(gainLevel * 0.7, when);
-      tEnv.gain.exponentialRampToValueAtTime(0.001, when + 0.09);
-      thump.connect(tEnv);
-      tEnv.connect(ctx.destination);
-      thump.start(when);
-      thump.stop(when + 0.1);
-    } else {
-      filter.type = 'highpass';
-      filter.frequency.value = 6500;
-      env.gain.setValueAtTime(gainLevel, when);
-      env.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
-      src.connect(filter);
-      filter.connect(env);
-      env.connect(ctx.destination);
-      src.start(when);
-      src.stop(when + 0.05);
+    src.buffer = buffer;
+    src.loop = loop;
+    if (loop) {
+      src.loopStart = trackMeta.loopStartSec;
+      src.loopEnd = Math.min(buffer.duration, trackMeta.loopEndSec);
     }
+    src.connect(musicGain!);
+    const clampedOffset = Math.max(0, Math.min(buffer.duration - 0.05, offsetSec));
+    src.start(0, clampedOffset);
+    startedCtxTime = ctx.currentTime - clampedOffset;
+    sourceNode = src;
   };
 
   return {
-    scheduleUpTo(songTimeSec: number) {
-      const ctx = getOrCreateSynthCtx();
-      if (!ctx) return;
+    async start(offsetSec = 0, loop = false) {
+      if (isDisposed) return;
+      isPaused = false;
+      shouldLoop = loop;
+      pausedOffsetSec = offsetSec;
+      const ctx = getOrCreateRhythmCtx();
 
-      const lookaheadSec = 0.14;
-      const horizon = songTimeSec + lookaheadSec;
-      const now = ctx.currentTime;
-      const isDucked = performance.now() < leadDuckUntilMs;
-
-      while (lastLeadIdx < IL_VENTO_LEAD_EVENTS.length) {
-        const ev = IL_VENTO_LEAD_EVENTS[lastLeadIdx];
-        const evTime = ev.step * STEP_SEC;
-        if (evTime > horizon) break;
-        const delta = evTime - songTimeSec;
-        if (delta >= -0.04) {
-          const when = now + Math.max(0, delta);
-          const gain = isDucked ? 0.035 : ev.isClimax ? 0.13 : 0.105;
-          triggerPianoNote(
-            ctx,
-            ev.midi,
-            when,
-            ev.durationSteps * STEP_SEC,
-            gain,
-            Boolean(ev.isClimax)
-          );
+      if (ctx) {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
         }
-        lastLeadIdx += 1;
+        ensureGraph(ctx);
+        if (!cachedBuffers[trackId]) {
+          await preloadTrackAudio(trackId);
+        }
+        if (isDisposed) return;
+        const buf = cachedBuffers[trackId];
+        if (buf) {
+          launchBufferAt(ctx, buf, offsetSec, loop);
+          isStarted = true;
+          return;
+        }
       }
 
-      while (lastBackingIdx < BACKING_EVENTS.length) {
-        const ev = BACKING_EVENTS[lastBackingIdx];
-        const evTime = ev.step * STEP_SEC;
-        if (evTime > horizon) break;
-        const delta = evTime - songTimeSec;
-        if (delta >= -0.04) {
-          const when = now + Math.max(0, delta);
-          const dur = (ev.durationSteps ?? 2) * STEP_SEC;
-          if (ev.kind === 'kick' || ev.kind === 'snare' || ev.kind === 'hat') {
-            triggerDrum(ctx, ev.kind, when, ev.gain ?? 0.08);
-          } else if (ev.kind === 'bass' && ev.midiNotes?.[0]) {
-            triggerBass(ctx, ev.midiNotes[0], when, dur, ev.gain ?? 0.08);
-          } else if (ev.kind === 'chord' && ev.midiNotes) {
-            ev.midiNotes.forEach((m) =>
-              triggerPianoNote(ctx, m, when, dur, ev.gain ?? 0.04, false)
-            );
-          }
-        }
-        lastBackingIdx += 1;
+      // Fallback to HTMLAudioElement if Web Audio decode isn't available
+      const audio = new Audio(trackMeta.audioUrl);
+      audio.loop = loop;
+      audio.currentTime = offsetSec;
+      audio.volume = getAudioMuted() ? 0 : 0.85;
+      audio.muted = getAudioMuted();
+      htmlAudio = audio;
+      await audio.play().catch(() => {});
+      isStarted = true;
+    },
+
+    pause() {
+      if (!isStarted || isPaused || isDisposed) return;
+      isPaused = true;
+      const ctx = getOrCreateRhythmCtx();
+      if (sourceNode && ctx) {
+        pausedOffsetSec = Math.max(0, ctx.currentTime - startedCtxTime);
+        stopBufferSource();
+      } else if (htmlAudio) {
+        pausedOffsetSec = htmlAudio.currentTime;
+        htmlAudio.pause();
       }
+    },
+
+    resume() {
+      if (!isStarted || !isPaused || isDisposed) return;
+      isPaused = false;
+      const ctx = getOrCreateRhythmCtx();
+      const buf = cachedBuffers[trackId];
+      if (buf && ctx) {
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        launchBufferAt(ctx, buf, pausedOffsetSec, shouldLoop);
+      } else if (htmlAudio) {
+        htmlAudio.currentTime = pausedOffsetSec;
+        htmlAudio.play().catch(() => {});
+      }
+    },
+
+    getCurrentTimeSec() {
+      if (!isStarted) return 0;
+      if (isPaused) return pausedOffsetSec;
+      const ctx = getOrCreateRhythmCtx();
+      if (sourceNode && ctx) {
+        return Math.max(0, ctx.currentTime - startedCtxTime);
+      }
+      if (htmlAudio) {
+        return htmlAudio.currentTime;
+      }
+      return pausedOffsetSec;
+    },
+
+    isUsingBuffer() {
+      return Boolean(sourceNode);
+    },
+
+    syncMute(muted: boolean) {
+      if (muted === lastMutedState) return;
+      lastMutedState = muted;
+      const ctx = getOrCreateRhythmCtx();
+      if (masterGain && ctx) {
+        masterGain.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.015);
+      }
+      if (htmlAudio) {
+        htmlAudio.muted = muted;
+        htmlAudio.volume = muted ? 0 : 0.85;
+      }
+    },
+
+    getFrequencyData(target: Uint8Array) {
+      if (!analyser || isPaused || lastMutedState) return false;
+      analyser.getByteFrequencyData(target as Uint8Array<ArrayBuffer>);
+      return true;
+    },
+
+    scheduleUpTo() {
+      // Real MP3 playback is sample-clock driven; no synth lookahead needed.
     },
 
     playHitFeedback(midi: number, isClimax = false) {
-      const ctx = getOrCreateSynthCtx();
-      if (!ctx) return;
-      leadDuckUntilMs = 0;
-      triggerPianoNote(
-        ctx,
-        midi + 12,
-        ctx.currentTime,
-        0.12,
-        isClimax ? 0.065 : 0.045,
-        isClimax
-      );
+      const ctx = getOrCreateRhythmCtx();
+      if (!ctx || getAudioMuted()) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      ensureGraph(ctx);
+      if (musicGain) {
+        musicGain.gain.setTargetAtTime(0.92, ctx.currentTime, 0.02);
+      }
+
+      // Subtle tactile chime layered cleanly under the MP3 so hits feel crisp
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = isClimax ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(midiToFreq(midi + 12), now);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(isClimax ? 0.05 : 0.038, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.0006, now + 0.09);
+      osc.connect(env);
+      env.connect(masterGain!);
+      osc.start(now);
+      osc.stop(now + 0.1);
     },
 
     playMissFeedback() {
-      leadDuckUntilMs = performance.now() + 260;
-      const ctx = getOrCreateSynthCtx();
-      if (!ctx) return;
+      const ctx = getOrCreateRhythmCtx();
+      if (!ctx || getAudioMuted()) return;
+      ensureGraph(ctx);
+
+      // Authentic Guitar Hero brief track duck + low mute thud on miss
+      if (musicGain) {
+        musicGain.gain.setTargetAtTime(0.45, ctx.currentTime, 0.015);
+        if (duckRestoreTimer !== null) {
+          window.clearTimeout(duckRestoreTimer);
+        }
+        duckRestoreTimer = window.setTimeout(() => {
+          const c = getOrCreateRhythmCtx();
+          if (musicGain && c && !isDisposed) {
+            musicGain.gain.setTargetAtTime(0.88, c.currentTime, 0.05);
+          }
+        }, 180);
+      }
+
+      const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(118, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(78, ctx.currentTime + 0.09);
-      env.gain.setValueAtTime(0.055, ctx.currentTime);
-      env.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(72, now + 0.085);
+      env.gain.setValueAtTime(0.05, now);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
       osc.connect(env);
-      env.connect(ctx.destination);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.11);
+      env.connect(masterGain!);
+      osc.start(now);
+      osc.stop(now + 0.105);
     },
 
     dispose() {
-      activeNodes.forEach((n) => {
-        try {
-          n.disconnect();
-        } catch {
-          // Ignore already-disconnected nodes
-        }
-      });
-      activeNodes = [];
+      isDisposed = true;
+      if (duckRestoreTimer !== null) {
+        window.clearTimeout(duckRestoreTimer);
+        duckRestoreTimer = null;
+      }
+      stopBufferSource();
+      if (htmlAudio) {
+        htmlAudio.pause();
+        htmlAudio.src = '';
+        htmlAudio = null;
+      }
+      try {
+        musicGain?.disconnect();
+        analyser?.disconnect();
+        masterGain?.disconnect();
+      } catch {
+        // Ignore already disconnected
+      }
+      musicGain = null;
+      analyser = null;
+      masterGain = null;
     },
   };
+}
+
+export function createIlVentoSynth(): IlVentoSynthController {
+  return createTrackSynth('il_vento');
 }

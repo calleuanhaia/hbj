@@ -60,7 +60,7 @@ export const JULIA_PALETTE: PixelPalette = {
   g: '#f59e0b', // gold button / clasp
 };
 
-// 18 cols x 24 rows -> 36x48 px at scale 2 (rich 16-bit Chrono Trigger / Pokemon HGSS proportions)
+// 18 cols x 24 rows -> 36x48 px at scale 2
 const JULIA_DOWN_0 = [
   '......oooooo......',
   '....oohHHHHhoo....',
@@ -231,7 +231,6 @@ export function drawJuliaPixelSprite(
   walkDist: number,
   isMoving: boolean
 ): void {
-  // Soft elliptical Chrono Trigger ground shadow
   ctx.fillStyle = 'rgba(11, 14, 20, 0.42)';
   ctx.beginPath();
   ctx.ellipse(Math.round(x), Math.round(y + 17), 13, 5, 0, 0, Math.PI * 2);
@@ -276,7 +275,27 @@ export const HOUSE_PALETTE: PixelPalette = {
   b: '#0f172a', // boots
 };
 
-// 18 cols x 24 rows -> 36x48 px at scale 2
+export const HOUSE_JOHNNY_PALETTE: PixelPalette = {
+  o: '#0b0e14', // outline
+  j: '#7dd3fc', // Johnny Joestar light-blue knit beanie & outfit
+  J: '#38bdf8', // deeper sky-blue shadow
+  k: '#f472b6', // pink stars on beanie & jacket
+  u: '#facc15', // gold horseshoe emblem
+  h: '#eab308', // blonde Johnny curls
+  H: '#fde047', // bright blonde curl highlight
+  s: '#ffedd5', // skin highlight
+  S: '#fdba74', // skin shadow
+  t: '#7c2d12', // House stubble
+  e: '#0284c7', // piercing blue eyes
+  w: '#ffffff', // eye shine
+  l: '#38bdf8', // JoJo blue lipstick
+  v: '#a855f7', // purple neckerchief
+  V: '#7e22ce', // purple scarf shadow
+  n: '#92400e', // cane shaft
+  N: '#e2e8f0', // silver crook handle
+  b: '#0284c7', // sky-blue boots
+};
+
 const HOUSE_SPRITE = [
   '.....ooooooo......',
   '....ohHHHHHho.....',
@@ -304,12 +323,40 @@ const HOUSE_SPRITE = [
   '..................',
 ];
 
+const HOUSE_JOHNNY_SPRITE = [
+  '.....ooooooo......',
+  '....ojjjuujjjo....',
+  '...ojkjjujjjkjo...',
+  '...oJJjjjjjjJJo...',
+  '...ohsSSSSssho....',
+  '...ohsweSSewho....',
+  '...oHssSSSSsHo....',
+  '...ohtttllttto....',
+  '....oottttttoo....',
+  '...ooJJjvvjJJoo...',
+  '..oJJkjjVVjjkJJo..',
+  '..oJjJjjvvjjJjJo..',
+  '.osJjjjkjjkjjjJso.',
+  '.oSooccjjjjccoNNN.',
+  '..o..ojjkjjjo.oN..',
+  '.....oJjjjjJo.on..',
+  '.....oJJoJJJo.on..',
+  '.....oJkoJko..on..',
+  '.....oJJoJJo..on..',
+  '.....obboobbo.on..',
+  '.....obboobbo.on..',
+  '.....oooooooo.oo..',
+  '..................',
+  '..................',
+];
+
 export function drawHousePixelSprite(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   now: number,
-  showQuestExclamation: boolean
+  showQuestExclamation: boolean,
+  hasSteelBall = false
 ): void {
   ctx.fillStyle = 'rgba(11, 14, 20, 0.42)';
   ctx.beginPath();
@@ -317,7 +364,19 @@ export function drawHousePixelSprite(
   ctx.fill();
 
   const idleBob = Math.round(Math.sin(now * 0.003) * 1);
-  drawPixelMatrix(ctx, HOUSE_SPRITE, HOUSE_PALETTE, x, y + 19 + idleBob, 2, false);
+  if (hasSteelBall) {
+    drawPixelMatrix(
+      ctx,
+      HOUSE_JOHNNY_SPRITE,
+      HOUSE_JOHNNY_PALETTE,
+      x,
+      y + 19 + idleBob,
+      2,
+      false
+    );
+  } else {
+    drawPixelMatrix(ctx, HOUSE_SPRITE, HOUSE_PALETTE, x, y + 19 + idleBob, 2, false);
+  }
 
   if (showQuestExclamation) {
     const bob = Math.round(Math.sin(now * 0.007) * 3);
@@ -325,7 +384,7 @@ export function drawHousePixelSprite(
     const by = Math.round(y - 46 + bob);
     ctx.fillStyle = '#0b0e14';
     ctx.fillRect(bx - 1, by - 1, 18, 18);
-    ctx.fillStyle = '#e11d48';
+    ctx.fillStyle = hasSteelBall ? '#0284c7' : '#e11d48';
     ctx.fillRect(bx, by, 16, 16);
     ctx.fillStyle = '#fde047';
     ctx.fillRect(bx + 6, by + 3, 4, 6);
@@ -353,9 +412,9 @@ const TILE_PALETTE: PixelPalette = {
   p: '#7c2d12', // terracotta shadow
   q: '#c2410c', // terracotta mid
   r: '#ea580c', // terracotta rim highlight
-  s: '#94a3b8', // hospital bed metal frame
-  t: '#cbd5e1', // pillow shadow
-  u: '#f8fafc', // crisp pillow white
+  s: '#94a3b8', // hospital bed / locker metal frame
+  t: '#cbd5e1', // pillow / locker front panel
+  u: '#f8fafc', // crisp pillow white / locker highlight
   v: '#0369a1', // blanket deep blue
   w: '#0ea5e9', // blanket mid blue
   x: '#7dd3fc', // blanket highlight fold
@@ -364,7 +423,7 @@ const TILE_PALETTE: PixelPalette = {
   Z: '#e9d5ff', // MRI bright highlight
 };
 
-// 16 cols x 16 rows -> rendered at scale 3 = 48x48 px
+// 16 cols x 16 rows -> rendered cleanly at tileSize
 const WALL_TILE = [
   'dddddddddddddddd',
   'cccccccccccccccc',
@@ -441,6 +500,25 @@ const PLANT_TILE = [
   '................',
 ];
 
+const LOCKER_TILE = [
+  '..oooooooooooo..',
+  '.obbbbbbbbbbbbo.',
+  '.obtuuuuuuuutbo.',
+  '.obtsbbbbbbstbo.',
+  '.obtssbbbbbstbo.',
+  '.obtssssssssbbo.',
+  '.obtuuuuuuuutbo.',
+  '.obttsttttsttbo.',
+  '.obttsbbbstttbo.',
+  '.obttsbbbstttbo.',
+  '.obttttttttttbo.',
+  '.obttsttttsttbo.',
+  '.obbbbbbbbbbbbo.',
+  '.osssssssssssso.',
+  '..ooo......ooo..',
+  '................',
+];
+
 const MRI_TILE = [
   '..oooooooooooo..',
   '.ossuuuuuuuusso.',
@@ -460,7 +538,6 @@ const MRI_TILE = [
   '................',
 ];
 
-// Trim MRI_TILE rows cleanly to exact 16 chars
 const MRI_TILE_16 = MRI_TILE.map((row) => row.slice(0, 16));
 
 export function drawDetailedHospitalTile(
@@ -475,6 +552,7 @@ export function drawDetailedHospitalTile(
   const tx = col * tileSize;
   const ty = row * tileSize;
   const checker = (row + col) % 2 === 0;
+  const tileScale = tileSize / 16;
 
   // Base clinical floor with subtle tile bevel & grout
   ctx.fillStyle = checker ? '#cbd5e1' : '#e2e8f0';
@@ -505,17 +583,18 @@ export function drawDetailedHospitalTile(
     ctx.fillRect(tx + 4, ty + tileSize - 7, 3, 3);
     ctx.fillRect(tx + tileSize - 7, ty + tileSize - 7, 3, 3);
   } else if (tile === 'wall') {
-    drawPixelMatrix(ctx, WALL_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, 3);
+    drawPixelMatrix(ctx, WALL_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
   } else if (tile === 'desk') {
-    drawPixelMatrix(ctx, DESK_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, 3);
+    drawPixelMatrix(ctx, DESK_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
   } else if (tile === 'bed') {
-    drawPixelMatrix(ctx, BED_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, 3);
+    drawPixelMatrix(ctx, BED_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
   } else if (tile === 'plant') {
-    drawPixelMatrix(ctx, PLANT_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, 3);
+    drawPixelMatrix(ctx, PLANT_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
+  } else if (tile === 'locker') {
+    drawPixelMatrix(ctx, LOCKER_TILE, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
   } else if (tile === 'mri') {
-    drawPixelMatrix(ctx, MRI_TILE_16, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, 3);
+    drawPixelMatrix(ctx, MRI_TILE_16, TILE_PALETTE, tx + tileSize / 2, ty + tileSize, tileScale);
   } else if (tile === 'exit') {
-    // Ornate Chrono Trigger-style Mountain Gate
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(tx + 3, ty + 2, tileSize - 6, tileSize - 4);
     ctx.fillStyle = '#475569';
@@ -528,12 +607,12 @@ export function drawDetailedHospitalTile(
       ctx.fillStyle = colors[(pulse + 1) % 3];
       ctx.fillRect(tx + 14, ty + 13, tileSize - 28, tileSize - 24);
       ctx.fillStyle = '#fef08a';
-      ctx.fillRect(tx + 19, ty + 19, 10, 10);
+      ctx.fillRect(tx + 18, ty + 18, 10, 10);
     } else {
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(tx + 9, ty + 8, tileSize - 18, tileSize - 14);
       ctx.fillStyle = '#64748b';
-      ctx.fillRect(tx + 20, ty + 18, 8, 10);
+      ctx.fillRect(tx + 19, ty + 17, 8, 10);
     }
   }
 }

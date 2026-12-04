@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { AssetImage, getHouseAsset } from './AssetImage';
 import {
   canCombineItems,
   getEcgCondition,
@@ -24,6 +24,7 @@ interface ReInventoryModalProps {
   maxSp: number;
   activeStandId: StandId | null;
   requiemOverdrive: boolean;
+  hasSteelBall?: boolean;
   inBattle: boolean;
   onUseSlot: (slotIdx: number) => UseSlotOutcome;
   onCombineSlots: (sourceIdx: number, targetIdx: number) => string;
@@ -157,6 +158,32 @@ function ReItemIcon({
             strokeWidth="2"
           />
           <line x1="10" y1="40" x2="32" y2="12" stroke="#fef08a" strokeWidth="2" />
+        </svg>
+      ) : icon === 'steel_ball' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <circle cx="24" cy="24" r="16" fill="#16a34a" stroke="#052e16" strokeWidth="2.5" />
+          <circle cx="24" cy="24" r="10" fill="none" stroke="#fde047" strokeWidth="2" />
+          <rect x="11" y="21" width="26" height="6" rx="2" fill="#4ade80" stroke="#052e16" strokeWidth="1.5" />
+          <circle cx="18" cy="15" r="3" fill="#dcfce7" />
+        </svg>
+      ) : icon === 'note' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <rect x="11" y="8" width="26" height="32" rx="2" fill="#fef3c7" stroke="#0f172a" strokeWidth="2" />
+          <line x1="15" y1="16" x2="33" y2="16" stroke="#e11d48" strokeWidth="3" />
+          <line x1="15" y1="23" x2="33" y2="23" stroke="#e11d48" strokeWidth="2.5" />
+          <line x1="15" y1="30" x2="27" y2="30" stroke="#334155" strokeWidth="2" />
+        </svg>
+      ) : icon === 'bio_report' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <rect x="12" y="8" width="24" height="32" rx="2" fill="#e0f2fe" stroke="#0369a1" strokeWidth="2" />
+          <circle cx="24" cy="20" r="6" fill="none" stroke="#16a34a" strokeWidth="2.5" />
+          <path d="M21 20 L23 22 L28 17" stroke="#16a34a" strokeWidth="2.5" fill="none" />
+          <line x1="16" y1="31" x2="32" y2="31" stroke="#0369a1" strokeWidth="2" />
+        </svg>
+      ) : icon === 'stand_scan' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <rect x="10" y="9" width="28" height="30" rx="2" fill="#1e1b4b" stroke="#a855f7" strokeWidth="2" />
+          <path d="M24 13 L28 21 L36 24 L28 27 L24 35 L20 27 L12 24 L20 21 Z" fill="#facc15" />
         </svg>
       ) : (
         <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
@@ -303,6 +330,7 @@ export function ReInventoryModal({
   maxSp,
   activeStandId,
   requiemOverdrive,
+  hasSteelBall = false,
   inBattle,
   onUseSlot,
   onCombineSlots,
@@ -658,7 +686,7 @@ export function ReInventoryModal({
             <div className="max-w-lg w-full bg-[#141720] border-2 border-[#f59e0b] shadow-[6px_6px_0px_#e11d48] p-5 text-[#f8f6f0] flex flex-col sm:flex-row gap-4 items-center sm:items-start">
               <div className="w-28 h-36 shrink-0 border-2 border-[#f8f6f0] bg-[#0e1016] overflow-hidden">
                 <AssetImage
-                  src={GAME_ASSETS.house}
+                  src={getHouseAsset('house', hasSteelBall)}
                   alt="Dr. Gregory House cameo"
                   className="w-full h-full object-cover object-center"
                   fallbackLabel="Dr. House"

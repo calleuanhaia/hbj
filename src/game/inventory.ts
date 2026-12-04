@@ -9,7 +9,11 @@ export type ReItemId =
   | 'vicodin_mints'
   | 'first_aid_spray'
   | 'chocobo_feather'
-  | 'er_chart';
+  | 'er_chart'
+  | 'steel_ball'
+  | 'never_lupus_note'
+  | 'tetanus_report'
+  | 'stand_scan';
 
 export type ReIconType =
   | 'arrow'
@@ -20,13 +24,17 @@ export type ReIconType =
   | 'mints'
   | 'spray'
   | 'feather'
-  | 'chart';
+  | 'chart'
+  | 'steel_ball'
+  | 'note'
+  | 'bio_report'
+  | 'stand_scan';
 
 export interface ReInventoryItem {
   id: ReItemId;
   name: string;
   shortLabel: string;
-  category: 'Key Item' | 'Recovery' | 'Special';
+  category: 'Key Item' | 'Recovery' | 'Special' | 'Proof';
   icon: ReIconType;
   examineText: string;
   combinableWith?: ReItemId[];
@@ -40,6 +48,7 @@ export interface InventoryActionResult {
   hpRestore?: number;
   spRestore?: number;
   fullHp?: boolean;
+  steelBallDamage?: number;
   evolveToRequiem?: boolean;
   houseRejectionQuote?: string;
   consumedTurn?: boolean;
@@ -57,6 +66,18 @@ export function getHouseRequiemRejection(standId: StandId | null): string {
       return 'Zipping a Chocobo feather onto a Stand Arrow doesn’t magically summon Giorno’s Requiem, Bruno Jr. Only Gold Experience responds to this arrow—the rest of us actually have to work for a living.';
     case 'silver_chariot':
       return 'Polnareff literally crawled across Rome holding that thing and Silver Chariot STILL couldn’t control Requiem. Only Gold Experience evolves with the Requiem Arrow. Nice try though—solid effort, zero medical merit.';
+    case 'tusk':
+      return 'Tusk runs on the Golden Spin, not a Part 5 Requiem Arrow with a Chocobo feather glued to it! Want Tusk Act 4? Collect all 7 Saint’s Corpse fragments in the Steel Ball Run Horse Race!';
+    case 'ball_breaker':
+      return 'Gyro’s Ball Breaker breaks dimensions with pure cavalry rotation, not poultry feathers. Only Gold Experience responds to the Requiem Arrow.';
+    case 'd4c':
+      return 'Funny Valentine searched infinite parallel universes, and in NONE of them does D4C react to a Requiem Arrow. Collect all 7 Saint’s Corpse fragments in the Horse Race for Love Train!';
+    case 'scary_monsters':
+      return 'Giving a velociraptor a Requiem Arrow is how you get Jurassic Park: Malpractice Edition. Only Gold Experience reacts to this arrow.';
+    case 'mandom':
+      return 'You can rewind six seconds all day, Ringo, and the Requiem Arrow still won’t evolve Mandom. Only Gold Experience works.';
+    case 'the_world_sbr':
+      return 'Alternate Diego’s High Voltage World is nasty enough with knives and gasoline. Leave the Requiem Arrow to Gold Experience.';
     default:
       return 'Whoa there—you haven’t even spun the Stand Arrow Lottery in Exam Room 2 yet! Come talk to me before poking yourself with random hospital artifacts.';
   }
@@ -166,12 +187,60 @@ export const RE_ITEM_CATALOG: Record<ReItemId, ReInventoryItem> = {
     usableOutsideBattle: true,
     consumable: false,
   },
+  steel_ball: {
+    id: 'steel_ball',
+    name: 'Gyro’s Steel Ball',
+    shortLabel: 'Steel Ball',
+    category: 'Special',
+    icon: 'steel_ball',
+    examineText:
+      'An emerald-grooved Steel Ball humming with Golden Spin! Equips Dr. House with his Johnny Joestar outfit across every scene AND lets Julia hurl Golden Spin strikes in battle (never consumed!).',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  never_lupus_note: {
+    id: 'never_lupus_note',
+    name: 'Locker Note: "It’s Never Lupus"',
+    shortLabel: 'Never Lupus',
+    category: 'Proof',
+    icon: 'note',
+    examineText:
+      'A folded paper hidden inside Hospital Locker #7 with "IT’S NEVER LUPUS" scrawled in bold crimson ink and signed by House. Courtroom proof to crush Foreman’s Lupus claim!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  tetanus_report: {
+    id: 'tetanus_report',
+    name: 'Zero-Tetanus Bio-Assay',
+    shortLabel: 'Tetanus Lab',
+    category: 'Proof',
+    icon: 'bio_report',
+    examineText:
+      'Sterile toxicology report proving 0% Clostridium tetani spores on the Stand Arrow and zero lockjaw toxins in Julia’s blood. Courtroom proof against Foreman!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  stand_scan: {
+    id: 'stand_scan',
+    name: 'Spectral Aura EEG Scan',
+    shortLabel: 'Stand Scan',
+    category: 'Proof',
+    icon: 'stand_scan',
+    examineText:
+      'High-contrast MRI & EEG printout revealing a luminous humanoid Stand beside Julia—invisible to non-Stand normies like Foreman. Proves she awakened a special power!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
 };
 
 export function createInitialInventory(): Array<ReInventoryItem | null> {
   return [
     RE_ITEM_CATALOG.green_herb,
     RE_ITEM_CATALOG.first_aid_spray,
+    null,
+    null,
+    null,
+    null,
     null,
     null,
     null,
@@ -295,10 +364,33 @@ export function useInventorySlot(
     };
   }
 
-  if (item.id === 'er_chart') {
+  if (
+    item.id === 'er_chart' ||
+    item.id === 'never_lupus_note' ||
+    item.id === 'tetanus_report' ||
+    item.id === 'stand_scan'
+  ) {
     return {
       items,
       message: item.examineText,
+    };
+  }
+
+  if (item.id === 'steel_ball') {
+    if (inBattle) {
+      return {
+        items,
+        steelBallDamage: 62,
+        spRestore: 8,
+        consumedTurn: true,
+        message:
+          'NYO-HO! Julia hurled Gyro’s Steel Ball using Golden Spin for 62 DMG and +8 SP!',
+      };
+    }
+    return {
+      items,
+      message:
+        'Julia spins the emerald Steel Ball! Dr. House is rocking his Johnny Joestar skin—and you can hurl it in battle for Golden Spin damage!',
     };
   }
 
@@ -324,6 +416,20 @@ export function useInventorySlot(
         items,
         message:
           'Gold Experience Requiem is already awakened at maximum power!',
+      };
+    }
+    if (activeStandId === 'tusk_act_4') {
+      return {
+        items,
+        message:
+          'Tusk Act 4 is already spinning at Infinite Rotation—even a Requiem Arrow cannot out-spin Lesson 5!',
+      };
+    }
+    if (activeStandId === 'd4c_love_train') {
+      return {
+        items,
+        message:
+          'D4C: Love Train is already guarded by the Saint’s Corpse light gap—misfortune bounces right off!',
       };
     }
     return {

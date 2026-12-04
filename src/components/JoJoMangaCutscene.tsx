@@ -12,6 +12,7 @@ import { MangaPanelBeat, StandId } from '../game/types';
 
 interface JoJoMangaCutsceneProps {
   standId: StandId;
+  hasSteelBall?: boolean;
   isBlocked?: boolean;
   onComplete: () => void;
 }
@@ -40,11 +41,12 @@ function MangaSpeechBubble({
 
 export function JoJoMangaCutscene({
   standId,
+  hasSteelBall = false,
   isBlocked = false,
   onComplete,
 }: JoJoMangaCutsceneProps) {
   const standDef = getStandDefinition(standId);
-  const panels = createHospitalExitMangaPanels(standDef.name);
+  const panels = createHospitalExitMangaPanels(standDef.name, hasSteelBall);
 
   // 0 -> panel 1 shown, 1 -> panels 1+2 (page 1), 2 -> panel 3 (page 2), 3 -> panels 3+4 (page 2 complete)
   const [step, setStep] = useState(0);

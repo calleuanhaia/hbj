@@ -4,8 +4,11 @@ export type ChapterStage =
   | 'PROLOGUE'
   | 'HOSPITAL_EXPLORE'
   | 'HOUSE_EXAM'
+  | 'ARROW_CUTSCENE'
   | 'STAND_LOTTERY'
+  | 'FOREMAN_TRIAL'
   | 'HOSPITAL_EXIT_CUTSCENE'
+  | 'HORSE_RACE'
   | 'BATTLE_INTRO'
   | 'BATTLE_1'
   | 'INTERMISSION'
@@ -23,7 +26,15 @@ export type StandId =
   | 'gold_experience'
   | 'sticky_fingers'
   | 'silver_chariot'
-  | 'gold_experience_requiem';
+  | 'gold_experience_requiem'
+  | 'tusk'
+  | 'ball_breaker'
+  | 'd4c'
+  | 'scary_monsters'
+  | 'mandom'
+  | 'the_world_sbr'
+  | 'tusk_act_4'
+  | 'd4c_love_train';
 
 export type EndingId =
   | 'requiem_true'

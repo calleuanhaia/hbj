@@ -11,10 +11,12 @@ import {
   canMoveRect,
   Direction,
   findNearbyHotspot,
+  getHospitalRoomName,
   HOSPITAL_GRID,
   HOSPITAL_HOTSPOTS,
   HospitalHotspot,
   HOUSE_RETURN_POS,
+  HOUSE_TILE,
   INITIAL_PLAYER_POS,
   MAP_COLS,
   MAP_ROWS,
@@ -32,6 +34,7 @@ import {
 interface HospitalExploreProps {
   hasSeenHouse: boolean;
   hasShownChapterBanner: boolean;
+  hasSteelBall: boolean;
   collectedIds: string[];
   isPaused: boolean;
   isInventoryOpen: boolean;
@@ -41,9 +44,12 @@ interface HospitalExploreProps {
   onStartAdventure: () => void;
 }
 
+const TOTAL_PICKUPS = HOSPITAL_HOTSPOTS.filter((s) => s.kind === 'pickup').length;
+
 export function HospitalExplore({
   hasSeenHouse,
   hasShownChapterBanner,
+  hasSteelBall,
   collectedIds,
   isPaused,
   isInventoryOpen,
@@ -67,6 +73,7 @@ export function HospitalExplore({
 
   const propsRef = useRef({
     hasSeenHouse,
+    hasSteelBall,
     collectedIds,
     isPaused,
     isInventoryOpen,
@@ -79,6 +86,7 @@ export function HospitalExplore({
   useEffect(() => {
     propsRef.current = {
       hasSeenHouse,
+      hasSteelBall,
       collectedIds,
       isPaused,
       isInventoryOpen,
@@ -89,6 +97,7 @@ export function HospitalExplore({
     };
   }, [
     hasSeenHouse,
+    hasSteelBall,
     collectedIds,
     isPaused,
     isInventoryOpen,
@@ -99,6 +108,9 @@ export function HospitalExplore({
   ]);
 
   const [nearbySpot, setNearbySpot] = useState<HospitalHotspot | null>(null);
+  const [currentRoom, setCurrentRoom] = useState<string>(() =>
+    getHospitalRoomName(startPos.x, startPos.y)
+  );
   const [fieldDialog, setFieldDialog] = useState<string | null>(null);
   const [chapterBannerState, setChapterBannerState] = useState<
     'waiting' | 'showing' | 'fading' | 'hidden'
@@ -161,7 +173,7 @@ export function HospitalExplore({
       if (!propsRef.current.hasSeenHouse) {
         playUiTick();
         setFieldDialog(
-          'Portal locked! Go north to Exam Room 2 and get checked out by Dr. Gregory House first.'
+          'Portal locked! Go north-east to Exam Room 2 and get checked out by Dr. Gregory House first.'
         );
       } else {
         playUiTick();
@@ -223,8 +235,8 @@ export function HospitalExplore({
     let rafId = 0;
     let lastTime = performance.now();
     let lastNearbyId: string | null = null;
+    let lastRoom = '';
 
-    // Pre-bake static 16-bit hospital tiles onto an offscreen buffer for instant 60fps blitting
     const staticBg = document.createElement('canvas');
     staticBg.width = canvas.width;
     staticBg.height = canvas.height;
@@ -251,6 +263,7 @@ export function HospitalExplore({
         isInventoryOpen: invOpen,
         collectedIds: picked,
         hasSeenHouse: metHouse,
+        hasSteelBall: steelBallFound,
       } = propsRef.current;
 
       sim.isMoving = false;
@@ -270,7 +283,7 @@ export function HospitalExplore({
             sim.dir = dy < 0 ? 'up' : 'down';
           }
           const len = Math.hypot(dx, dy);
-          const speed = 170;
+          const speed = 175;
           const stepX = (dx / len) * speed * dt;
           const stepY = (dy / len) * speed * dt;
 
@@ -285,6 +298,12 @@ export function HospitalExplore({
         }
       }
 
+      const roomLabel = getHospitalRoomName(sim.x, sim.y);
+      if (roomLabel !== lastRoom) {
+        lastRoom = roomLabel;
+        setCurrentRoom(roomLabel);
+      }
+
       const foundSpot = findNearbyHotspot(sim.x, sim.y, sim.dir, picked);
       const foundId = foundSpot?.id ?? null;
       if (foundId !== lastNearbyId) {
@@ -296,33 +315,61 @@ export function HospitalExplore({
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(staticBg, 0, 0);
-      drawDetailedHospitalTile(ctx, 'exit', 14, 1, TILE_SIZE, now, metHouse);
+      drawDetailedHospitalTile(ctx, 'exit', 18, 1, TILE_SIZE, now, metHouse);
 
-      // Render Sparkle Collectibles (4-point 16-bit star glint)
+      // Render Sparkle Collectibles (distinct emerald orb for Steel Ball!)
       const blink = Math.floor(now * 0.006) % 2 === 0;
       for (const spot of HOSPITAL_HOTSPOTS) {
         if (spot.kind !== 'pickup' || picked.includes(spot.id)) continue;
         const sx = Math.round(spot.x * TILE_SIZE + TILE_SIZE / 2);
-        const sy = Math.round(spot.y * TILE_SIZE + TILE_SIZE / 2 + Math.sin(now * 0.005 + spot.x) * 2);
-        ctx.fillStyle = '#0b0e14';
-        ctx.fillRect(sx - 4, sy - 9, 8, 18);
-        ctx.fillRect(sx - 9, sy - 4, 18, 8);
-        ctx.fillStyle = blink ? '#f59e0b' : '#fde047';
-        ctx.fillRect(sx - 2, sy - 7, 4, 14);
-        ctx.fillRect(sx - 7, sy - 2, 14, 4);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(sx - 2, sy - 2, 4, 4);
+        const sy = Math.round(
+          spot.y * TILE_SIZE + TILE_SIZE / 2 + Math.sin(now * 0.005 + spot.x) * 2
+        );
+
+        if (spot.itemId === 'steel_ball') {
+          ctx.fillStyle = '#052e16';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = blink ? '#22c55e' : '#4ade80';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(sx - 5, sy - 1, 10, 2);
+          ctx.fillRect(sx - 1, sy - 5, 2, 10);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(sx - 4, sy - 4, 3, 3);
+        } else {
+          ctx.fillStyle = '#0b0e14';
+          ctx.fillRect(sx - 4, sy - 9, 8, 18);
+          ctx.fillRect(sx - 9, sy - 4, 18, 8);
+          ctx.fillStyle =
+            spot.itemId === 'never_lupus_note' ||
+            spot.itemId === 'tetanus_report' ||
+            spot.itemId === 'stand_scan'
+              ? blink
+                ? '#38bdf8'
+                : '#f8fafc'
+              : blink
+                ? '#f59e0b'
+                : '#fde047';
+          ctx.fillRect(sx - 2, sy - 7, 4, 14);
+          ctx.fillRect(sx - 7, sy - 2, 14, 4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(sx - 2, sy - 2, 4, 4);
+        }
       }
 
       // Y-sorted 16-bit Characters (Dr. House & Julia)
-      const hx = 11 * TILE_SIZE + TILE_SIZE / 2;
-      const hy = 2 * TILE_SIZE + TILE_SIZE / 2;
+      const hx = HOUSE_TILE.x * TILE_SIZE + TILE_SIZE / 2;
+      const hy = HOUSE_TILE.y * TILE_SIZE + TILE_SIZE / 2;
 
       if (sim.y < hy) {
         drawJuliaPixelSprite(ctx, sim.x, sim.y, sim.dir, sim.walkDist, sim.isMoving);
-        drawHousePixelSprite(ctx, hx, hy, now, !metHouse);
+        drawHousePixelSprite(ctx, hx, hy, now, !metHouse, steelBallFound);
       } else {
-        drawHousePixelSprite(ctx, hx, hy, now, !metHouse);
+        drawHousePixelSprite(ctx, hx, hy, now, !metHouse, steelBallFound);
         drawJuliaPixelSprite(ctx, sim.x, sim.y, sim.dir, sim.walkDist, sim.isMoving);
       }
 
@@ -330,28 +377,31 @@ export function HospitalExplore({
       if (foundSpot) {
         const fx = foundSpot.x * TILE_SIZE;
         const fy = foundSpot.y * TILE_SIZE;
-        ctx.strokeStyle = '#f59e0b';
+        ctx.strokeStyle =
+          foundSpot.itemId === 'steel_ball' ? '#22c55e' : '#f59e0b';
         ctx.lineWidth = 3;
         ctx.strokeRect(fx + 2, fy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
         const tag =
           foundSpot.kind === 'house'
             ? '[E] TALK'
-            : foundSpot.kind === 'pickup'
-            ? '[E] LOOT'
-            : foundSpot.kind === 'exit'
-            ? '[E] PORTAL'
-            : '[E] CHECK';
+            : foundSpot.id === 'pickup_never_lupus_note'
+              ? '[E] LOCKER'
+              : foundSpot.kind === 'pickup'
+                ? '[E] LOOT'
+                : foundSpot.kind === 'exit'
+                  ? '[E] PORTAL'
+                  : '[E] CHECK';
         const tagY =
           foundSpot.kind === 'house'
             ? Math.max(14, fy - 30)
             : Math.max(16, fy - 14);
         const tagX = Math.min(Math.max(fx + TILE_SIZE / 2, 42), canvas.width - 42);
         ctx.fillStyle = '#0e1016';
-        ctx.fillRect(tagX - 34, tagY - 11, 68, 16);
+        ctx.fillRect(tagX - 38, tagY - 11, 76, 16);
         ctx.strokeStyle = '#f59e0b';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(tagX - 34, tagY - 11, 68, 16);
+        ctx.strokeRect(tagX - 38, tagY - 11, 76, 16);
         ctx.fillStyle = '#fde047';
         ctx.font = 'bold 10px monospace';
         ctx.textAlign = 'center';
@@ -374,23 +424,71 @@ export function HospitalExplore({
     }
   };
 
+  const hasNote = collectedIds.includes('pickup_never_lupus_note');
+  const hasTetanus = collectedIds.includes('pickup_tetanus_report');
+  const hasScan = collectedIds.includes('pickup_stand_scan');
+
   return (
     <main className="relative min-h-screen w-full bg-[#0e1016] text-[#f8f6f0] pt-16 pb-6 px-4 flex flex-col items-center justify-center overflow-hidden">
       {/* Pixel-Art Hospital Canvas Stage */}
-      <div className="relative w-full max-w-4xl flex flex-col items-center gap-3">
+      <div className="relative w-full max-w-5xl flex flex-col items-center gap-2.5">
         <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#cbd5e1] px-1">
-          <span>
-            {hasSeenHouse
-              ? 'Objective: Explore for Herbs/Feathers or enter the Mountain Portal!'
-              : 'Objective: Walk north to Exam Room 2 and talk to Dr. House (!)'}
-          </span>
-          <span className="text-[#f59e0b]">
-            Pickups: {collectedIds.length} / 4
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 bg-[#141720] border border-[#334155] text-[#38bdf8] font-bold uppercase">
+              {currentRoom}
+            </span>
+            <span>
+              {hasSeenHouse
+                ? 'Explore all 6 rooms for Proofs & Steel Ball, or head to the Mountain Portal!'
+                : 'Walk north-east to Exam Room 2 and talk to Dr. House (!)'}
+            </span>
+          </div>
+          <span className="text-[#f59e0b] font-bold">
+            Pickups: {collectedIds.length} / {TOTAL_PICKUPS}
           </span>
         </div>
 
+        {/* Discovery Checklist Strip */}
+        <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+          <div
+            className={`px-2.5 py-1 border ${
+              hasSteelBall
+                ? 'bg-[#052e16] border-[#22c55e] text-[#4ade80]'
+                : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
+            }`}
+          >
+            {hasSteelBall ? '✓ Steel Ball (Johnny Skin)' : '○ Steel Ball · Spin Wing'}
+          </div>
+          <div
+            className={`px-2.5 py-1 border ${
+              hasNote
+                ? 'bg-[#172554] border-[#38bdf8] text-[#7dd3fc]'
+                : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
+            }`}
+          >
+            {hasNote ? '✓ Paper: "It’s Never Lupus"' : '○ Locker Note · Lockers'}
+          </div>
+          <div
+            className={`px-2.5 py-1 border ${
+              hasTetanus
+                ? 'bg-[#172554] border-[#38bdf8] text-[#7dd3fc]'
+                : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
+            }`}
+          >
+            {hasTetanus ? '✓ Zero-Tetanus Bio-Assay' : '○ Bio-Assay · Bio Lab'}
+          </div>
+          <div
+            className={`px-2.5 py-1 border ${
+              hasScan
+                ? 'bg-[#172554] border-[#38bdf8] text-[#7dd3fc]'
+                : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
+            }`}
+          >
+            {hasScan ? '✓ Spectral Stand Scan' : '○ Stand Scan · Spin Wing'}
+          </div>
+        </div>
+
         <div className="relative w-full border-2 border-[#f8f6f0] shadow-[8px_8px_0px_#e11d48] bg-[#0f172a] overflow-hidden">
-          {/* Chapter 1 Title Overlay when player enters / begins moving */}
           {(chapterBannerState === 'showing' || chapterBannerState === 'fading') && (
             <div
               aria-live="polite"
@@ -417,7 +515,6 @@ export function HospitalExplore({
             className="w-full h-auto block [image-rendering:pixelated]"
           />
 
-          {/* Pokémon-Style Field Dialogue Box */}
           {fieldDialog && (
             <div
               role="status"
@@ -440,9 +537,8 @@ export function HospitalExplore({
           )}
         </div>
 
-        {/* Bottom Controls Bar: D-Pad + Interact + Start Adventure Shortcut */}
+        {/* Bottom Controls Bar */}
         <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-1">
-          {/* Compact Touch/Mouse D-Pad + Keyboard Hint */}
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1">
               <button
@@ -492,7 +588,6 @@ export function HospitalExplore({
             </span>
           </div>
 
-          {/* Context Action Buttons */}
           <div className="flex items-center gap-2.5">
             <button
               type="button"
