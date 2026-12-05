@@ -9,11 +9,8 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // Copies src/assets into dist/ so root-relative URLs like
-    // "/src/assets/images/..." (e.g. generate_image output) still resolve
-    // in production builds. Do not remove.
     {
-      name: 'copy-unbundled-src-assets',
+      name: 'copy-and-fix-unbundled-assets',
       apply: 'build',
       closeBundle(error?: Error): void {
         if (error) {
@@ -24,6 +21,23 @@ export default defineConfig({
         const distAssets = path.resolve(distDir, 'src/assets');
         if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
           fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+        }
+
+        // Corrige caminhos absolutos "/src/assets/" e "/assets/" para "/hbj/..." no JS/CSS compilado
+        const assetsFolder = path.resolve(distDir, 'assets');
+        if (fs.existsSync(assetsFolder)) {
+          for (const file of fs.readdirSync(assetsFolder)) {
+            if (file.endsWith('.js') || file.endsWith('.css')) {
+              const filePath = path.join(assetsFolder, file);
+              let content = fs.readFileSync(filePath, 'utf-8');
+              content = content
+                .replaceAll('"/src/assets/', '"/hbj/src/assets/')
+                .replaceAll("'/src/assets/", "'/hbj/src/assets/")
+                .replaceAll('"/assets/aistudio/', '"/hbj/assets/aistudio/')
+                .replaceAll("'/assets/aistudio/", "'/hbj/assets/aistudio/");
+              fs.writeFileSync(filePath, content, 'utf-8');
+            }
+          }
         }
       },
     },
@@ -37,10 +51,7 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     allowedHosts: true as const,
-    // HMR is disabled in AI Studio via DISABLE_HMR env var.
-    // Do not modify—file watching is disabled to prevent flickering during agent edits.
     hmr: process.env.DISABLE_HMR !== 'true',
-    // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
     watch: process.env.DISABLE_HMR === 'true' ? null : {},
   },
 });
