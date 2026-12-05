@@ -11,9 +11,10 @@ function fixAssetPaths(dir: string) {
       fixAssetPaths(fullPath);
     } else if (entry.name.endsWith('.js') || entry.name.endsWith('.css') || entry.name.endsWith('.html')) {
       let content = fs.readFileSync(fullPath, 'utf-8');
-      if (content.includes('/src/assets/')) {
-        // Evita duplicar /hbj/ caso já exista
-        content = content.replace(/(?<!\/hbj)\/src\/assets\//g, '/hbj/src/assets/');
+      if (content.includes('/src/assets/') || content.includes('/assets/aistudio/')) {
+        content = content
+          .replace(/(?<!\/hbj)\/src\/assets\//g, '/hbj/src/assets/')
+          .replace(/(?<!\/hbj)\/assets\/aistudio\//g, '/hbj/assets/aistudio/');
         fs.writeFileSync(fullPath, content, 'utf-8');
       }
     }
