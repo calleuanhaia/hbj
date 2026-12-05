@@ -1,32 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { resolveAssetUrl } from '../game/assetUrl';
 
 export const GAME_ASSETS = {
-  titleBg: '/src/assets/images/title_bg_1796331159283.jpg',
-  julia: '/src/assets/images/hero_julia_1796331159475.jpg',
-  house: '/assets/aistudio/image_9737f634.png',
-  houseArrow: '/src/assets/images/house_stand_arrow_1796402480865.jpg',
-  lupus: '/src/assets/images/boss_lupus_1796331159972.jpg',
-  sephiroth: '/src/assets/images/boss_sephiroth_1796331161247.jpg',
-  finaleCake: '/src/assets/images/finale_cake_1796331160738.jpg',
-  mangaExitDoors: '/src/assets/images/manga_exit_doors_1796407306906.jpg',
-  mangaHousePose: '/src/assets/images/manga_house_pose_1796407305154.jpg',
-  mangaJuliaStand: '/src/assets/images/manga_julia_stand_1796407307471.jpg',
-  mangaMountainWalk: '/src/assets/images/manga_mountain_walk_1796407306948.jpg',
-  toBeContinued: '/assets/aistudio/image_b49c2024.png',
-  foremanCalm: '/src/assets/images/foreman_calm_1796412617561.jpg',
-  foremanSweat: '/src/assets/images/foreman_sweat_1796412617227.jpg',
-  foremanNani: '/src/assets/images/foreman_nani_1796412620115.jpg',
-  foremanBreak: '/src/assets/images/foreman_break_1796412618834.jpg',
-  houseSmugTwist: '/src/assets/images/house_smug_twist_1796413024770.jpg',
-  houseSmugArrow: '/src/assets/images/house_smug_arrow_1796413024412.jpg',
+  titleBg: resolveAssetUrl('src/assets/images/title_bg_1796331159283.jpg'),
+  julia: resolveAssetUrl('src/assets/images/hero_julia_1796331159475.jpg'),
+  house: resolveAssetUrl('assets/aistudio/image_9737f634.png'),
+  houseArrow: resolveAssetUrl('src/assets/images/house_stand_arrow_1796402480865.jpg'),
+  lupus: resolveAssetUrl('src/assets/images/boss_lupus_1796331159972.jpg'),
+  sephiroth: resolveAssetUrl('src/assets/images/boss_sephiroth_1796331161247.jpg'),
+  finaleCake: resolveAssetUrl('src/assets/images/finale_cake_1796331160738.jpg'),
+  mangaExitDoors: resolveAssetUrl('src/assets/images/manga_exit_doors_1796407306906.jpg'),
+  mangaHousePose: resolveAssetUrl('src/assets/images/manga_house_pose_1796407305154.jpg'),
+  mangaJuliaStand: resolveAssetUrl('src/assets/images/manga_julia_stand_1796407307471.jpg'),
+  mangaMountainWalk: resolveAssetUrl('src/assets/images/manga_mountain_walk_1796407306948.jpg'),
+  toBeContinued: resolveAssetUrl('assets/aistudio/image_b49c2024.png'),
+  foremanCalm: resolveAssetUrl('src/assets/images/foreman_calm_1796412617561.jpg'),
+  foremanSweat: resolveAssetUrl('src/assets/images/foreman_sweat_1796412617227.jpg'),
+  foremanNani: resolveAssetUrl('src/assets/images/foreman_nani_1796412620115.jpg'),
+  foremanBreak: resolveAssetUrl('src/assets/images/foreman_break_1796412618834.jpg'),
+  houseSmugTwist: resolveAssetUrl('src/assets/images/house_smug_twist_1796413024770.jpg'),
+  houseSmugArrow: resolveAssetUrl('src/assets/images/house_smug_arrow_1796413024412.jpg'),
   // Johnny Joestar Steel Ball Run Skins for Dr. House
-  houseJohnny: '/assets/aistudio/image_f3f372fb.png',
-  houseJohnnyArrow: '/src/assets/images/johnny_house_arrow_draw_1796414396673.jpg',
-  houseJohnnySmugArrow: '/src/assets/images/johnny_house_smug_arrow_1796414395345.jpg',
-  houseJohnnySmugTwist: '/src/assets/images/johnny_house_smug_twist_1796414396202.jpg',
-  mangaHouseJohnnyPose: '/src/assets/images/johnny_house_manga_pose_1796414395111.jpg',
-  mangaExitDoorsJohnny: '/src/assets/images/johnny_house_exit_doors_1796414400350.jpg',
-  mangaMountainWalkJohnny: '/src/assets/images/johnny_house_mountain_walk_1796414398053.jpg',
+  houseJohnny: resolveAssetUrl('assets/aistudio/image_f3f372fb.png'),
+  houseJohnnyArrow: resolveAssetUrl('src/assets/images/johnny_house_arrow_draw_1796414396673.jpg'),
+  houseJohnnySmugArrow: resolveAssetUrl('src/assets/images/johnny_house_smug_arrow_1796414395345.jpg'),
+  houseJohnnySmugTwist: resolveAssetUrl('src/assets/images/johnny_house_smug_twist_1796414396202.jpg'),
+  mangaHouseJohnnyPose: resolveAssetUrl('src/assets/images/johnny_house_manga_pose_1796414395111.jpg'),
+  mangaExitDoorsJohnny: resolveAssetUrl('src/assets/images/johnny_house_exit_doors_1796414400350.jpg'),
+  mangaMountainWalkJohnny: resolveAssetUrl('src/assets/images/johnny_house_mountain_walk_1796414398053.jpg'),
 } as const;
 
 export type HouseSkinSlot =
@@ -77,6 +78,10 @@ export function AssetImage({
   fallbackLabel = 'Arcana Visual',
 }: AssetImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed) {
     return (

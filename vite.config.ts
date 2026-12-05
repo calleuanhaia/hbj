@@ -4,30 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
-function fixAssetPaths(dir: string) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      fixAssetPaths(fullPath);
-    } else if (entry.name.endsWith('.js') || entry.name.endsWith('.css') || entry.name.endsWith('.html')) {
-      let content = fs.readFileSync(fullPath, 'utf-8');
-      if (content.includes('/src/assets/') || content.includes('/assets/aistudio/')) {
-        content = content
-          .replace(/(?<!\/hbj)\/src\/assets\//g, '/hbj/src/assets/')
-          .replace(/(?<!\/hbj)\/assets\/aistudio\//g, '/hbj/assets/aistudio/');
-        fs.writeFileSync(fullPath, content, 'utf-8');
-      }
-    }
-  }
-}
-
 export default defineConfig({
-  base: '/hbj/',
+  base: './',
   plugins: [
     react(),
     tailwindcss(),
     {
-      name: 'copy-and-fix-unbundled-assets',
+      name: 'copy-unbundled-assets-and-nojekyll',
       apply: 'build',
       closeBundle(error?: Error): void {
         if (error) return;
@@ -38,7 +21,7 @@ export default defineConfig({
           fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
         }
         if (fs.existsSync(distDir)) {
-          fixAssetPaths(distDir);
+          fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
         }
       },
     },

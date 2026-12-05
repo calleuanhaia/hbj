@@ -7,6 +7,7 @@ export type ChapterStage =
   | 'ARROW_CUTSCENE'
   | 'STAND_LOTTERY'
   | 'FOREMAN_TRIAL'
+  | 'FOREMAN_FIGHT'
   | 'HOSPITAL_EXIT_CUTSCENE'
   | 'HORSE_RACE'
   | 'BATTLE_INTRO'

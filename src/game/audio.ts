@@ -140,3 +140,18 @@ export function playObstacleCrash(): void {
   playTone(130, 0.14, 'sawtooth', 0.08, 0);
   playTone(95, 0.18, 'square', 0.07, 0.05);
 }
+
+export function playFicNoteRewriteChime(): void {
+  const notes: Array<[number, number, OscillatorType, number, number]> = [
+    [220, 0.42, 'sine', 0.08, 0],
+    [329.63, 0.35, 'triangle', 0.06, 0.06],
+    [493.88, 0.38, 'sine', 0.07, 0.13],
+    [659.25, 0.45, 'triangle', 0.08, 0.21],
+    [987.77, 0.65, 'sine', 0.075, 0.3],
+    [1318.51, 0.75, 'sine', 0.055, 0.39],
+  ];
+  notes.forEach(([freq, dur, type, peak, delay]) => {
+    playTone(freq, dur, type, peak, delay);
+  });
+}
+

@@ -115,7 +115,7 @@ interface BreakdownBeat {
   quote: string;
   sfxKana: string;
   sfxMeaning: string;
-  mode: 'evidence' | 'house' | 'shock' | 'nani' | 'dismissed';
+  mode: 'evidence' | 'house' | 'shock' | 'nani' | 'dismissed' | 'helipad_challenge';
 }
 
 function buildPersonaIntroBeats(hasSteelBall: boolean): PersonaBeat[] {
@@ -504,13 +504,24 @@ function buildBreakdownBeats(
     {
       id: 'bd_5',
       badge: 'PHASE 5 · CASE DISMISSED',
-      title: 'TOTAL COURTROOM VICTORY · MT. DIFFERENTIAL AWAITS!!',
+      title: 'TOTAL COURTROOM VICTORY · MEDICAL CASE SHATTERED!!',
       speaker: 'Dr. Gregory House',
       quote:
         'Case dismissed, Foreman. Keep icing your ego—Julia and I have a birthday mountain to conquer!',
       sfxKana: '勝利!!',
       sfxMeaning: 'CASE DISMISSED',
       mode: 'dismissed',
+    },
+    {
+      id: 'bd_6',
+      badge: 'PHASE 6 · HELIPAD CHALLENGE',
+      title: 'FOREMAN SNAPS — STREET FIGHTER SHOWDOWN ON THE HELIPAD!!',
+      speaker: 'Dr. Eric Foreman (Enraged)',
+      quote:
+        'WAIT!! Forget medical charts and cross-examinations—my clipboard may be shattered, but my fists aren’t! Step onto the Hospital Helipad RIGHT NOW and settle this, Stand vs Neurologist!!',
+      sfxKana: 'ゴゴゴゴ!!',
+      sfxMeaning: 'HELIPAD DUEL!',
+      mode: 'helipad_challenge',
     },
   ];
 }
@@ -675,7 +686,7 @@ export function ForemanTrialScene({
     if (breakdownStep < breakdownBeats.length - 1) {
       const next = breakdownStep + 1;
       setBreakdownStep(next);
-      if (next === 3) {
+      if (next === 3 || next === 5) {
         playEnemyHit();
         playToBeContinuedChime();
         setTwistFlash('crimson');
@@ -1469,7 +1480,8 @@ export function ForemanTrialScene({
               <p className="text-base sm:text-lg font-bold leading-relaxed">
                 “Fine. Your waiver is stamped and you’re technically cleared to
                 leave... Not a single dramatic JoJo music drop, no secret locker
-                papers, no ‘何ィィィ!!’ breakdown. Honestly, House, that was weird.”
+                papers, no ‘何ィィィ!!’ breakdown. Still—one last physical
+                clearance duel on the Hospital Helipad before you exit!”
               </p>
               <p className="text-xs font-mono text-[#b45309]">
                 Tip: Next time, explore all 6 hospital rooms for the Zero-Tetanus
@@ -1488,7 +1500,7 @@ export function ForemanTrialScene({
               onClick={handleFinishBoring}
               className="inline-flex items-center gap-2 px-6 py-3 bg-[#141720] hover:bg-[#e11d48] text-[#f8f6f0] font-display text-xl font-bold uppercase tracking-wider border-2 border-[#11131a] cursor-pointer"
             >
-              <span>Walk Out Quietly</span>
+              <span>Step Onto the Helipad!</span>
               <ChevronRight className="w-5 h-5" />
             </button>
           </div>
@@ -1682,6 +1694,36 @@ export function ForemanTrialScene({
           </div>
         )}
 
+        {activeBreakdown.mode === 'helipad_challenge' && (
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-center mb-4">
+            <div className="relative h-60 sm:h-68 border-[4px] border-[#0a0a0d] bg-[#0e1016] overflow-hidden shadow-[5px_5px_0px_#f59e0b]">
+              <AssetImage
+                src={GAME_ASSETS.mangaJuliaStand}
+                alt="Julia summoning her Stand for the Helipad Street Fighter duel"
+                className="w-full h-full object-cover object-top contrast-125"
+              />
+              <div className="pointer-events-none absolute bottom-2 left-2 bg-[#facc15] text-[#0a0a0d] border-2 border-[#0a0a0d] px-2.5 py-0.5 font-display text-lg font-black uppercase">
+                JULIA · {standDef.name}
+              </div>
+            </div>
+
+            <div className="mx-auto px-4 py-2 bg-[#e11d48] text-[#ffffff] border-[3px] border-[#0a0a0d] font-display text-4xl font-black -rotate-6 shadow-[4px_4px_0px_#0a0a0d]">
+              VS
+            </div>
+
+            <div className="relative h-60 sm:h-68 border-[4px] border-[#0a0a0d] bg-[#0e1016] overflow-hidden shadow-[5px_5px_0px_#9333ea]">
+              <AssetImage
+                src={GAME_ASSETS.foremanNani}
+                alt="Dr. Eric Foreman challenging Julia to a physical duel"
+                className="w-full h-full object-cover object-center contrast-150 saturate-150"
+              />
+              <div className="pointer-events-none absolute bottom-2 right-2 bg-[#0a0a0d] text-[#facc15] border-2 border-[#facc15] px-2.5 py-0.5 font-display text-lg font-black uppercase">
+                {activeBreakdown.sfxKana} · HELIPAD BOSS
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Climax Speech Card */}
         <div className="bg-[#ffffff] border-[3px] border-[#0a0a0d] p-4 shadow-[5px_5px_0px_#0a0a0d] mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
@@ -1711,7 +1753,9 @@ export function ForemanTrialScene({
             className="inline-flex items-center gap-2 px-7 py-3 bg-[#e11d48] hover:bg-[#be123c] text-[#ffffff] font-display text-2xl font-black uppercase tracking-wider border-[3px] border-[#0a0a0d] shadow-[5px_5px_0px_#0a0a0d] cursor-pointer"
           >
             <span>
-              {isLastBreakdown ? 'Continue to Hospital Exit!' : 'Next Climax Beat!'}
+              {isLastBreakdown
+                ? 'Face Foreman on the Helipad!'
+                : 'Next Climax Beat!'}
             </span>
             <ChevronRight className="w-5 h-5" />
           </button>

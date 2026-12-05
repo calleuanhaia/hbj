@@ -3,11 +3,15 @@ import { GAME_ASSETS } from './components/AssetImage';
 import { BattleArena } from './components/BattleArena';
 import { BirthdayFinale } from './components/BirthdayFinale';
 import { DialogueScene } from './components/DialogueScene';
+import { FicNoteModal } from './components/FicNoteModal';
+import { ForemanFighterArena } from './components/ForemanFighterArena';
 import { ForemanTrialScene } from './components/ForemanTrialScene';
 import { GameHud } from './components/GameHud';
 import { HorseRaceMinigame } from './components/HorseRaceMinigame';
 import { HospitalExplore } from './components/HospitalExplore';
+import { HospitalLockerModal } from './components/HospitalLockerModal';
 import { JoJoMangaCutscene } from './components/JoJoMangaCutscene';
+import { OcarinaSpinModal } from './components/OcarinaSpinModal';
 import { PianoRhythmBattle } from './components/PianoRhythmBattle';
 import { ReInventoryModal, UseSlotOutcome } from './components/ReInventoryModal';
 import { StandArrowCutscene } from './components/StandArrowCutscene';
@@ -39,6 +43,23 @@ import {
   resolveVictoryEnding,
   saveUnlockedEnding,
 } from './game/endings';
+import {
+  appendFicNoteEntry,
+  FicNoteEntry,
+  isFicNoteUnlocked,
+  loadFicNoteEntries,
+  removeFicNoteEntry,
+} from './game/ficNote';
+import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
+import {
+  createInitialLockerStates,
+  HOSPITAL_LOCKER_MAP,
+  LockerRuntimeState,
+  storeInventoryItemInLocker,
+  transferLockerItemToInventory,
+  unlockLockerWithKey,
+  unlockLockerWithPin,
+} from './game/hospitalLockers';
 import {
   addInventoryItem,
   combineInventorySlots,
@@ -75,7 +96,8 @@ export default function App() {
       params.get('rhythm') === '1' ||
       params.get('arrow') === '1' ||
       params.get('lottery') === '1' ||
-      params.get('trial') === '1'
+      params.get('trial') === '1' ||
+      params.get('fighter') === '1'
       ? 'playing'
       : 'title';
   });
@@ -88,6 +110,7 @@ export default function App() {
     if (params.get('rhythm') === '1') return 'PIANO_RHYTHM';
     if (params.get('arrow') === '1') return 'ARROW_CUTSCENE';
     if (params.get('lottery') === '1') return 'STAND_LOTTERY';
+    if (params.get('fighter') === '1') return 'FOREMAN_FIGHT';
     if (params.get('trial') === '1') return 'FOREMAN_TRIAL';
     if (params.get('hospital') === '1') return 'HOSPITAL_EXPLORE';
     return 'PROLOGUE';
@@ -111,6 +134,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const s = params.get('stand');
     if (
+      s === 'star_platinum' ||
+      s === 'magicians_red' ||
+      s === 'crazy_diamond' ||
+      s === 'sticky_fingers' ||
+      s === 'silver_chariot' ||
       s === 'tusk' ||
       s === 'ball_breaker' ||
       s === 'd4c' ||
@@ -153,9 +181,22 @@ export default function App() {
     if (params.get('johnny') === '1' || params.get('steelball') === '1') {
       items = addInventoryItem(items, 'steel_ball').items;
     }
+    if (params.get('requiemkit') === '1') {
+      items = addInventoryItem(items, 'stand_arrow').items;
+      items = addInventoryItem(items, 'chocobo_feather').items;
+    }
     return items;
   });
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
+  const [isOcarinaOpen, setIsOcarinaOpen] = useState(false);
+  const [activeLockerId, setActiveLockerId] = useState<string | null>(null);
+  const [lockersState, setLockersState] = useState<
+    Record<string, LockerRuntimeState>
+  >(() => createInitialLockerStates());
+  const [isSpinDoorUnlocked, setIsSpinDoorUnlocked] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('johnny') === '1' || params.get('steelball') === '1';
+  });
   const [evolutionCutscene, setEvolutionCutscene] =
     useState<StandEvolutionKind | null>(null);
   const [battle, setBattle] = useState<BattleState | null>(null);
@@ -189,6 +230,13 @@ export default function App() {
     }
     return existing;
   });
+  const [ficNoteEntries, setFicNoteEntries] = useState<FicNoteEntry[]>(() =>
+    loadFicNoteEntries()
+  );
+  const [isFicNoteOpen, setIsFicNoteOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('ficnote') === '1';
+  });
   const [isMuted, setIsMuted] = useState(getAudioMuted());
 
   useEffect(() => {
@@ -204,8 +252,7 @@ export default function App() {
   }, [shellState, stage, finaleSubPhase, battle?.outcome]);
 
   const startNewRun = useCallback(() => {
-    const freshStats = createInitialStats();
-    setStats(freshStats);
+    setStats(createInitialStats());
     setHasSeenHouse(false);
     setHasShownChapterBanner(false);
     setDrawnStandId(null);
@@ -215,6 +262,11 @@ export default function App() {
     setCurrentEndingId('differential_cure');
     setInventory(createInitialInventory());
     setIsInventoryOpen(false);
+    setIsOcarinaOpen(false);
+    setIsFicNoteOpen(false);
+    setActiveLockerId(null);
+    setLockersState(createInitialLockerStates());
+    setIsSpinDoorUnlocked(false);
     setEvolutionCutscene(null);
     setBattle(null);
     setTotalAllOuts(0);
@@ -247,7 +299,14 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shellState === 'title') return;
-      if (isInventoryOpen || evolutionCutscene) return;
+      if (
+        isInventoryOpen ||
+        evolutionCutscene ||
+        isOcarinaOpen ||
+        activeLockerId ||
+        isFicNoteOpen
+      )
+        return;
 
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -270,6 +329,9 @@ export default function App() {
     shellState,
     stage,
     isInventoryOpen,
+    isOcarinaOpen,
+    activeLockerId,
+    isFicNoteOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -309,6 +371,21 @@ export default function App() {
 
   const handleUseInventorySlot = useCallback(
     (slotIdx: number): UseSlotOutcome => {
+      const clickedItem = inventory[slotIdx];
+      if (
+        clickedItem?.id === 'ocarina' &&
+        stage === 'HOSPITAL_EXPLORE' &&
+        !isSpinDoorUnlocked
+      ) {
+        playUiTick();
+        setIsInventoryOpen(false);
+        setIsOcarinaOpen(true);
+        return {
+          message:
+            'Opening the Ocarina of Spin! Play Kroi’s "SPIN" to unlock the Spin Wing door.',
+        };
+      }
+
       const inBattle = Boolean(battle && battle.outcome === 'ongoing');
       const currentStand = battle ? battle.player.activeStandId : drawnStandId;
       const result = useInventorySlot(inventory, slotIdx, inBattle, currentStand);
@@ -357,7 +434,7 @@ export default function App() {
         evolvedToRequiem: result.evolveToRequiem,
       };
     },
-    [inventory, battle, drawnStandId]
+    [inventory, battle, drawnStandId, stage, isSpinDoorUnlocked]
   );
 
   const handleCombineInventorySlots = useCallback(
@@ -384,10 +461,99 @@ export default function App() {
     [inventory]
   );
 
+  const handleLockerKeyUnlock = useCallback(
+    (lockerId: string) => {
+      const res = unlockLockerWithKey(lockersState, lockerId, inventory);
+      setLockersState(res.lockers);
+      if (res.unlocked) {
+        playLevelUp();
+      } else {
+        playUiTick();
+      }
+      return { unlocked: res.unlocked, message: res.message };
+    },
+    [lockersState, inventory]
+  );
+
+  const handleLockerPinUnlock = useCallback(
+    (lockerId: string, pin: string) => {
+      const res = unlockLockerWithPin(lockersState, lockerId, pin);
+      setLockersState(res.lockers);
+      if (res.unlocked) {
+        playLevelUp();
+      } else {
+        playUiTick();
+      }
+      return { unlocked: res.unlocked, message: res.message };
+    },
+    [lockersState]
+  );
+
+  const handleTransferLockerToInventory = useCallback(
+    (lockerId: string, lockerSlotIdx: number, targetInventoryIdx?: number) => {
+      const res = transferLockerItemToInventory(
+        lockersState,
+        lockerId,
+        lockerSlotIdx,
+        inventory,
+        targetInventoryIdx
+      );
+      setLockersState(res.lockers);
+      setInventory(res.inventory);
+      if (res.transferredItem) {
+        playLevelUp();
+        const spotMap: Partial<Record<ReItemId, string>> = {
+          steel_ball: 'pickup_steel_ball',
+          ocarina: 'pickup_ocarina',
+          never_lupus_note: 'pickup_never_lupus_note',
+          tetanus_report: 'pickup_tetanus_report',
+          stand_scan: 'pickup_stand_scan',
+          red_herb: 'pickup_red_herb',
+          chocobo_feather: 'pickup_feather',
+          er_chart: 'pickup_chart',
+          vicodin_mints: 'pickup_mints',
+        };
+        const spotId = spotMap[res.transferredItem.id];
+        if (spotId) {
+          setCollectedIds((prev) =>
+            prev.includes(spotId) ? prev : [...prev, spotId]
+          );
+        }
+      } else {
+        playUiTick();
+      }
+      return {
+        transferred: Boolean(res.transferredItem),
+        message: res.message,
+      };
+    },
+    [lockersState, inventory]
+  );
+
+  const handleStoreInLocker = useCallback(
+    (lockerId: string, inventorySlotIdx: number, lockerSlotIdx?: number) => {
+      const res = storeInventoryItemInLocker(
+        lockersState,
+        lockerId,
+        inventory,
+        inventorySlotIdx,
+        lockerSlotIdx
+      );
+      setLockersState(res.lockers);
+      setInventory(res.inventory);
+      playUiTick();
+      return { message: res.message };
+    },
+    [lockersState, inventory]
+  );
+
   const resolvedStandId: StandId = drawnStandId ?? 'star_platinum';
   const hasSteelBall =
     collectedIds.includes('pickup_steel_ball') ||
     inventory.some((item) => item?.id === 'steel_ball');
+  const hasOcarina =
+    collectedIds.includes('pickup_ocarina') ||
+    inventory.some((item) => item?.id === 'ocarina');
   const hasTetanusReport =
     collectedIds.includes('pickup_tetanus_report') ||
     inventory.some((item) => item?.id === 'tetanus_report');
@@ -408,12 +574,46 @@ export default function App() {
     [hasSteelBall, resolvedStandId]
   );
 
+  const handleInscribeFicWish = useCallback(
+    (wishText: string) => {
+      const res = appendFicNoteEntry(ficNoteEntries, wishText);
+      if (res.created) {
+        setFicNoteEntries(res.entries);
+      }
+      return res.created;
+    },
+    [ficNoteEntries]
+  );
+
+  const handleDeleteFicEntry = useCallback(
+    (id: string) => {
+      setFicNoteEntries((prev) => removeFicNoteEntry(prev, id));
+    },
+    []
+  );
+
+  const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
+
   if (shellState === 'title') {
     return (
-      <TitleScreen
-        unlockedEndingsCount={unlockedEndings.length}
-        onStart={startNewRun}
-      />
+      <>
+        <TitleScreen
+          unlockedEndingsCount={unlockedEndings.length}
+          ficNoteUnlocked={ficNoteUnlocked}
+          ficNoteCount={ficNoteEntries.length}
+          isFicNoteOpen={isFicNoteOpen}
+          onOpenFicNote={() => setIsFicNoteOpen(true)}
+          onStart={startNewRun}
+        />
+        {isFicNoteOpen && (
+          <FicNoteModal
+            entries={ficNoteEntries}
+            onInscribeWish={handleInscribeFicWish}
+            onDeleteEntry={handleDeleteFicEntry}
+            onClose={() => setIsFicNoteOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -448,8 +648,16 @@ export default function App() {
           hasSeenHouse={hasSeenHouse}
           hasShownChapterBanner={hasShownChapterBanner}
           hasSteelBall={hasSteelBall}
+          hasOcarina={hasOcarina}
+          hasNeverLupusNote={hasNeverLupusNote}
+          hasTetanusReport={hasTetanusReport}
+          hasStandScan={hasStandScan}
+          isSpinDoorUnlocked={isSpinDoorUnlocked}
+          isOcarinaOpen={isOcarinaOpen}
+          isLockerOpen={Boolean(activeLockerId)}
+          lockersState={lockersState}
           collectedIds={collectedIds}
-          isPaused={shellState === 'paused'}
+          isPaused={shellState === 'paused' || Boolean(evolutionCutscene)}
           isInventoryOpen={isInventoryOpen}
           onChapterBannerShown={() => setHasShownChapterBanner(true)}
           onMeetHouse={() => {
@@ -460,6 +668,8 @@ export default function App() {
             }
           }}
           onPickupItem={handlePickupItem}
+          onOpenLocker={(lockerId) => setActiveLockerId(lockerId)}
+          onOpenOcarina={() => setIsOcarinaOpen(true)}
           onStartAdventure={() => setStage('FOREMAN_TRIAL')}
         />
       )}
@@ -511,7 +721,26 @@ export default function App() {
             hasNeverLupusNote,
             hasSteelBall,
           }}
-          isBlocked={shellState === 'paused' || isInventoryOpen}
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            Boolean(evolutionCutscene)
+          }
+          onApplyReward={handleApplyReward}
+          onComplete={() => setStage('FOREMAN_FIGHT')}
+        />
+      )}
+
+      {stage === 'FOREMAN_FIGHT' && (
+        <ForemanFighterArena
+          standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            isFicNoteOpen ||
+            Boolean(evolutionCutscene)
+          }
           onApplyReward={handleApplyReward}
           onComplete={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
         />
@@ -522,7 +751,7 @@ export default function App() {
           standId={resolvedStandId}
           hasSteelBall={hasSteelBall}
           isBlocked={shellState === 'paused' || isInventoryOpen}
-          onComplete={() => setStage('HORSE_RACE')}
+          onComplete={() => setStage(getPostHospitalCutsceneStage(hasSteelBall))}
         />
       )}
 
@@ -688,6 +917,7 @@ export default function App() {
           stats={stats}
           totalAllOuts={totalAllOuts}
           totalDamage={totalDamage}
+          onOpenFicNote={() => setIsFicNoteOpen(true)}
           onPlayAgain={startNewRun}
         />
       )}
@@ -715,12 +945,49 @@ export default function App() {
         />
       )}
 
+      {activeLockerId &&
+        HOSPITAL_LOCKER_MAP[activeLockerId] &&
+        lockersState[activeLockerId] && (
+          <HospitalLockerModal
+            spec={HOSPITAL_LOCKER_MAP[activeLockerId]}
+            lockerState={lockersState[activeLockerId]}
+            inventory={inventory}
+            onAttemptKeyUnlock={handleLockerKeyUnlock}
+            onAttemptPinUnlock={handleLockerPinUnlock}
+            onTransferToInventory={handleTransferLockerToInventory}
+            onStoreInLocker={handleStoreInLocker}
+            onMoveInventorySlot={handleMoveInventorySlot}
+            onClose={() => setActiveLockerId(null)}
+          />
+        )}
+
+      {isOcarinaOpen && (
+        <OcarinaSpinModal
+          isBlocked={shellState === 'paused' || isInventoryOpen}
+          onSolved={() => {
+            setIsSpinDoorUnlocked(true);
+            setIsOcarinaOpen(false);
+            playLevelUp();
+          }}
+          onClose={() => setIsOcarinaOpen(false)}
+        />
+      )}
+
       {evolutionCutscene && (
         <StandEvolutionOverlay
           kind={evolutionCutscene}
           hasSteelBall={hasSteelBall}
           isBlocked={shellState === 'paused' || isInventoryOpen}
           onComplete={() => setEvolutionCutscene(null)}
+        />
+      )}
+
+      {isFicNoteOpen && (
+        <FicNoteModal
+          entries={ficNoteEntries}
+          onInscribeWish={handleInscribeFicWish}
+          onDeleteEntry={handleDeleteFicEntry}
+          onClose={() => setIsFicNoteOpen(false)}
         />
       )}
 
@@ -732,6 +999,9 @@ export default function App() {
           onTitle={() => {
             setBattle(null);
             setIsInventoryOpen(false);
+            setIsOcarinaOpen(false);
+            setIsFicNoteOpen(false);
+            setActiveLockerId(null);
             setEvolutionCutscene(null);
             setShellState('title');
           }}

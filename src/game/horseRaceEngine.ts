@@ -388,3 +388,10 @@ export function getHorseRaceReward(
         : 'You made it to the trailhead in one piece. Let’s go diagnose whatever Shadow is waiting ahead.',
   };
 }
+
+export function getPostHospitalCutsceneStage(
+  hasSteelBall: boolean
+): 'HORSE_RACE' | 'BATTLE_INTRO' {
+  return hasSteelBall ? 'HORSE_RACE' : 'BATTLE_INTRO';
+}
+

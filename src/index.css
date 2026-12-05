@@ -80,6 +80,25 @@
   }
 }
 
+@keyframes ficNoteScreenFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  55% {
+    opacity: 0.72;
+    transform: scale(1.01);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.02);
+  }
+}
+
 .animate-persona-float {
   animation: personaFloat 4.5s ease-in-out infinite;
 }
@@ -96,11 +115,17 @@
   animation: toBeContinuedSlide 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.animate-fic-flash {
+  animation: ficNoteScreenFlash 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-persona-float,
   .animate-hit-shake,
   .animate-cut-in,
-  .animate-to-be-continued {
+  .animate-to-be-continued,
+  .animate-fic-flash {
     animation: none;
   }
 }
+

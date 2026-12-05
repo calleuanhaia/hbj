@@ -18,6 +18,7 @@ const STAGE_TITLES: Record<ChapterStage, string> = {
   ARROW_CUTSCENE: 'Cutscene · Stand Arrow Strike',
   STAND_LOTTERY: 'Chapter 1 · Stand Arrow Draw',
   FOREMAN_TRIAL: 'Chapter 1.5 · Foreman’s Objection!',
+  FOREMAN_FIGHT: 'Chapter 1.6 · Super Sentai Dojo & Kaiju Battle!',
   HOSPITAL_EXIT_CUTSCENE: 'Cutscene · JoJo Manga Chapter',
   HORSE_RACE: 'Chapter 2 · Steel Ball Run Race',
   BATTLE_INTRO: 'Chapter 2 · Mt. Differential',

@@ -35,7 +35,11 @@ import {
   TOTAL_CORPSE_FRAGMENTS,
   triggerHorseJump,
 } from '../game/horseRaceEngine';
-import { createTrackSynth, IlVentoSynthController } from '../game/ilVentoDoro';
+import {
+  createTrackSynth,
+  IlVentoSynthController,
+  preloadTrackAudio,
+} from '../game/ilVentoDoro';
 import { StandId } from '../game/types';
 
 interface HorseRaceMinigameProps {
@@ -220,11 +224,14 @@ export function HorseRaceMinigame({
   }, [isBlocked]);
 
   useEffect(() => {
+    if (hasSteelBall) {
+      void preloadTrackAudio('dance_sbr');
+    }
     return () => {
       synthRef.current?.dispose();
       synthRef.current = null;
     };
-  }, []);
+  }, [hasSteelBall]);
 
   const finishRace = useCallback(
     (skipped = false) => {

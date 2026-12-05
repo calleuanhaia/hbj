@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from './assetUrl';
 import { getAudioMuted } from './audio';
 import {
   buildDanceSbrChart,
@@ -10,8 +11,9 @@ import {
 import { ChartNote, RhythmLane } from './rhythmEngine';
 
 // Exact MP3 asset uploaded for "Il Vento d'Oro" (3:45 Piano Drop + Golden Wind Climax)
-export const IL_VENTO_AUDIO_URL =
-  '/assets/aistudio/VFvHWiWmG_0-1a1c1f5bfb513b8dea1bd2b25d33172c457_fe30beef.mp3';
+export const IL_VENTO_AUDIO_URL = resolveAssetUrl(
+  'assets/aistudio/VFvHWiWmG_0-1a1c1f5bfb513b8dea1bd2b25d33172c457_fe30beef.mp3'
+);
 
 // Measured from the MP3 waveform (135 BPM main groove, 34.34s total file duration)
 export const IL_VENTO_BPM = 135;
@@ -325,7 +327,10 @@ export async function preloadTrackAudio(
       cachedBuffers[trackId] = decoded;
       return decoded;
     })
-    .catch(() => null);
+    .catch(() => {
+      decodePromises[trackId] = null;
+      return null;
+    });
 
   const result = await decodePromises[trackId];
   return Boolean(result);
@@ -439,9 +444,23 @@ export function createTrackSynth(
       // Fallback to HTMLAudioElement if Web Audio decode isn't available
       const audio = new Audio(trackMeta.audioUrl);
       audio.loop = loop;
-      audio.currentTime = offsetSec;
       audio.volume = getAudioMuted() ? 0 : 0.85;
       audio.muted = getAudioMuted();
+      if (offsetSec > 0) {
+        audio.addEventListener(
+          'loadedmetadata',
+          () => {
+            if (!isDisposed) {
+              try {
+                audio.currentTime = offsetSec;
+              } catch {
+                // Ignore seek error before ready
+              }
+            }
+          },
+          { once: true }
+        );
+      }
       htmlAudio = audio;
       await audio.play().catch(() => {});
       isStarted = true;

@@ -1,9 +1,11 @@
+import { resolveAssetUrl } from './assetUrl';
 import type { LeadEvent } from './ilVentoDoro';
 import { ChartNote } from './rhythmEngine';
 
 // Exact MP3 asset uploaded for "Dance With Steel Ball Run" (unlocked when Steel Ball is found)
-export const DANCE_SBR_AUDIO_URL =
-  '/assets/aistudio/wqPZ6kaB5ww-0c1d3b870555ac6ee54fc1d0a173905610_6cef907a.mp3';
+export const DANCE_SBR_AUDIO_URL = resolveAssetUrl(
+  'assets/aistudio/wqPZ6kaB5ww-0c1d3b870555ac6ee54fc1d0a173905610_6cef907a.mp3'
+);
 
 export const DANCE_SBR_BPM = 130;
 export const DANCE_SBR_STEP_SEC = 60 / DANCE_SBR_BPM / 4; // 16th-note (~0.1154s)

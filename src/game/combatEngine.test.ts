@@ -33,8 +33,35 @@ import {
   HOUSE_RETURN_POS,
   HOUSE_TILE,
   INITIAL_PLAYER_POS,
+  SPIN_DOOR_COLS,
+  SPIN_DOOR_ROW,
   TILE_SIZE,
 } from './hospitalMap';
+import {
+  evaluateOcarinaInput,
+  mapKeyToOcarinaNote,
+  OCARINA_SPIN_SEQUENCE,
+  SPIN_SEGMENT_END_SEC,
+  SPIN_SEGMENT_START_SEC,
+} from './ocarinaSpin';
+import {
+  createInitialLockerStates,
+  storeInventoryItemInLocker,
+  transferLockerItemToInventory,
+  unlockLockerWithKey,
+  unlockLockerWithPin,
+} from './hospitalLockers';
+import {
+  applyFicNoteBonusesToStats,
+  createFicNoteEntry,
+  FIC_NOTE_RULES,
+  isFicNoteUnlocked,
+} from './ficNote';
+import {
+  createFighterState,
+  getStandFighterMoves,
+  stepFighterFrame,
+} from './fighterEngine';
 
 test('Stand Arrow Lottery draws 1 Stand from the 6 drawable Stands including normal Gold Experience', () => {
   assert.equal(DRAWABLE_STANDS.length, 6);
@@ -257,7 +284,7 @@ test('resolveVictoryEnding selects all 4 endings based on Requiem, hospital loot
   );
 });
 
-test('Hospital pixel-art 6-room map spawns Julia cleanly and detects all pickups, Locker #7, Steel Ball & exit', () => {
+test('Hospital pixel-art 6-room map spawns Julia cleanly and detects all lockers, Spin Door & exit', () => {
   assert.equal(canMoveRect(INITIAL_PLAYER_POS.x, INITIAL_PLAYER_POS.y), true);
   assert.equal(canMoveRect(HOUSE_RETURN_POS.x, HOUSE_RETURN_POS.y), true);
   assert.equal(canMoveRect(10, 10), false);
@@ -287,46 +314,160 @@ test('Hospital pixel-art 6-room map spawns Julia cleanly and detects all pickups
     'dr_house'
   );
   assert.equal(
-    findNearbyHotspot(6 * TILE_SIZE + 23, 10 * TILE_SIZE + 23, 'down', [])?.id,
-    'pickup_red_herb'
+    findNearbyHotspot(12 * TILE_SIZE + 23, 11 * TILE_SIZE + 23, 'right', [])?.id,
+    'locker_lobby'
   );
   assert.equal(
-    findNearbyHotspot(2 * TILE_SIZE + 23, 9 * TILE_SIZE + 23, 'left', [])?.id,
-    'pickup_feather'
+    findNearbyHotspot(1 * TILE_SIZE + 23, 10 * TILE_SIZE + 23, 'down', [])?.id,
+    'locker_exam1_supply'
   );
   assert.equal(
-    findNearbyHotspot(3 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
-    'pickup_mints'
+    findNearbyHotspot(4 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
+    'locker_pharmacy'
   );
   assert.equal(
-    findNearbyHotspot(3 * TILE_SIZE + 23, 8 * TILE_SIZE + 23, 'down', [])?.id,
-    'pickup_chart'
-  );
-  assert.equal(
-    findNearbyHotspot(2 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'left', [])?.id,
-    'pickup_tetanus_report'
+    findNearbyHotspot(1 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
+    'locker_bio_safe'
   );
   assert.equal(
     findNearbyHotspot(7 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
-    'pickup_never_lupus_note'
+    'locker_records_7'
   );
   assert.equal(
-    findNearbyHotspot(16 * TILE_SIZE + 23, 8 * TILE_SIZE + 23, 'down', [])?.id,
-    'pickup_stand_scan'
+    findNearbyHotspot(8 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
+    'locker_records_8'
   );
   assert.equal(
     findNearbyHotspot(17 * TILE_SIZE + 23, 11 * TILE_SIZE + 23, 'right', [])?.id,
-    'pickup_steel_ball'
+    'locker_spin_safe'
   );
   assert.equal(
     findNearbyHotspot(18 * TILE_SIZE + 23, 2 * TILE_SIZE + 23, 'up', [])?.id,
     'mountain_exit'
   );
+  assert.equal(
+    findNearbyHotspot(16 * TILE_SIZE + 23, 6 * TILE_SIZE + 23, 'down', [], false)?.id,
+    'spin_wing_door'
+  );
+  assert.equal(
+    findNearbyHotspot(16 * TILE_SIZE + 23, 6 * TILE_SIZE + 23, 'down', [], true),
+    null
+  );
+
+  // Spin Wing doorway is sealed until the Ocarina SPIN song is played
+  const doorCenterX = SPIN_DOOR_COLS[0] * TILE_SIZE + TILE_SIZE / 2;
+  const doorCenterY = SPIN_DOOR_ROW * TILE_SIZE + TILE_SIZE / 2;
+  assert.equal(canMoveRect(doorCenterX, doorCenterY, 13, false), false);
+  assert.equal(canMoveRect(doorCenterX, doorCenterY, 13, true), true);
 });
 
-test('Steel Ball grants Golden Spin battle skill, deals non-consumable inventory damage, and proofs populate 12-slot case', () => {
+test('Hospital Lockers handle jammed doors, Key locks, PIN 0421 safe, and drag-transfers to inventory', () => {
+  let lockers = createInitialLockerStates();
   let inv = createInitialInventory();
-  assert.equal(inv.length, 12);
+
+  // Jammed lockers cannot open with keys or PINs
+  assert.equal(lockers.locker_records_8.jammed, true);
+  assert.equal(lockers.locker_exam1_jammed.jammed, true);
+  assert.equal(unlockLockerWithKey(lockers, 'locker_records_8', inv).unlocked, false);
+
+  // Records Locker #7 refuses unlock without Brass Key
+  assert.equal(unlockLockerWithKey(lockers, 'locker_records_7', inv).unlocked, false);
+
+  // Pharmacy Locker is unlocked -> drag Brass Key (slot 0) to Attache Case slot 4
+  const tookBrass = transferLockerItemToInventory(
+    lockers,
+    'locker_pharmacy',
+    0,
+    inv,
+    4
+  );
+  assert.equal(tookBrass.transferredItem?.id, 'brass_key');
+  lockers = tookBrass.lockers;
+  inv = tookBrass.inventory;
+  assert.equal(inv[4]?.id, 'brass_key');
+  assert.equal(lockers.locker_pharmacy.slots[0], null);
+
+  // Now Brass Key unlocks Records Locker #7 -> take Ocarina of Spin!
+  const unlock7 = unlockLockerWithKey(lockers, 'locker_records_7', inv);
+  assert.equal(unlock7.unlocked, true);
+  lockers = unlock7.lockers;
+  const tookOcarina = transferLockerItemToInventory(
+    lockers,
+    'locker_records_7',
+    0,
+    inv,
+    5
+  );
+  assert.equal(tookOcarina.transferredItem?.id, 'ocarina');
+  lockers = tookOcarina.lockers;
+  inv = tookOcarina.inventory;
+
+  // Bio-Lab Safe rejects wrong PIN and unlocks on 0421 -> take Silver Spin Key
+  assert.equal(unlockLockerWithPin(lockers, 'locker_bio_safe', '9999').unlocked, false);
+  const unlockBio = unlockLockerWithPin(lockers, 'locker_bio_safe', '0421');
+  assert.equal(unlockBio.unlocked, true);
+  lockers = unlockBio.lockers;
+  const tookSilver = transferLockerItemToInventory(
+    lockers,
+    'locker_bio_safe',
+    1,
+    inv,
+    6
+  );
+  assert.equal(tookSilver.transferredItem?.id, 'silver_key');
+  inv = tookSilver.inventory;
+  lockers = tookSilver.lockers;
+
+  // Silver Spin Key unlocks Spin Wing Vault Locker -> take Gyro's Steel Ball
+  const unlockSpin = unlockLockerWithKey(lockers, 'locker_spin_safe', inv);
+  assert.equal(unlockSpin.unlocked, true);
+  lockers = unlockSpin.lockers;
+  const tookBall = transferLockerItemToInventory(
+    lockers,
+    'locker_spin_safe',
+    1,
+    inv,
+    7
+  );
+  assert.equal(tookBall.transferredItem?.id, 'steel_ball');
+
+  // Storing item back into an open locker works cleanly too
+  const stored = storeInventoryItemInLocker(
+    tookBall.lockers,
+    'locker_spin_safe',
+    tookBall.inventory,
+    7,
+    1
+  );
+  assert.equal(stored.inventory[7], null);
+  assert.equal(stored.lockers.locker_spin_safe.slots[1]?.id, 'steel_ball');
+});
+
+test('Ocarina of Spin validates Kroi SPIN chorus keys cleanly and bounds exact chorus clip', () => {
+  assert.ok(SPIN_SEGMENT_START_SEC >= 59 && SPIN_SEGMENT_START_SEC <= 60.5);
+  assert.ok(SPIN_SEGMENT_END_SEC > SPIN_SEGMENT_START_SEC && SPIN_SEGMENT_END_SEC <= 67);
+  assert.equal(OCARINA_SPIN_SEQUENCE.length, 11);
+  assert.equal(mapKeyToOcarinaNote('w'), 'up');
+  assert.equal(mapKeyToOcarinaNote('ArrowLeft'), 'left');
+  assert.equal(mapKeyToOcarinaNote(' '), 'a');
+
+  // Step 0 expects 'a' (SPACE / G#5 "Spin-"); pressing 'up' must fail cleanly
+  const wrong = evaluateOcarinaInput(0, 'up');
+  assert.equal(wrong.matched, false);
+  assert.equal(wrong.nextIndex, 0);
+
+  let idx = 0;
+  for (let i = 0; i < OCARINA_SPIN_SEQUENCE.length; i += 1) {
+    const res = evaluateOcarinaInput(idx, OCARINA_SPIN_SEQUENCE[i].note);
+    assert.equal(res.matched, true);
+    idx = res.nextIndex;
+    assert.equal(res.completed, i === OCARINA_SPIN_SEQUENCE.length - 1);
+  }
+});
+
+test('Steel Ball grants Golden Spin battle skill, deals non-consumable inventory damage, and proofs populate 16-slot case', () => {
+  let inv = createInitialInventory();
+  assert.equal(inv.length, 16);
 
   inv = addInventoryItem(inv, 'steel_ball').items; // idx 2
   inv = addInventoryItem(inv, 'never_lupus_note').items; // idx 3
@@ -442,3 +583,93 @@ test('Stand Rush mash hits scale All-Out Attack burst damage up to 2.0x and log 
   assert.equal(highHits.damageDealtTotal, zeroHits.damageDealtTotal * 2);
   assert.ok(highHits.logs.some((entry) => entry.text.includes('23x ORA! CHUMIMIN RUSH')));
 });
+
+test('Fic Note enforces unlock gate, renders 3 Death Note rules, and keeps gameplay stats unchanged as a pure extra feature', () => {
+  assert.equal(isFicNoteUnlocked([]), false);
+  assert.equal(isFicNoteUnlocked(['differential_cure']), true);
+  assert.equal(FIC_NOTE_RULES.length, 3);
+  assert.ok(FIC_NOTE_RULES[2].text.includes('Happy Birthday'));
+
+  const kakyoin = createFicNoteEntry(
+    'Make the fanfic where Kakyoin laid an egg 100% canon'
+  );
+  assert.ok(kakyoin.fanficText.includes('Kakyoin'));
+  assert.ok(kakyoin.fanficText.includes('Charmy Green'));
+  assert.deepEqual(kakyoin.statBoost, {});
+
+  const arbitrary = createFicNoteEntry(
+    'Everyone opens an intergalactic taco stand on Mars'
+  );
+  assert.ok(arbitrary.fanficText.includes('Everyone opens an intergalactic taco stand on Mars'));
+  assert.ok(arbitrary.realityEffect.includes('no gameplay impact'));
+
+  const base = createInitialStats();
+  const afterFicNote = applyFicNoteBonusesToStats(base, [
+    kakyoin,
+    arbitrary,
+  ]);
+  assert.deepEqual(afterFicNote, base);
+});
+
+test('Street Fighter & Super Sentai Kaiju Engine runs Julia+Stand+Steel Ball Round 1 and Giant House Round 2', () => {
+  const starMoves = getStandFighterMoves('star_platinum');
+  assert.equal(starMoves.specialName, 'Star Finger Rush');
+  assert.equal(starMoves.battleCry, 'ORA ORA ORA!');
+
+  const tuskMoves = getStandFighterMoves('tusk_act_4');
+  assert.equal(tuskMoves.superName, 'ACT 4: INFINITE ROTATION!');
+
+  const idleInput = {
+    left: false,
+    right: false,
+    up: false,
+    guard: false,
+    light: false,
+    special: false,
+    steelBall: false,
+    superMove: false,
+  };
+
+  // Without Steel Ball, throwing Steel Ball produces no projectile
+  const noBallState = createFighterState('julia_vs_foreman', 'star_platinum', false);
+  const noBallStep = stepFighterFrame(
+    noBallState,
+    { ...idleInput, steelBall: true },
+    0.016
+  );
+  assert.equal(noBallStep.events.steelBallThrown, false);
+  assert.equal(noBallStep.state.projectiles.length, 0);
+
+  // With Steel Ball, throwing Steel Ball spawns emerald spinning projectile & hits Foreman
+  let r1 = createFighterState('julia_vs_foreman', 'star_platinum', true);
+  const threwBall = stepFighterFrame(r1, { ...idleInput, steelBall: true }, 0.016);
+  assert.equal(threwBall.events.steelBallThrown, true);
+  assert.equal(threwBall.state.projectiles[0]?.kind, 'steel_ball');
+  r1 = threwBall.state;
+
+  // Put Foreman near KO and land final blow -> transitions to round1_ko (Super Sentai grow trigger)
+  r1 = {
+    ...r1,
+    enemy: { ...r1.enemy, hp: 10, x: r1.player.x + 65, action: 'idle' },
+  };
+  const r1Ko = stepFighterFrame(r1, { ...idleInput, light: true }, 0.04);
+  assert.equal(r1Ko.state.phase, 'round1_ko');
+  assert.equal(r1Ko.state.enemy.hp, 0);
+
+  // Round 2: Giant Johnny House vs Giant Foreman
+  let r2 = createFighterState('kaiju_house_vs_foreman', 'star_platinum', true);
+  assert.equal(r2.player.isGiant, true);
+  assert.equal(r2.enemy.isGiant, true);
+  assert.equal(r2.player.name, 'GIANT JOHNNY HOUSE');
+  assert.equal(r2.enemy.name, 'GIANT FOREMAN');
+
+  r2 = {
+    ...r2,
+    player: { ...r2.player, superMeter: 100 },
+    enemy: { ...r2.enemy, hp: 40, x: r2.player.x + 110, action: 'idle' },
+  };
+  const r2Super = stepFighterFrame(r2, { ...idleInput, superMove: true }, 0.04);
+  assert.equal(r2Super.events.superFired, true);
+  assert.equal(r2Super.state.phase, 'kaiju_victory');
+});
+

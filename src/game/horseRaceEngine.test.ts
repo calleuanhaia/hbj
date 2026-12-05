@@ -5,6 +5,7 @@ import { resolveVictoryEnding } from './endings';
 import {
   createInitialHorseRaceState,
   getHorseRaceReward,
+  getPostHospitalCutsceneStage,
   resolveHorseRaceStandEvolution,
   setHorseLane,
   stepHorseRace,
@@ -78,4 +79,9 @@ test('Collecting all 7 Saint’s Corpse fragments evolves Tusk to Act 4 and D4C 
     }),
     'requiem_true'
   );
+});
+
+test('Horse Race stage only triggers after hospital exit cutscene when Steel Ball is held', () => {
+  assert.equal(getPostHospitalCutsceneStage(false), 'BATTLE_INTRO');
+  assert.equal(getPostHospitalCutsceneStage(true), 'HORSE_RACE');
 });

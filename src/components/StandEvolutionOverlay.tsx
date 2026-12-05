@@ -29,9 +29,11 @@ export function StandEvolutionOverlay({
   onComplete,
 }: StandEvolutionOverlayProps) {
   const [beat, setBeat] = useState<0 | 1 | 2>(0);
+  const [flashTone, setFlashTone] = useState<'gold' | 'crimson' | null>('gold');
 
   const isAct4 = kind === 'tusk_act_4';
   const isLoveTrain = kind === 'd4c_love_train';
+  const isRequiem = kind === 'gold_experience_requiem';
   const baseStandId = isAct4 ? 'tusk' : isLoveTrain ? 'd4c' : 'gold_experience';
   const evolvedStandId = kind;
   const baseStand = getStandDefinition(baseStandId);
@@ -40,6 +42,8 @@ export function StandEvolutionOverlay({
 
   useEffect(() => {
     playWeaknessHit();
+    const t = window.setTimeout(() => setFlashTone(null), 420);
+    return () => window.clearTimeout(t);
   }, []);
 
   const handleAdvance = () => {
@@ -47,10 +51,14 @@ export function StandEvolutionOverlay({
     if (beat === 0) {
       playUiTick();
       playAllOutAttack();
+      setFlashTone('crimson');
+      window.setTimeout(() => setFlashTone(null), 400);
       setBeat(1);
     } else if (beat === 1) {
       playLevelUp();
       playAllOutAttack();
+      setFlashTone('gold');
+      window.setTimeout(() => setFlashTone(null), 450);
       setBeat(2);
     } else {
       playUiTick();
@@ -86,8 +94,17 @@ export function StandEvolutionOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={`${evolvedStand.name} Awakening Cutscene`}
-      className="fixed inset-0 z-50 bg-[#0e1016]/95 flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#0e1016]/95 flex justify-center p-4 sm:p-6 overflow-y-auto"
     >
+      {flashTone && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 z-[60] transition-opacity ${
+            flashTone === 'gold' ? 'bg-[#facc15]/55' : 'bg-[#e11d48]/50'
+          }`}
+        />
+      )}
+
       {/* Background Halftone / Menacing Kanji Backdrop */}
       <div
         aria-hidden="true"
@@ -102,7 +119,10 @@ export function StandEvolutionOverlay({
       />
 
       <section
-        className={`relative z-10 w-full max-w-4xl bg-[#141720] border-4 ${accentBorder} ${accentShadow} p-5 sm:p-8 text-[#f8f6f0]`}
+        key={`evo-beat-${beat}`}
+        className={`relative z-10 my-auto w-full max-w-4xl bg-[#141720] border-4 ${accentBorder} ${accentShadow} p-5 sm:p-8 text-[#f8f6f0] ${
+          beat === 0 || beat === 2 ? 'animate-hit-shake' : ''
+        }`}
       >
         {/* Top Manga Strip Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#334155] pb-3 mb-5">
@@ -128,13 +148,45 @@ export function StandEvolutionOverlay({
         {beat === 0 && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
             <div className="md:col-span-5 flex flex-col items-center">
-              <div className="w-52 h-52 sm:w-60 sm:h-60 bg-[#0e1016] border-2 border-[#f8f6f0] animate-hit-shake flex items-center justify-center">
+              <div className="relative w-52 h-52 sm:w-60 sm:h-60 bg-[#0e1016] border-2 border-[#f8f6f0] animate-hit-shake flex items-center justify-center overflow-hidden">
                 <StandArtwork
                   standId={baseStandId}
                   overdrive
                   size="lg"
                   className="w-full h-full"
                 />
+                {isRequiem && (
+                  <>
+                    <svg
+                      viewBox="0 0 240 240"
+                      className="pointer-events-none absolute inset-0 w-full h-full"
+                      aria-hidden="true"
+                    >
+                      <polygon
+                        points="195,12 228,45 92,182 58,148"
+                        fill="#facc15"
+                        opacity="0.72"
+                      />
+                      <line
+                        x1="215"
+                        y1="25"
+                        x2="90"
+                        y2="150"
+                        stroke="#ffffff"
+                        strokeWidth="6"
+                      />
+                      <polygon
+                        points="70,170 112,156 84,128"
+                        fill="#e11d48"
+                        stroke="#fde047"
+                        strokeWidth="2.5"
+                      />
+                    </svg>
+                    <div className="pointer-events-none absolute top-2 right-2 bg-[#ffffff] text-[#e11d48] border-2 border-[#0a0a0d] px-2 py-0.5 font-display text-lg font-black -rotate-6">
+                      貫通!!
+                    </div>
+                  </>
+                )}
               </div>
               <span className="mt-2 font-mono text-xs uppercase tracking-widest text-[#cbd5e1]">
                 {baseStand.name} · Resonance Critical
@@ -147,21 +199,21 @@ export function StandEvolutionOverlay({
                   ? 'ALL 7 SAINT’S CORPSE PARTS ASSEMBLED!'
                   : isLoveTrain
                     ? 'ALL 7 SAINT’S CORPSE PARTS · LIGHT GAP!'
-                    : 'REQUIEM ARROW PIERCES THE STAND!'}
+                    : 'REQUIEM ARROW PIERCES GOLD EXPERIENCE!'}
               </div>
               <h2 className="font-display text-3xl sm:text-5xl font-extrabold uppercase tracking-wide leading-none">
                 {isAct4
                   ? 'The Golden Spin Breaks Through Time!'
                   : isLoveTrain
                     ? 'The Golden Gap of Fortune Opens!'
-                    : 'Fate Itself Rewrites the Arrow!'}
+                    : 'KORE GA... REQUIEM DA!!'}
               </h2>
               <p className="text-sm sm:text-base text-[#e2e8f0] leading-relaxed">
                 {isAct4
                   ? 'Julia assembled all 7 Saint’s Corpse fragments across the Steel Ball Run horse race! Tusk’s starry shell cracks open as infinite golden energy spirals across Mt. Differential!'
                   : isLoveTrain
                     ? 'All 7 Saint’s Corpse fragments converge around D4C! Columns of sacred golden light slice open between parallel dimensions—redirecting every ounce of misfortune away from Julia!'
-                    : 'The Requiem Arrow sinks straight into Gold Experience! Golden light erupts across the clinic as every diagnostic law in New Jersey collapses to zero!'}
+                    : 'The beetle-crested Requiem Arrow sinks straight into Gold Experience! Golden cracks shatter its outer shell as reality resets to zero across Princeton-Plainsboro!'}
               </p>
             </div>
           </div>
@@ -182,9 +234,9 @@ export function StandEvolutionOverlay({
                   fallbackLabel="Dr. House"
                 />
               </div>
-              <div className="w-32 h-48 sm:w-36 sm:h-56 border-2 border-[#f59e0b] bg-[#0e1016] overflow-hidden shadow-[4px_4px_0px_#38bdf8]">
+              <div className="w-36 h-48 sm:w-40 sm:h-56 border-2 border-[#f59e0b] bg-[#0e1016] overflow-hidden shadow-[4px_4px_0px_#38bdf8]">
                 <AssetImage
-                  src={GAME_ASSETS.julia}
+                  src={isRequiem ? GAME_ASSETS.mangaJuliaStand : GAME_ASSETS.julia}
                   alt="Julia summoning evolved Stand"
                   className="w-full h-full object-cover object-top"
                   fallbackLabel="Julia"

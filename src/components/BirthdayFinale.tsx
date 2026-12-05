@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles } from 'lucide-react';
+import { Award, BookOpen, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { getStandDefinition } from '../game/combatEngine';
 import { ALL_ENDING_IDS, ENDINGS } from '../game/endings';
@@ -13,6 +13,7 @@ interface BirthdayFinaleProps {
   stats: SocialStats;
   totalAllOuts: number;
   totalDamage: number;
+  onOpenFicNote?: () => void;
   onPlayAgain: () => void;
 }
 
@@ -35,6 +36,7 @@ export function BirthdayFinale({
   stats,
   totalAllOuts,
   totalDamage,
+  onOpenFicNote,
   onPlayAgain,
 }: BirthdayFinaleProps) {
   const [cardOpened, setCardOpened] = useState(false);
@@ -311,6 +313,37 @@ export function BirthdayFinale({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Post-Clear Bonus Reward: FIC NOTE Unlocked */}
+            <div className="mt-5 p-4 bg-[#090a0f] text-[#f8f6f0] border-2 border-[#f59e0b] flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#fde047]">
+                  First-Clear Reward Unlocked · Title Screen
+                </p>
+                <p className="font-display text-2xl font-extrabold uppercase tracking-wider text-[#f8f6f0]">
+                  The Fic Note
+                </p>
+                <p className="text-xs text-[#cbd5e1] leading-relaxed">
+                  Anything you write inside this black notebook rewrites reality
+                  and canonizes your favorite fanfics. Now permanently unlocked on
+                  the Title Screen!
+                </p>
+              </div>
+              {onOpenFicNote && (
+                <button
+                  type="button"
+                  data-testid="finale-open-fic-note"
+                  onClick={() => {
+                    playUiTick();
+                    onOpenFicNote();
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#f59e0b] hover:bg-[#d97706] text-[#090a0f] font-display text-lg font-extrabold uppercase tracking-wider border border-[#f8f6f0] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>Open Fic Note</span>
+                </button>
+              )}
             </div>
 
             <div className="mt-7 flex flex-wrap items-center justify-between gap-4">

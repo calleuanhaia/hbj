@@ -21,8 +21,9 @@ export interface HospitalHotspot {
   y: number;
   width?: number;
   height?: number;
-  kind: 'house' | 'pickup' | 'inspect' | 'exit';
+  kind: 'house' | 'pickup' | 'inspect' | 'exit' | 'spin_door' | 'locker';
   itemId?: ReItemId;
+  lockerId?: string;
   dialogText?: string;
 }
 
@@ -37,7 +38,7 @@ export interface HospitalHotspot {
 //  - Bottom-Right (cols 15-18, rows 8-11): Radiology & Spin Research Wing
 const RAW_MAP = [
   'WWWWWWWWWWWWWWWWWWWW',
-  'W.D..W.LL..W..B...EW',
+  'WL.DLW.LL..W..B...EW',
   'W....W.....W.......W',
   'W.P..W.....W.......W',
   'WWW.WW.WW.WWW.WW.WWW',
@@ -46,8 +47,8 @@ const RAW_MAP = [
   'WWW.WW.HHHHHH.WW.WWW',
   'W.B..W.CCHHCC.W..M.W',
   'W....W.CCHHCC.W....W',
-  'W.DD.W.CCHHCC.W.P..W',
-  'W.P..W........W....W',
+  'W.D..W.CCHHCC.W.P..W',
+  'WL..LW.......LW...LW',
   'WWWWWWWWWWWWWWWWWWWW',
 ];
 
@@ -101,11 +102,14 @@ export function isTileWalkable(col: number, row: number): boolean {
 }
 
 export const HOUSE_TILE = { x: 15, y: 2 };
+export const SPIN_DOOR_ROW = 7;
+export const SPIN_DOOR_COLS = [16] as const;
 
 export function canMoveRect(
   px: number,
   py: number,
-  radius = 13
+  radius = 13,
+  isSpinDoorUnlocked = false
 ): boolean {
   const houseCx = HOUSE_TILE.x * TILE_SIZE + TILE_SIZE / 2;
   const houseCy = HOUSE_TILE.y * TILE_SIZE + TILE_SIZE / 2;
@@ -122,6 +126,13 @@ export function canMoveRect(
   return corners.every(([cx, cy]) => {
     const col = Math.floor(cx / TILE_SIZE);
     const row = Math.floor(cy / TILE_SIZE);
+    if (
+      !isSpinDoorUnlocked &&
+      row === SPIN_DOOR_ROW &&
+      (SPIN_DOOR_COLS as readonly number[]).includes(col)
+    ) {
+      return false;
+    }
     return isTileWalkable(col, row);
   });
 }
@@ -152,93 +163,68 @@ export const HOSPITAL_HOTSPOTS: HospitalHotspot[] = [
     kind: 'house',
   },
   {
-    id: 'pickup_red_herb',
-    title: 'Red Herb',
-    x: 6,
-    y: 11,
-    kind: 'pickup',
-    itemId: 'red_herb',
-    dialogText:
-      'Found a RED HERB tucked in the Waiting Lobby! Combine it with your Green Herb in the RE Case.',
-  },
-  {
-    id: 'pickup_feather',
-    title: 'Chocobo Feather',
-    x: 1,
-    y: 9,
-    kind: 'pickup',
-    itemId: 'chocobo_feather',
-    dialogText:
-      'Found a gleaming CHOCOBO FEATHER in Exam Room 1! House insists it came from Gold Saucer.',
-  },
-  {
-    id: 'pickup_chart',
-    title: 'ER Chart #404',
-    x: 3,
-    y: 9,
-    kind: 'pickup',
-    itemId: 'er_chart',
-    dialogText:
-      'Picked up ER CHART #404! "Notes: Lupus crossed out 47 times. Ridge Shadow weak to Elec; Summit Boss weak to Fire & Elec."',
-  },
-  {
-    id: 'pickup_mints',
-    title: 'House’s Tic-Tac Mints',
-    x: 3,
+    id: 'locker_pharmacy',
+    title: 'Pharmacy Supply Locker',
+    x: 4,
     y: 1,
-    kind: 'pickup',
-    itemId: 'vicodin_mints',
-    dialogText:
-      'Found HOUSE’S TIC-TAC MINTS in the Pharmacy! Restores +35 SP in battle.',
+    kind: 'locker',
+    lockerId: 'locker_pharmacy',
   },
   {
-    id: 'pickup_tetanus_report',
-    title: 'Zero-Tetanus Bio-Assay',
+    id: 'locker_bio_safe',
+    title: 'Bio-Lab Cryo Safe (PIN)',
     x: 1,
-    y: 2,
-    kind: 'pickup',
-    itemId: 'tetanus_report',
-    dialogText:
-      'Found ZERO-TETANUS BIO-ASSAY in the Bio Lab! Toxicology proves 0% Clostridium tetani spores and zero lockjaw toxin. Crucial courtroom proof!',
+    y: 1,
+    kind: 'locker',
+    lockerId: 'locker_bio_safe',
   },
   {
-    id: 'pickup_never_lupus_note',
-    title: 'Locker #7 ("It’s Never Lupus")',
+    id: 'locker_records_7',
+    title: 'Records Locker #7 (Brass Key)',
     x: 7,
     y: 1,
-    kind: 'pickup',
-    itemId: 'never_lupus_note',
-    dialogText:
-      'Opened Locker #7 and found a folded paper inside! Written in bold crimson ink: "IT’S NEVER LUPUS — Dr. House." Added to your Case as courtroom proof!',
+    kind: 'locker',
+    lockerId: 'locker_records_7',
   },
   {
-    id: 'inspect_locker_8',
-    title: 'Locker #8',
+    id: 'locker_records_8',
+    title: 'Records Locker #8 (Jammed)',
     x: 8,
     y: 1,
-    kind: 'inspect',
-    dialogText:
-      'Locker #8 is stuffed with decoy Tic-Tac bottles and a counterfeit horse-racing pass signed "Johnny H."',
+    kind: 'locker',
+    lockerId: 'locker_records_8',
   },
   {
-    id: 'pickup_stand_scan',
-    title: 'Spectral Aura EEG Scan',
-    x: 16,
-    y: 9,
-    kind: 'pickup',
-    itemId: 'stand_scan',
-    dialogText:
-      'Collected SPECTRAL AURA EEG SCAN! Imaging captures a towering Stand silhouette beside Julia—invisible to non-Stand normies. Proves you awakened a special power!',
+    id: 'locker_exam1_supply',
+    title: 'Exam Room 1 Cabinet',
+    x: 1,
+    y: 11,
+    kind: 'locker',
+    lockerId: 'locker_exam1_supply',
   },
   {
-    id: 'pickup_steel_ball',
-    title: 'Gyro’s Steel Ball',
+    id: 'locker_exam1_jammed',
+    title: 'Biohazard Closet #4 (Jammed)',
+    x: 4,
+    y: 11,
+    kind: 'locker',
+    lockerId: 'locker_exam1_jammed',
+  },
+  {
+    id: 'locker_lobby',
+    title: 'Lobby Staff Cabinet',
+    x: 13,
+    y: 11,
+    kind: 'locker',
+    lockerId: 'locker_lobby',
+  },
+  {
+    id: 'locker_spin_safe',
+    title: 'Spin Wing Vault Locker (Silver Key)',
     x: 18,
     y: 11,
-    kind: 'pickup',
-    itemId: 'steel_ball',
-    dialogText:
-      'FOUND GYRO’S STEEL BALL!! Golden Spin surges through the clinic—Dr. House unlocked his JOHNNY JOESTAR SKIN, Dance With Steel Ball Run is armed, and if you haven’t spun House’s Stand Arrow yet, the Steel Ball Run Stands await!',
+    kind: 'locker',
+    lockerId: 'locker_spin_safe',
   },
   {
     id: 'inspect_mri',
@@ -257,6 +243,13 @@ export const HOSPITAL_HOTSPOTS: HospitalHotspot[] = [
     kind: 'inspect',
     dialogText:
       'A plastic hospital fern. Still feels oddly nostalgic, like an old Raccoon City save room.',
+  },
+  {
+    id: 'spin_wing_door',
+    title: 'Sealed Spin Wing Door',
+    x: 16,
+    y: 7,
+    kind: 'spin_door',
   },
   {
     id: 'mountain_exit',
@@ -283,7 +276,8 @@ export function findNearbyHotspot(
   px: number,
   py: number,
   dir: Direction,
-  collectedIds: string[]
+  collectedIds: string[],
+  isSpinDoorUnlocked = false
 ): HospitalHotspot | null {
   const reachOffset = 34;
   const targetX =
@@ -296,14 +290,16 @@ export function findNearbyHotspot(
 
   for (const spot of HOSPITAL_HOTSPOTS) {
     if (spot.kind === 'pickup' && collectedIds.includes(spot.id)) continue;
+    if (spot.kind === 'spin_door' && isSpinDoorUnlocked) continue;
     const cx = spot.x * TILE_SIZE + TILE_SIZE / 2;
     const cy = spot.y * TILE_SIZE + TILE_SIZE / 2;
 
     const distToPlayer = Math.hypot(cx - px, cy - py);
     const distToFacing = Math.hypot(cx - targetX, cy - targetY);
     const effectiveDist = Math.min(distToPlayer, distToFacing);
+    const maxReach = spot.kind === 'spin_door' ? 66 : 58;
 
-    if (effectiveDist <= 58 && effectiveDist < bestDist) {
+    if (effectiveDist <= maxReach && effectiveDist < bestDist) {
       bestDist = effectiveDist;
       best = spot;
     }

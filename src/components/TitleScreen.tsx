@@ -1,20 +1,30 @@
 import { useEffect, useState } from 'react';
+import { BookOpen } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { playUiTick } from '../game/audio';
 
 interface TitleScreenProps {
   unlockedEndingsCount?: number;
+  ficNoteUnlocked?: boolean;
+  ficNoteCount?: number;
+  isFicNoteOpen?: boolean;
+  onOpenFicNote?: () => void;
   onStart: () => void;
 }
 
 export function TitleScreen({
   unlockedEndingsCount = 0,
+  ficNoteUnlocked = false,
+  ficNoteCount = 0,
+  isFicNoteOpen = false,
+  onOpenFicNote,
   onStart,
 }: TitleScreenProps) {
   const [showHowTo, setShowHowTo] = useState(false);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
+      if (isFicNoteOpen) return;
       if (showHowTo && e.key === 'Escape') {
         e.preventDefault();
         setShowHowTo(false);
@@ -28,7 +38,7 @@ export function TitleScreen({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onStart, showHowTo]);
+  }, [onStart, showHowTo, isFicNoteOpen]);
 
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-[#0e1016] text-[#f8f6f0] flex items-center">
@@ -57,8 +67,9 @@ export function TitleScreen({
             Birthday Special Edition · Princeton-Plainsboro Summit
           </p>
           {unlockedEndingsCount > 0 && (
-            <span className="px-3 py-1 bg-[#141720]/90 border border-[#f59e0b] font-mono text-xs font-bold uppercase tracking-wider text-[#4ade80]">
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#4ade80]">
               Endings Unlocked: {unlockedEndingsCount} / 4
+              {ficNoteUnlocked ? ' · Fic Note Unlocked' : ''}
             </span>
           )}
         </div>
@@ -142,6 +153,23 @@ export function TitleScreen({
               Start Game
             </button>
 
+            {ficNoteUnlocked && onOpenFicNote && (
+              <button
+                type="button"
+                data-testid="open-fic-note-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenFicNote();
+                }}
+                className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#090a0f] hover:bg-[#181b26] text-[#fde047] font-display text-xl font-bold tracking-wider uppercase border-2 border-[#f59e0b] shadow-[4px_4px_0px_#e11d48] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0"
+              >
+                <BookOpen className="w-5 h-5" />
+                <span>
+                  Fic Note{ficNoteCount > 0 ? ` (${ficNoteCount})` : ''}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -161,7 +189,7 @@ export function TitleScreen({
                 Phantom Thief Field Manual
               </h2>
               <p>
-                <strong className="text-[#f8f6f0]">1. Hospital & 6-Stand Lottery:</strong>{' '}
+                <strong className="text-[#f8f6f0]">1. Hospital &amp; 6-Stand Lottery:</strong>{' '}
                 Explore the 16-bit hospital, get examined by Dr. House, and draw
                 1 destined Stand from 6 candidates (rumor says Gold Experience
                 reacts to a Requiem Arrow!).
@@ -172,9 +200,10 @@ export function TitleScreen({
                 Move, Combine, or Examine items!
               </p>
               <p>
-                <strong className="text-[#f8f6f0]">3. Four Endings:</strong>{' '}
-                Hit weaknesses for <span className="text-[#f59e0b]">1 MORE</span>{' '}
-                and discover all 4 birthday endings across multiple runs.
+                <strong className="text-[#f8f6f0]">3. Endings &amp; Fic Note:</strong>{' '}
+                Clear any ending once to unlock the reality-bending{' '}
+                <span className="text-[#fde047]">Fic Note</span> on the Title
+                Screen!
               </p>
             </div>
           )}

@@ -20,10 +20,19 @@ import {
   INITIAL_PLAYER_POS,
   MAP_COLS,
   MAP_ROWS,
+  SPIN_DOOR_COLS,
+  SPIN_DOOR_ROW,
   TILE_SIZE,
 } from '../game/hospitalMap';
 import { ReItemId } from '../game/inventory';
+import {
+  countRemainingHospitalLoot,
+  getTotalHospitalLootCount,
+  HOSPITAL_LOCKERS,
+  LockerRuntimeState,
+} from '../game/hospitalLockers';
 import { playLevelUp, playUiTick } from '../game/audio';
+import { preloadSpinClip } from '../game/ocarinaSpin';
 
 import {
   drawDetailedHospitalTile,
@@ -35,27 +44,47 @@ interface HospitalExploreProps {
   hasSeenHouse: boolean;
   hasShownChapterBanner: boolean;
   hasSteelBall: boolean;
+  hasOcarina: boolean;
+  hasNeverLupusNote: boolean;
+  hasTetanusReport: boolean;
+  hasStandScan: boolean;
+  isSpinDoorUnlocked: boolean;
+  isOcarinaOpen: boolean;
+  isLockerOpen: boolean;
+  lockersState: Record<string, LockerRuntimeState>;
   collectedIds: string[];
   isPaused: boolean;
   isInventoryOpen: boolean;
   onChapterBannerShown: () => void;
   onMeetHouse: () => void;
   onPickupItem: (spotId: string, itemId: ReItemId) => void;
+  onOpenLocker: (lockerId: string) => void;
+  onOpenOcarina: () => void;
   onStartAdventure: () => void;
 }
 
-const TOTAL_PICKUPS = HOSPITAL_HOTSPOTS.filter((s) => s.kind === 'pickup').length;
+const TOTAL_LOCKER_LOOT = getTotalHospitalLootCount();
 
 export function HospitalExplore({
   hasSeenHouse,
   hasShownChapterBanner,
   hasSteelBall,
+  hasOcarina,
+  hasNeverLupusNote,
+  hasTetanusReport,
+  hasStandScan,
+  isSpinDoorUnlocked,
+  isOcarinaOpen,
+  isLockerOpen,
+  lockersState,
   collectedIds,
   isPaused,
   isInventoryOpen,
   onChapterBannerShown,
   onMeetHouse,
   onPickupItem,
+  onOpenLocker,
+  onOpenOcarina,
   onStartAdventure,
 }: HospitalExploreProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -74,12 +103,19 @@ export function HospitalExplore({
   const propsRef = useRef({
     hasSeenHouse,
     hasSteelBall,
+    hasOcarina,
+    isSpinDoorUnlocked,
+    isOcarinaOpen,
+    isLockerOpen,
+    lockersState,
     collectedIds,
     isPaused,
     isInventoryOpen,
     onChapterBannerShown,
     onMeetHouse,
     onPickupItem,
+    onOpenLocker,
+    onOpenOcarina,
     onStartAdventure,
   });
 
@@ -87,25 +123,45 @@ export function HospitalExplore({
     propsRef.current = {
       hasSeenHouse,
       hasSteelBall,
+      hasOcarina,
+      isSpinDoorUnlocked,
+      isOcarinaOpen,
+      isLockerOpen,
+      lockersState,
       collectedIds,
       isPaused,
       isInventoryOpen,
       onChapterBannerShown,
       onMeetHouse,
       onPickupItem,
+      onOpenLocker,
+      onOpenOcarina,
       onStartAdventure,
     };
   }, [
     hasSeenHouse,
     hasSteelBall,
+    hasOcarina,
+    isSpinDoorUnlocked,
+    isOcarinaOpen,
+    isLockerOpen,
+    lockersState,
     collectedIds,
     isPaused,
     isInventoryOpen,
     onChapterBannerShown,
     onMeetHouse,
     onPickupItem,
+    onOpenLocker,
+    onOpenOcarina,
     onStartAdventure,
   ]);
+
+  useEffect(() => {
+    if (hasOcarina) {
+      void preloadSpinClip();
+    }
+  }, [hasOcarina]);
 
   const [nearbySpot, setNearbySpot] = useState<HospitalHotspot | null>(null);
   const [currentRoom, setCurrentRoom] = useState<string>(() =>
@@ -143,7 +199,14 @@ export function HospitalExplore({
   }, []);
 
   const handleInteract = () => {
-    if (propsRef.current.isPaused || propsRef.current.isInventoryOpen) return;
+    if (
+      propsRef.current.isPaused ||
+      propsRef.current.isInventoryOpen ||
+      propsRef.current.isOcarinaOpen ||
+      propsRef.current.isLockerOpen
+    ) {
+      return;
+    }
 
     if (fieldDialog) {
       playUiTick();
@@ -155,13 +218,17 @@ export function HospitalExplore({
       simRef.current.x,
       simRef.current.y,
       simRef.current.dir,
-      propsRef.current.collectedIds
+      propsRef.current.collectedIds,
+      propsRef.current.isSpinDoorUnlocked
     );
     if (!spot) return;
 
     if (spot.kind === 'house') {
       playUiTick();
       propsRef.current.onMeetHouse();
+    } else if (spot.kind === 'locker' && spot.lockerId) {
+      playUiTick();
+      propsRef.current.onOpenLocker(spot.lockerId);
     } else if (spot.kind === 'pickup' && spot.itemId) {
       playLevelUp();
       propsRef.current.onPickupItem(spot.id, spot.itemId);
@@ -169,6 +236,16 @@ export function HospitalExplore({
     } else if (spot.kind === 'inspect') {
       playUiTick();
       setFieldDialog(spot.dialogText ?? spot.title);
+    } else if (spot.kind === 'spin_door') {
+      if (!propsRef.current.hasOcarina) {
+        playUiTick();
+        setFieldDialog(
+          'The Radiology & Spin Wing is sealed by a Golden Spin Musical Lock! Find the Brass Key in Pharmacy, unlock Locker #7 for the OCARINA OF SPIN, and play Kroi’s "SPIN"!'
+        );
+      } else {
+        playUiTick();
+        propsRef.current.onOpenOcarina();
+      }
     } else if (spot.kind === 'exit') {
       if (!propsRef.current.hasSeenHouse) {
         playUiTick();
@@ -190,7 +267,14 @@ export function HospitalExplore({
     const clearKeys = () => simRef.current.keys.clear();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (propsRef.current.isPaused || propsRef.current.isInventoryOpen) return;
+      if (
+        propsRef.current.isPaused ||
+        propsRef.current.isInventoryOpen ||
+        propsRef.current.isOcarinaOpen ||
+        propsRef.current.isLockerOpen
+      ) {
+        return;
+      }
       const lower = e.key.toLowerCase();
       if (
         lower === 'w' ||
@@ -261,13 +345,18 @@ export function HospitalExplore({
       const {
         isPaused: paused,
         isInventoryOpen: invOpen,
+        isOcarinaOpen: ocarinaOpen,
+        isLockerOpen: lockerOpen,
+        lockersState: lockers,
+        hasOcarina: ownsOcarina,
+        isSpinDoorUnlocked: spinUnlocked,
         collectedIds: picked,
         hasSeenHouse: metHouse,
         hasSteelBall: steelBallFound,
       } = propsRef.current;
 
       sim.isMoving = false;
-      if (!paused && !invOpen && !fieldDialog) {
+      if (!paused && !invOpen && !ocarinaOpen && !lockerOpen && !fieldDialog) {
         let dx = 0;
         let dy = 0;
         if (sim.keys.has('w') || sim.keys.has('arrowup')) dy -= 1;
@@ -287,11 +376,11 @@ export function HospitalExplore({
           const stepX = (dx / len) * speed * dt;
           const stepY = (dy / len) * speed * dt;
 
-          if (canMoveRect(sim.x + stepX, sim.y)) {
+          if (canMoveRect(sim.x + stepX, sim.y, 13, spinUnlocked)) {
             sim.x += stepX;
             sim.walkDist += Math.abs(stepX);
           }
-          if (canMoveRect(sim.x, sim.y + stepY)) {
+          if (canMoveRect(sim.x, sim.y + stepY, 13, spinUnlocked)) {
             sim.y += stepY;
             sim.walkDist += Math.abs(stepY);
           }
@@ -304,7 +393,13 @@ export function HospitalExplore({
         setCurrentRoom(roomLabel);
       }
 
-      const foundSpot = findNearbyHotspot(sim.x, sim.y, sim.dir, picked);
+      const foundSpot = findNearbyHotspot(
+        sim.x,
+        sim.y,
+        sim.dir,
+        picked,
+        spinUnlocked
+      );
       const foundId = foundSpot?.id ?? null;
       if (foundId !== lastNearbyId) {
         lastNearbyId = foundId;
@@ -317,8 +412,36 @@ export function HospitalExplore({
       ctx.drawImage(staticBg, 0, 0);
       drawDetailedHospitalTile(ctx, 'exit', 18, 1, TILE_SIZE, now, metHouse);
 
-      // Render Sparkle Collectibles (distinct emerald orb for Steel Ball!)
+      // Render Sealed Spin Wing Musical Gate (blocks Steel Ball room until Kroi's SPIN is played)
       const blink = Math.floor(now * 0.006) % 2 === 0;
+      if (!spinUnlocked) {
+        const doorX = SPIN_DOOR_COLS[0] * TILE_SIZE;
+        const doorY = SPIN_DOOR_ROW * TILE_SIZE;
+        const doorW = TILE_SIZE;
+        ctx.fillStyle = '#071426';
+        ctx.fillRect(doorX + 2, doorY + 4, doorW - 4, TILE_SIZE - 8);
+        ctx.strokeStyle = blink ? '#facc15' : '#38bdf8';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(doorX + 3, doorY + 5, doorW - 6, TILE_SIZE - 10);
+
+        // Energy barrier bars
+        ctx.fillStyle = blink ? 'rgba(34, 197, 94, 0.45)' : 'rgba(56, 189, 248, 0.35)';
+        ctx.fillRect(doorX + 5, doorY + 12, doorW - 10, 6);
+        ctx.fillRect(doorX + 5, doorY + 28, doorW - 10, 6);
+
+        // Zelda Ocarina Triforce / Spin Note badge centered on gate
+        ctx.fillStyle = '#0e1016';
+        ctx.fillRect(doorX + doorW / 2 - 19, doorY + 11, 38, 24);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(doorX + doorW / 2 - 19, doorY + 11, 38, 24);
+        ctx.fillStyle = blink ? '#facc15' : '#4ade80';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('♪ SPIN', doorX + doorW / 2, doorY + 27);
+      }
+
+      // Render Sparkle Collectibles (distinct emerald Steel Ball & cobalt Zelda Ocarina!)
       for (const spot of HOSPITAL_HOTSPOTS) {
         if (spot.kind !== 'pickup' || picked.includes(spot.id)) continue;
         const sx = Math.round(spot.x * TILE_SIZE + TILE_SIZE / 2);
@@ -340,6 +463,17 @@ export function HospitalExplore({
           ctx.fillRect(sx - 1, sy - 5, 2, 10);
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(sx - 4, sy - 4, 3, 3);
+        } else if (spot.itemId === 'ocarina') {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(sx - 10, sy - 7, 20, 14);
+          ctx.fillStyle = blink ? '#3b82f6' : '#2563eb';
+          ctx.fillRect(sx - 8, sy - 5, 16, 10);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(sx - 11, sy + 1, 5, 4);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(sx - 3, sy - 3, 2, 2);
+          ctx.fillRect(sx + 1, sy - 3, 2, 2);
+          ctx.fillRect(sx + 4, sy - 1, 2, 2);
         } else {
           ctx.fillStyle = '#0b0e14';
           ctx.fillRect(sx - 4, sy - 9, 8, 18);
@@ -361,6 +495,42 @@ export function HospitalExplore({
         }
       }
 
+      // Render Status Badges on Interactive Lockers (Jammed / Locked / Lootable / Empty)
+      for (const spec of HOSPITAL_LOCKERS) {
+        const st = lockers[spec.id];
+        if (!st) continue;
+        const lx = spec.tileX * TILE_SIZE;
+        const ly = spec.tileY * TILE_SIZE;
+        const hasItems = st.slots.some(Boolean);
+
+        if (st.jammed) {
+          ctx.fillStyle = '#450a0a';
+          ctx.fillRect(lx + 15, ly + 15, 16, 16);
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(lx + 15, ly + 15, 16, 16);
+          ctx.fillStyle = '#fca5a5';
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('✕', lx + 23, ly + 27);
+        } else if (!st.unlocked) {
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(lx + 14, ly + 14, 18, 18);
+          ctx.strokeStyle = spec.initialLockKind === 'pin' ? '#38bdf8' : '#f59e0b';
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(lx + 14, ly + 14, 18, 18);
+          ctx.fillStyle = spec.initialLockKind === 'pin' ? '#38bdf8' : '#facc15';
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(spec.initialLockKind === 'pin' ? '#' : '⚿', lx + 23, ly + 27);
+        } else if (hasItems) {
+          ctx.fillStyle = blink ? '#22c55e' : '#facc15';
+          ctx.beginPath();
+          ctx.arc(lx + 34, ly + 12, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // Y-sorted 16-bit Characters (Dr. House & Julia)
       const hx = HOUSE_TILE.x * TILE_SIZE + TILE_SIZE / 2;
       const hy = HOUSE_TILE.y * TILE_SIZE + TILE_SIZE / 2;
@@ -375,37 +545,70 @@ export function HospitalExplore({
 
       // Nearby Hotspot Prompt Ring & Pixel Tag
       if (foundSpot) {
-        const fx = foundSpot.x * TILE_SIZE;
-        const fy = foundSpot.y * TILE_SIZE;
-        ctx.strokeStyle =
-          foundSpot.itemId === 'steel_ball' ? '#22c55e' : '#f59e0b';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(fx + 2, fy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        if (foundSpot.kind === 'spin_door') {
+          const doorX = SPIN_DOOR_COLS[0] * TILE_SIZE;
+          const doorY = SPIN_DOOR_ROW * TILE_SIZE;
+          ctx.strokeStyle = ownsOcarina ? '#4ade80' : '#facc15';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(doorX + 2, doorY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          const tag = ownsOcarina ? '[E] PLAY SPIN' : '[E] SEALED';
+          const tagX = doorX + TILE_SIZE / 2;
+          const tagY = doorY - 12;
+          ctx.fillStyle = '#0e1016';
+          ctx.fillRect(tagX - 44, tagY - 11, 88, 16);
+          ctx.strokeStyle = ownsOcarina ? '#4ade80' : '#facc15';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(tagX - 44, tagY - 11, 88, 16);
+          ctx.fillStyle = ownsOcarina ? '#4ade80' : '#fde047';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(tag, tagX, tagY);
+        } else {
+          const fx = foundSpot.x * TILE_SIZE;
+          const fy = foundSpot.y * TILE_SIZE;
+          const lockerSt = foundSpot.lockerId ? lockers[foundSpot.lockerId] : null;
+          ctx.strokeStyle =
+            lockerSt?.jammed
+              ? '#ef4444'
+              : lockerSt && !lockerSt.unlocked
+                ? '#f59e0b'
+                : foundSpot.kind === 'locker'
+                  ? '#4ade80'
+                  : '#f59e0b';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(fx + 2, fy + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
-        const tag =
-          foundSpot.kind === 'house'
-            ? '[E] TALK'
-            : foundSpot.id === 'pickup_never_lupus_note'
-              ? '[E] LOCKER'
-              : foundSpot.kind === 'pickup'
-                ? '[E] LOOT'
-                : foundSpot.kind === 'exit'
-                  ? '[E] PORTAL'
-                  : '[E] CHECK';
-        const tagY =
-          foundSpot.kind === 'house'
-            ? Math.max(14, fy - 30)
-            : Math.max(16, fy - 14);
-        const tagX = Math.min(Math.max(fx + TILE_SIZE / 2, 42), canvas.width - 42);
-        ctx.fillStyle = '#0e1016';
-        ctx.fillRect(tagX - 38, tagY - 11, 76, 16);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(tagX - 38, tagY - 11, 76, 16);
-        ctx.fillStyle = '#fde047';
-        ctx.font = 'bold 10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(tag, tagX, tagY);
+          const tag =
+            foundSpot.kind === 'house'
+              ? '[E] TALK'
+              : foundSpot.kind === 'locker'
+                ? lockerSt?.jammed
+                  ? '[E] JAMMED'
+                  : lockerSt && !lockerSt.unlocked
+                    ? '[E] UNLOCK'
+                    : '[E] LOCKER'
+                : foundSpot.kind === 'pickup'
+                  ? '[E] LOOT'
+                  : foundSpot.kind === 'exit'
+                    ? '[E] PORTAL'
+                    : '[E] CHECK';
+          const tagY =
+            foundSpot.kind === 'house'
+              ? Math.max(14, fy - 30)
+              : foundSpot.y <= 1
+                ? fy + TILE_SIZE + 18
+                : Math.max(16, fy - 14);
+          const tagX = Math.min(Math.max(fx + TILE_SIZE / 2, 42), canvas.width - 42);
+          ctx.fillStyle = '#0e1016';
+          ctx.fillRect(tagX - 38, tagY - 11, 76, 16);
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(tagX - 38, tagY - 11, 76, 16);
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(tag, tagX, tagY);
+        }
       }
 
       rafId = requestAnimationFrame(tick);
@@ -424,9 +627,11 @@ export function HospitalExplore({
     }
   };
 
-  const hasNote = collectedIds.includes('pickup_never_lupus_note');
-  const hasTetanus = collectedIds.includes('pickup_tetanus_report');
-  const hasScan = collectedIds.includes('pickup_stand_scan');
+  const hasNote = hasNeverLupusNote;
+  const hasTetanus = hasTetanusReport;
+  const hasScan = hasStandScan;
+  const lootedCount =
+    TOTAL_LOCKER_LOOT - countRemainingHospitalLoot(lockersState);
 
   return (
     <main className="relative min-h-screen w-full bg-[#0e1016] text-[#f8f6f0] pt-16 pb-6 px-4 flex flex-col items-center justify-center overflow-hidden">
@@ -439,17 +644,32 @@ export function HospitalExplore({
             </span>
             <span>
               {hasSeenHouse
-                ? 'Explore all 6 rooms for Proofs & Steel Ball, or head to the Mountain Portal!'
+                ? 'Open lockers, find keys & PINs, drag loot into your Case, then take the Mountain Portal!'
                 : 'Walk north-east to Exam Room 2 and talk to Dr. House (!)'}
             </span>
           </div>
           <span className="text-[#f59e0b] font-bold">
-            Pickups: {collectedIds.length} / {TOTAL_PICKUPS}
+            Locker Loot: {lootedCount} / {TOTAL_LOCKER_LOOT}
           </span>
         </div>
 
         {/* Discovery Checklist Strip */}
-        <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono">
+        <div className="w-full grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] font-mono">
+          <div
+            className={`px-2.5 py-1 border ${
+              isSpinDoorUnlocked
+                ? 'bg-[#0c1428] border-[#facc15] text-[#facc15]'
+                : hasOcarina
+                  ? 'bg-[#172554] border-[#3b82f6] text-[#93c5fd]'
+                  : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
+            }`}
+          >
+            {isSpinDoorUnlocked
+              ? '✓ SPIN Played · Open'
+              : hasOcarina
+                ? '♪ Ocarina · Play Door'
+                : '○ Ocarina · Lockers'}
+          </div>
           <div
             className={`px-2.5 py-1 border ${
               hasSteelBall
@@ -457,7 +677,7 @@ export function HospitalExplore({
                 : 'bg-[#141720] border-[#334155] text-[#94a3b8]'
             }`}
           >
-            {hasSteelBall ? '✓ Steel Ball (Johnny Skin)' : '○ Steel Ball · Spin Wing'}
+            {hasSteelBall ? '✓ Steel Ball (SBR Race)' : '○ Steel Ball · Spin Wing'}
           </div>
           <div
             className={`px-2.5 py-1 border ${

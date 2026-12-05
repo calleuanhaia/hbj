@@ -32,7 +32,7 @@ interface ReInventoryModalProps {
   onClose: () => void;
 }
 
-function ReItemIcon({
+export function ReItemIcon({
   icon,
   active,
 }: {
@@ -184,6 +184,81 @@ function ReItemIcon({
         <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
           <rect x="10" y="9" width="28" height="30" rx="2" fill="#1e1b4b" stroke="#a855f7" strokeWidth="2" />
           <path d="M24 13 L28 21 L36 24 L28 27 L24 35 L20 27 L12 24 L20 21 Z" fill="#facc15" />
+        </svg>
+      ) : icon === 'ocarina' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <path
+            d="M11 25 C11 16 20 11 32 13 C38 14 40 20 35 26 C30 32 23 35 17 34 L12 39 L9 36 L14 31 C12 29 11 27 11 25 Z"
+            fill="#2563eb"
+            stroke="#0f172a"
+            strokeWidth="2"
+          />
+          <rect x="12" y="31" width="6" height="4" rx="1" transform="rotate(-45 15 33)" fill="#facc15" />
+          <circle cx="23" cy="21" r="2" fill="#e0f2fe" />
+          <circle cx="28" cy="19" r="2" fill="#e0f2fe" />
+          <circle cx="32" cy="21" r="1.8" fill="#e0f2fe" />
+          <circle cx="25" cy="26" r="1.8" fill="#facc15" />
+        </svg>
+      ) : icon === 'key_brass' || icon === 'key_silver' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <circle
+            cx="15"
+            cy="24"
+            r="8"
+            fill={icon === 'key_brass' ? '#f59e0b' : '#cbd5e1'}
+            stroke="#0f172a"
+            strokeWidth="2.2"
+          />
+          <circle cx="15" cy="24" r="3" fill="#0f172a" />
+          <rect
+            x="22"
+            y="21.5"
+            width="18"
+            height="5"
+            rx="1"
+            fill={icon === 'key_brass' ? '#fbbf24' : '#e2e8f0'}
+            stroke="#0f172a"
+            strokeWidth="1.8"
+          />
+          <rect
+            x="31"
+            y="26.5"
+            width="3.5"
+            height="5"
+            fill={icon === 'key_brass' ? '#f59e0b' : '#cbd5e1'}
+          />
+          <rect
+            x="36"
+            y="26.5"
+            width="3.5"
+            height="7"
+            fill={icon === 'key_brass' ? '#f59e0b' : '#cbd5e1'}
+          />
+        </svg>
+      ) : icon === 'pin_note' ? (
+        <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
+          <rect
+            x="10"
+            y="9"
+            width="28"
+            height="30"
+            rx="2"
+            fill="#fef08a"
+            stroke="#713f12"
+            strokeWidth="2"
+          />
+          <rect x="14" y="6" width="20" height="5" rx="1" fill="#ef4444" />
+          <text
+            x="24"
+            y="29"
+            textAnchor="middle"
+            fontSize="10"
+            fontWeight="bold"
+            fontFamily="monospace"
+            fill="#0f172a"
+          >
+            0421
+          </text>
         </svg>
       ) : (
         <svg viewBox="0 0 48 48" className="w-11 h-11" aria-hidden="true">
@@ -543,7 +618,7 @@ export function ReInventoryModal({
                   }}
                   data-slot-index={idx}
                   onClick={() => handleSlotClick(idx)}
-                  className={`relative h-24 p-2 flex flex-col items-center justify-center gap-1 border-2 transition-colors cursor-pointer ${
+                  className={`relative h-20 p-1.5 flex flex-col items-center justify-center gap-0.5 border-2 transition-colors cursor-pointer ${
                     isOrigin
                       ? 'bg-[#2b220a] border-[#f59e0b]'
                       : isCombineTarget

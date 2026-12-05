@@ -1,3 +1,4 @@
+import { resolveAssetUrl } from './assetUrl';
 import { DialogueLine, MangaPanelBeat, StandId } from './types';
 
 export const HOSPITAL_ARRIVAL_LINES: DialogueLine[] = [
@@ -274,8 +275,8 @@ export function createHospitalExitMangaPanels(
       id: 'm1',
       page: 1,
       imageSrc: hasSteelBall
-        ? '/src/assets/images/johnny_house_exit_doors_1796414400350.jpg'
-        : '/src/assets/images/manga_exit_doors_1796407306906.jpg',
+        ? resolveAssetUrl('src/assets/images/johnny_house_exit_doors_1796414400350.jpg')
+        : resolveAssetUrl('src/assets/images/manga_exit_doors_1796407306906.jpg'),
       imageAlt:
         'Manga panel of Julia and Dr. House bursting through Princeton-Plainsboro glass doors into the snowy night',
       speaker: 'Dr. Gregory House',
@@ -290,8 +291,8 @@ export function createHospitalExitMangaPanels(
       id: 'm2',
       page: 1,
       imageSrc: hasSteelBall
-        ? '/src/assets/images/johnny_house_manga_pose_1796414395111.jpg'
-        : '/src/assets/images/manga_house_pose_1796407305154.jpg',
+        ? resolveAssetUrl('src/assets/images/johnny_house_manga_pose_1796414395111.jpg')
+        : resolveAssetUrl('src/assets/images/manga_house_pose_1796407305154.jpg'),
       imageAlt:
         'Manga close-up of Dr. House pointing his cane dramatically toward the jagged mountain summit',
       speaker: 'Dr. Gregory House',
@@ -304,7 +305,7 @@ export function createHospitalExitMangaPanels(
     {
       id: 'm3',
       page: 2,
-      imageSrc: '/src/assets/images/manga_julia_stand_1796407307471.jpg',
+      imageSrc: resolveAssetUrl('src/assets/images/manga_julia_stand_1796407307471.jpg'),
       imageAlt:
         'Manga dramatic low-angle pose of Julia gripping her collar with Stand energy rising behind her',
       speaker: 'Julia',
@@ -318,8 +319,8 @@ export function createHospitalExitMangaPanels(
       id: 'm4',
       page: 2,
       imageSrc: hasSteelBall
-        ? '/src/assets/images/johnny_house_mountain_walk_1796414398053.jpg'
-        : '/src/assets/images/manga_mountain_walk_1796407306948.jpg',
+        ? resolveAssetUrl('src/assets/images/johnny_house_mountain_walk_1796414398053.jpg')
+        : resolveAssetUrl('src/assets/images/manga_mountain_walk_1796407306948.jpg'),
       imageAlt:
         'Wide JoJo-style manga panel of Julia and Dr. House walking heroically toward Mt. Differential under a crescent moon',
       speaker: 'Narrator',

@@ -13,7 +13,11 @@ export type ReItemId =
   | 'steel_ball'
   | 'never_lupus_note'
   | 'tetanus_report'
-  | 'stand_scan';
+  | 'stand_scan'
+  | 'ocarina'
+  | 'brass_key'
+  | 'silver_key'
+  | 'pin_note_0421';
 
 export type ReIconType =
   | 'arrow'
@@ -28,7 +32,11 @@ export type ReIconType =
   | 'steel_ball'
   | 'note'
   | 'bio_report'
-  | 'stand_scan';
+  | 'stand_scan'
+  | 'ocarina'
+  | 'key_brass'
+  | 'key_silver'
+  | 'pin_note';
 
 export interface ReInventoryItem {
   id: ReItemId;
@@ -59,7 +67,7 @@ export function getHouseRequiemRejection(standId: StandId | null): string {
     case 'star_platinum':
       return 'Really, Julia? You glued a Chocobo feather onto an ancient arrow and expected Star Platinum to turn golden? What’s next—prescribing cough syrup for a fracture? A Requiem Arrow ONLY evolves Gold Experience. Everybody lies, including your crafting instincts.';
     case 'magicians_red':
-      return 'Cute craft project, MacGyver. Magician’s Red is already on fire—adding a Chocobo feather just makes roast poultry, not Requiem. Only Gold Experience reacts to the Requiem Arrow. Put it away before you set the curtains on fire.';
+      return 'Cute craft project, MacGyver. Magician’s Red is already on fire—adding a Chocobo feather just makes roast poultry, not Requiem. Only Gold Experience resonates with the Requiem Arrow. Put it away before you set the curtains on fire.';
     case 'crazy_diamond':
       return 'Crazy Diamond fixes broken bones, not gacha RNG. You can’t force a Requiem evolution onto Josuke’s Stand just because you’re feeling fancy. Only Gold Experience resonates with the Requiem Arrow. Stop wasting clinic supplies.';
     case 'sticky_fingers':
@@ -231,12 +239,60 @@ export const RE_ITEM_CATALOG: Record<ReItemId, ReInventoryItem> = {
     usableOutsideBattle: true,
     consumable: false,
   },
+  ocarina: {
+    id: 'ocarina',
+    name: 'Ocarina of Spin',
+    shortLabel: 'Ocarina',
+    category: 'Key Item',
+    icon: 'ocarina',
+    examineText:
+      'A cobalt 12-hole Ocarina humming with Golden Rotation energy. Play Kroi’s "SPIN" ("Spinning, Spinning, itsumo to kawari nai my brain") to unlock the Spin Research Wing door!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  brass_key: {
+    id: 'brass_key',
+    name: 'Brass Locker Key',
+    shortLabel: 'Brass Key',
+    category: 'Key Item',
+    icon: 'key_brass',
+    examineText:
+      'A heavy brass hospital key stamped "RECORDS #7". Unlocks Locker #7 in the Records & Locker Room!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  silver_key: {
+    id: 'silver_key',
+    name: 'Silver Spin Key',
+    shortLabel: 'Silver Key',
+    category: 'Key Item',
+    icon: 'key_silver',
+    examineText:
+      'A cold surgical-steel key tagged "RADIOLOGY SAFE". Unlocks the armored locker inside the Spin Research Wing!',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
+  pin_note_0421: {
+    id: 'pin_note_0421',
+    name: 'Security Memo (PIN: 0421)',
+    shortLabel: 'PIN: 0421',
+    category: 'Key Item',
+    icon: 'pin_note',
+    examineText:
+      'A crumpled yellow sticky note from the nurse station: "Cryo Lab Safe Code changed to 0421 — DO NOT tell House."',
+    usableOutsideBattle: true,
+    consumable: false,
+  },
 };
 
 export function createInitialInventory(): Array<ReInventoryItem | null> {
   return [
     RE_ITEM_CATALOG.green_herb,
     RE_ITEM_CATALOG.first_aid_spray,
+    null,
+    null,
+    null,
+    null,
     null,
     null,
     null,
@@ -368,7 +424,10 @@ export function useInventorySlot(
     item.id === 'er_chart' ||
     item.id === 'never_lupus_note' ||
     item.id === 'tetanus_report' ||
-    item.id === 'stand_scan'
+    item.id === 'stand_scan' ||
+    item.id === 'brass_key' ||
+    item.id === 'silver_key' ||
+    item.id === 'pin_note_0421'
   ) {
     return {
       items,
@@ -391,6 +450,14 @@ export function useInventorySlot(
       items,
       message:
         'Julia spins the emerald Steel Ball! Dr. House is rocking his Johnny Joestar skin—and you can hurl it in battle for Golden Spin damage!',
+    };
+  }
+
+  if (item.id === 'ocarina') {
+    return {
+      items,
+      message:
+        'Julia lifts the Ocarina of Spin! Use it in the Hospital to play Kroi’s "SPIN" and unlock the Spin Research Wing door.',
     };
   }
 

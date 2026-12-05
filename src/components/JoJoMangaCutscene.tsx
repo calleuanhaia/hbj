@@ -254,7 +254,9 @@ export function JoJoMangaCutscene({
           >
             <span>
               {isFinalPanel
-                ? 'Ascend Mt. Differential!'
+                ? hasSteelBall
+                  ? 'Ride into the Steel Ball Run!!'
+                  : 'Ascend Mt. Differential!'
                 : step === 1
                 ? 'Turn Manga Page'
                 : 'Next Panel'}
