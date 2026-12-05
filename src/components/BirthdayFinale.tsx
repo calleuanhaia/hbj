@@ -225,6 +225,13 @@ export function BirthdayFinale({
                   Happy Birthday, Julia! Wishing you the absolute best year ahead.
                 </span>
               </p>
+              <p className="text-sm sm:text-base italic text-[#475569] border-t border-[#e2e8f0] pt-3">
+                P.S. For future updates, ask your{' '}
+                <strong className="not-italic text-[#11131a]">
+                  International Best Friend
+                </strong>
+                —ask for anything you’d like added!
+              </p>
             </div>
 
             {/* Keepsake Confidant Stats */}
