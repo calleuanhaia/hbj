@@ -4,6 +4,22 @@ import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
+function fixAssetPaths(dir: string) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      fixAssetPaths(fullPath);
+    } else if (entry.name.endsWith('.js') || entry.name.endsWith('.css') || entry.name.endsWith('.html')) {
+      let content = fs.readFileSync(fullPath, 'utf-8');
+      if (content.includes('/src/assets/')) {
+        // Evita duplicar /hbj/ caso já exista
+        content = content.replace(/(?<!\/hbj)\/src\/assets\//g, '/hbj/src/assets/');
+        fs.writeFileSync(fullPath, content, 'utf-8');
+      }
+    }
+  }
+}
+
 export default defineConfig({
   base: '/hbj/',
   plugins: [
@@ -13,31 +29,15 @@ export default defineConfig({
       name: 'copy-and-fix-unbundled-assets',
       apply: 'build',
       closeBundle(error?: Error): void {
-        if (error) {
-          return;
-        }
+        if (error) return;
         const distDir = path.resolve(__dirname, 'dist');
         const srcAssets = path.resolve(__dirname, 'src/assets');
         const distAssets = path.resolve(distDir, 'src/assets');
         if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
           fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
         }
-
-        // Corrige caminhos absolutos "/src/assets/" e "/assets/" para "/hbj/..." no JS/CSS compilado
-        const assetsFolder = path.resolve(distDir, 'assets');
-        if (fs.existsSync(assetsFolder)) {
-          for (const file of fs.readdirSync(assetsFolder)) {
-            if (file.endsWith('.js') || file.endsWith('.css')) {
-              const filePath = path.join(assetsFolder, file);
-              let content = fs.readFileSync(filePath, 'utf-8');
-              content = content
-                .replaceAll('"/src/assets/', '"/hbj/src/assets/')
-                .replaceAll("'/src/assets/", "'/hbj/src/assets/")
-                .replaceAll('"/assets/aistudio/', '"/hbj/assets/aistudio/')
-                .replaceAll("'/assets/aistudio/", "'/hbj/assets/aistudio/");
-              fs.writeFileSync(filePath, content, 'utf-8');
-            }
-          }
+        if (fs.existsSync(distDir)) {
+          fixAssetPaths(distDir);
         }
       },
     },
