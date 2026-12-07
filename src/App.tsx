@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GAME_ASSETS } from './components/AssetImage';
 import { BattleArena } from './components/BattleArena';
 import { BirthdayFinale } from './components/BirthdayFinale';
+import { ClinicAnnexExplore } from './components/ClinicAnnexExplore';
 import { DialogueScene } from './components/DialogueScene';
+import { DrBowserPuzzle } from './components/DrBowserPuzzle';
 import { FicNoteModal } from './components/FicNoteModal';
 import { ForemanFighterArena } from './components/ForemanFighterArena';
 import { ForemanTrialScene } from './components/ForemanTrialScene';
@@ -78,6 +80,10 @@ import {
   SEPHIROTH_INTRO_LINES,
 } from './game/storyData';
 import {
+  ALL_RETRO_CHARACTER_IDS,
+  RetroCharacterId,
+} from './game/retroCharacters';
+import {
   BattleState,
   ChapterStage,
   EndingId,
@@ -97,7 +103,11 @@ export default function App() {
       params.get('arrow') === '1' ||
       params.get('lottery') === '1' ||
       params.get('trial') === '1' ||
-      params.get('fighter') === '1'
+      params.get('fighter') === '1' ||
+      params.get('annex') === '1' ||
+      params.get('pkmn') === '1' ||
+      params.get('drbowser') === '1' ||
+      params.get('bowsercutscene') === '1'
       ? 'playing'
       : 'title';
   });
@@ -112,6 +122,13 @@ export default function App() {
     if (params.get('lottery') === '1') return 'STAND_LOTTERY';
     if (params.get('fighter') === '1') return 'FOREMAN_FIGHT';
     if (params.get('trial') === '1') return 'FOREMAN_TRIAL';
+    if (params.get('drbowser') === '1') return 'DR_BOWSER_PUZZLE';
+    if (
+      params.get('annex') === '1' ||
+      params.get('pkmn') === '1' ||
+      params.get('bowsercutscene') === '1'
+    )
+      return 'CLINIC_ANNEX';
     if (params.get('hospital') === '1') return 'HOSPITAL_EXPLORE';
     return 'PROLOGUE';
   });
@@ -233,6 +250,15 @@ export default function App() {
   const [ficNoteEntries, setFicNoteEntries] = useState<FicNoteEntry[]>(() =>
     loadFicNoteEntries()
   );
+  const [unlockedRetroChars, setUnlockedRetroChars] = useState<RetroCharacterId[]>(
+    () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('cj') === '1' || params.get('pkmn') === '1') {
+        return [...ALL_RETRO_CHARACTER_IDS];
+      }
+      return [];
+    }
+  );
   const [isFicNoteOpen, setIsFicNoteOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('ficnote') === '1';
@@ -266,6 +292,7 @@ export default function App() {
     setIsFicNoteOpen(false);
     setActiveLockerId(null);
     setLockersState(createInitialLockerStates());
+    setUnlockedRetroChars([]);
     setIsSpinDoorUnlocked(false);
     setEvolutionCutscene(null);
     setBattle(null);
@@ -368,6 +395,16 @@ export default function App() {
     setCollectedIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
     setInventory((prev) => addInventoryItem(prev, itemId).items);
   }, []);
+
+  const handleUnlockRetroCharacter = useCallback(
+    (spotId: string, charId: RetroCharacterId) => {
+      setCollectedIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
+      setUnlockedRetroChars((prev) =>
+        prev.includes(charId) ? prev : [...prev, charId]
+      );
+    },
+    []
+  );
 
   const handleUseInventorySlot = useCallback(
     (slotIdx: number): UseSlotOutcome => {
@@ -668,6 +705,7 @@ export default function App() {
             }
           }}
           onPickupItem={handlePickupItem}
+          onUnlockRetroCharacter={handleUnlockRetroCharacter}
           onOpenLocker={(lockerId) => setActiveLockerId(lockerId)}
           onOpenOcarina={() => setIsOcarinaOpen(true)}
           onStartAdventure={() => setStage('FOREMAN_TRIAL')}
@@ -810,7 +848,7 @@ export default function App() {
             setTotalDamage((prev) => prev + summary.damageDealt);
             if (stage === 'BATTLE_1') {
               setBattle(null);
-              setStage('INTERMISSION');
+              setStage('CLINIC_ANNEX');
             } else {
               setBattle(null);
               setFinaleSubPhase('intro');
@@ -834,6 +872,32 @@ export default function App() {
             setUnlockedEndings(saveUnlockedEnding('lupus_discharge'));
             setFinaleSubPhase('card');
             setStage('FINALE');
+          }}
+        />
+      )}
+
+      {stage === 'CLINIC_ANNEX' && (
+        <ClinicAnnexExplore
+          unlockedRetroChars={unlockedRetroChars}
+          collectedIds={collectedIds}
+          hasSteelBall={hasSteelBall}
+          isPaused={shellState === 'paused' || Boolean(evolutionCutscene)}
+          isInventoryOpen={isInventoryOpen}
+          initialBattleOpen={new URLSearchParams(window.location.search).get('pkmn') === '1'}
+          initialBowserCutscene={
+            new URLSearchParams(window.location.search).get('bowsercutscene') === '1'
+          }
+          onUnlockRetroCharacter={handleUnlockRetroCharacter}
+          onComplete={() => setStage('DR_BOWSER_PUZZLE')}
+        />
+      )}
+
+      {stage === 'DR_BOWSER_PUZZLE' && (
+        <DrBowserPuzzle
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          onVictory={() => {
+            setStats((prev) => applyStatReward(prev, { guts: 1, knowledge: 1 }));
+            setStage('INTERMISSION');
           }}
         />
       )}

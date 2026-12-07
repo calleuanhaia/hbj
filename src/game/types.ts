@@ -12,6 +12,8 @@ export type ChapterStage =
   | 'HORSE_RACE'
   | 'BATTLE_INTRO'
   | 'BATTLE_1'
+  | 'CLINIC_ANNEX'
+  | 'DR_BOWSER_PUZZLE'
   | 'INTERMISSION'
   | 'PIANO_RHYTHM'
   | 'BOSS_INTRO'

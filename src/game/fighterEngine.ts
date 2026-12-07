@@ -287,8 +287,8 @@ export function createFighterState(
       vx: 0,
       vy: 0,
       facing: -1,
-      hp: isKaiju ? 240 : 150,
-      maxHp: isKaiju ? 240 : 150,
+      hp: isKaiju ? 320 : 205,
+      maxHp: isKaiju ? 320 : 205,
       superMeter: 0,
       action: 'idle',
       actionTimer: 0,
@@ -472,8 +472,8 @@ export function stepFighterFrame(
         }
       } else if (input.steelBall && state.hasSteelBall) {
         p.action = 'steel_ball';
-        p.actionTimer = 0.32;
-        p.cooldownTimer = 0.52;
+        p.actionTimer = 0.34;
+        p.cooldownTimer = 0.72;
         p.vx = 0;
         events.steelBallThrown = true;
         state.lastBanner = isKaiju
@@ -487,7 +487,7 @@ export function stepFighterFrame(
           vx: p.facing * 510,
           vy: -40,
           radius: isKaiju ? 28 : 16,
-          damage: isKaiju ? 32 : 24,
+          damage: isKaiju ? 26 : 19,
           color: '#22c55e',
           label: 'SPIN!!',
           kind: 'steel_ball',
@@ -495,8 +495,8 @@ export function stepFighterFrame(
         });
       } else if (input.special) {
         p.action = 'special';
-        p.actionTimer = 0.38;
-        p.cooldownTimer = 0.55;
+        p.actionTimer = 0.4;
+        p.cooldownTimer = 0.76;
         p.hasHitCurrentSwing = false;
         events.specialFired = true;
         const specName = isKaiju
@@ -524,8 +524,8 @@ export function stepFighterFrame(
         }
       } else if (input.light) {
         p.action = 'light';
-        p.actionTimer = 0.22;
-        p.cooldownTimer = 0.28;
+        p.actionTimer = 0.24;
+        p.cooldownTimer = 0.42;
         p.hasHitCurrentSwing = false;
         p.vx = p.facing * 120;
       }
@@ -706,7 +706,7 @@ export function stepFighterFrame(
     const inFront = (p.x - e.x) * e.facing > -15;
     if (inFront && Math.abs(p.x - e.x) <= meleeReach - 8 && Math.abs(p.y - e.y) <= 90) {
       e.hasHitCurrentSwing = true;
-      const dmg = e.action === 'super' ? 22 : e.action === 'special' ? 16 : 10;
+      const dmg = e.action === 'super' ? 26 : e.action === 'special' ? 19 : 13;
       applyDamage(
         state,
         'enemy',

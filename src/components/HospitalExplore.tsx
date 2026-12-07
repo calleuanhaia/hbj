@@ -25,6 +25,7 @@ import {
   TILE_SIZE,
 } from '../game/hospitalMap';
 import { ReItemId } from '../game/inventory';
+import { RetroCharacterId } from '../game/retroCharacters';
 import {
   countRemainingHospitalLoot,
   getTotalHospitalLootCount,
@@ -38,6 +39,7 @@ import {
   drawDetailedHospitalTile,
   drawHousePixelSprite,
   drawJuliaPixelSprite,
+  drawRetroHardwarePickup,
 } from '../game/pixelSprites';
 
 interface HospitalExploreProps {
@@ -58,6 +60,7 @@ interface HospitalExploreProps {
   onChapterBannerShown: () => void;
   onMeetHouse: () => void;
   onPickupItem: (spotId: string, itemId: ReItemId) => void;
+  onUnlockRetroCharacter: (spotId: string, charId: RetroCharacterId) => void;
   onOpenLocker: (lockerId: string) => void;
   onOpenOcarina: () => void;
   onStartAdventure: () => void;
@@ -83,6 +86,7 @@ export function HospitalExplore({
   onChapterBannerShown,
   onMeetHouse,
   onPickupItem,
+  onUnlockRetroCharacter,
   onOpenLocker,
   onOpenOcarina,
   onStartAdventure,
@@ -114,6 +118,7 @@ export function HospitalExplore({
     onChapterBannerShown,
     onMeetHouse,
     onPickupItem,
+    onUnlockRetroCharacter,
     onOpenLocker,
     onOpenOcarina,
     onStartAdventure,
@@ -134,6 +139,7 @@ export function HospitalExplore({
       onChapterBannerShown,
       onMeetHouse,
       onPickupItem,
+      onUnlockRetroCharacter,
       onOpenLocker,
       onOpenOcarina,
       onStartAdventure,
@@ -152,6 +158,7 @@ export function HospitalExplore({
     onChapterBannerShown,
     onMeetHouse,
     onPickupItem,
+    onUnlockRetroCharacter,
     onOpenLocker,
     onOpenOcarina,
     onStartAdventure,
@@ -229,6 +236,10 @@ export function HospitalExplore({
     } else if (spot.kind === 'locker' && spot.lockerId) {
       playUiTick();
       propsRef.current.onOpenLocker(spot.lockerId);
+    } else if (spot.kind === 'pickup' && spot.cartridgeId) {
+      playLevelUp();
+      propsRef.current.onUnlockRetroCharacter(spot.id, spot.cartridgeId);
+      setFieldDialog(spot.dialogText ?? `Unlocked ${spot.title}!`);
     } else if (spot.kind === 'pickup' && spot.itemId) {
       playLevelUp();
       propsRef.current.onPickupItem(spot.id, spot.itemId);
@@ -449,7 +460,9 @@ export function HospitalExplore({
           spot.y * TILE_SIZE + TILE_SIZE / 2 + Math.sin(now * 0.005 + spot.x) * 2
         );
 
-        if (spot.itemId === 'steel_ball') {
+        if (spot.hardwareKind) {
+          drawRetroHardwarePickup(ctx, sx, sy, spot.hardwareKind, blink, false);
+        } else if (spot.itemId === 'steel_ball') {
           ctx.fillStyle = '#052e16';
           ctx.beginPath();
           ctx.arc(sx, sy, 10, 0, Math.PI * 2);

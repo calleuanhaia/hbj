@@ -23,6 +23,8 @@ const STAGE_TITLES: Record<ChapterStage, string> = {
   HORSE_RACE: 'Chapter 2 · Steel Ball Run Race',
   BATTLE_INTRO: 'Chapter 2 · Mt. Differential',
   BATTLE_1: 'Chapter 2 · Ridge Differential',
+  CLINIC_ANNEX: 'Chapter 2.5 · ??????’s Hospital',
+  DR_BOWSER_PUZZLE: 'Chapter 2.6 · Dr. Bowser’s Pill Clash!',
   INTERMISSION: 'Chapter 3 · Basecamp Confidant',
   PIANO_RHYTHM: 'Chapter 3 · Il Vento d’Oro Drop',
   BOSS_INTRO: 'Chapter 4 · Summit Arrival',

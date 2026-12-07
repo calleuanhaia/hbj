@@ -771,19 +771,19 @@ export function createEnemy(battleId: 'lupus' | 'sephiroth'): EnemyCombatant {
       {
         moveName: 'False Positive MRI',
         quote: '"Wait—check the chart again! Could it be... autoimmune?!"',
-        baseDamage: 24,
+        baseDamage: 30,
         isHeavy: false,
       },
       {
         moveName: 'Differential: Sarcoidosis!',
         quote: '"GO-GO-GO-GO! Preparing an unnecessary lumbar puncture!"',
-        baseDamage: 42,
+        baseDamage: 52,
         isHeavy: true,
       },
       {
         moveName: 'Muda Muda Stethoscope',
         quote: '"It is ALWAYS Lupus in my heart! MUDA MUDA!"',
-        baseDamage: 28,
+        baseDamage: 34,
         isHeavy: false,
       },
     ];
@@ -792,8 +792,8 @@ export function createEnemy(battleId: 'lupus' | 'sephiroth'): EnemyCombatant {
       name: 'Shadow It’s-Never-Lupus',
       arcana: 'Arcana IX · The Hermit',
       subtitle: 'Manifestation of Every House M.D. Episode',
-      hp: 210,
-      maxHp: 210,
+      hp: 340,
+      maxHp: 340,
       weaknesses: ['elec'],
       resistances: ['fire'],
       revealedWeaknesses: false,
@@ -808,19 +808,19 @@ export function createEnemy(battleId: 'lupus' | 'sephiroth'): EnemyCombatant {
     {
       moveName: '10-Minute Summon Cutscene',
       quote: '"Watch all 47 planets explode before you can press X!"',
-      baseDamage: 30,
+      baseDamage: 38,
       isHeavy: false,
     },
     {
       moveName: 'Supernova of Birthday Stress',
       quote: '"MENACING ゴゴゴ! Charging One-Winged Meteor Slash!"',
-      baseDamage: 54,
+      baseDamage: 68,
       isHeavy: true,
     },
     {
       moveName: 'Octaslash & Altitude Sickness',
       quote: '"Estuans interius... why did you climb a whole mountain?!"',
-      baseDamage: 34,
+      baseDamage: 44,
       isHeavy: false,
     },
   ];
@@ -830,8 +830,8 @@ export function createEnemy(battleId: 'lupus' | 'sephiroth'): EnemyCombatant {
     name: 'One-Winged Sephiroth',
     arcana: 'Arcana XV · The Devil',
     subtitle: 'Sephiroth × JoJo × Summit Boss',
-    hp: 340,
-    maxHp: 340,
+    hp: 580,
+    maxHp: 580,
     weaknesses: ['fire', 'elec'],
     resistances: ['phys'],
     revealedWeaknesses: false,
@@ -919,16 +919,18 @@ export function calculateSkillDamage(
   isResisted: boolean;
 } {
   const statBonus =
-    skill.element === 'phys' ? stats.guts * 2 : stats.charm * 2 + stats.knowledge;
-  const overdriveBonus = requiemOverdrive ? 12 : 0;
+    skill.element === 'phys'
+      ? Math.round(stats.guts * 1.5)
+      : Math.round(stats.charm * 1.5 + stats.knowledge * 0.8);
+  const overdriveBonus = requiemOverdrive ? 10 : 0;
   const base = skill.power + statBonus + overdriveBonus;
 
   const isWeak = enemy.weaknesses.includes(skill.element);
   const isResisted = enemy.resistances.includes(skill.element);
 
-  let multiplier = 1;
-  if (isWeak) multiplier = 1.65;
-  else if (isResisted) multiplier = 0.65;
+  let multiplier = 0.82;
+  if (isWeak) multiplier = 1.42;
+  else if (isResisted) multiplier = 0.55;
 
   return {
     damage: Math.round(base * multiplier),
@@ -1116,7 +1118,7 @@ export function executeAllOutAttack(
   const rushMultiplier =
     normalizedHits > 0 ? 1 + Math.min(1.0, normalizedHits * 0.045) : 1;
   const baseDamage =
-    88 + (stats.charm + stats.guts) * 4 + (state.player.requiemOverdrive ? 18 : 0);
+    58 + (stats.charm + stats.guts) * 3 + (state.player.requiemOverdrive ? 14 : 0);
   const burstDamage = Math.round(baseDamage * rushMultiplier);
   const updatedHp = Math.max(0, state.enemy.hp - burstDamage);
   const nextEnemy: EnemyCombatant = {
@@ -1179,7 +1181,7 @@ export function executeEnemyTurn(state: BattleState): BattleState {
   }
 
   const move = state.enemy.nextMove;
-  const phaseBonus = state.enemy.phase === 2 ? 6 : 0;
+  const phaseBonus = state.enemy.phase === 2 ? 10 : 0;
   const rawDamage = move.baseDamage + phaseBonus;
   const finalDamage = state.player.isGuarding
     ? Math.max(4, Math.round(rawDamage * 0.45))

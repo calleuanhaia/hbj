@@ -28,6 +28,16 @@ export const GAME_ASSETS = {
   mangaHouseJohnnyPose: resolveAssetUrl('src/assets/images/johnny_house_manga_pose_1796414395111.jpg'),
   mangaExitDoorsJohnny: resolveAssetUrl('src/assets/images/johnny_house_exit_doors_1796414400350.jpg'),
   mangaMountainWalkJohnny: resolveAssetUrl('src/assets/images/johnny_house_mountain_walk_1796414398053.jpg'),
+  // Retro Console Characters & Clinic Annex Patrol Enemy
+  retroMario: resolveAssetUrl('src/assets/images/retro_mario_nes_1796667106492.jpg'),
+  retroYoshi: resolveAssetUrl('src/assets/images/retro_yoshi_snes_1796667105353.jpg'),
+  retroSonic: resolveAssetUrl('src/assets/images/retro_sonic_md_1796667106471.jpg'),
+  retroMakoto: resolveAssetUrl('src/assets/images/retro_makoto_ps2_1796667106737.jpg'),
+  retroCj: resolveAssetUrl('src/assets/images/retro_cj_ps2_1796667106076.jpg'),
+  retroAnnexEnemy: resolveAssetUrl('src/assets/images/retro_annex_enemy_1796667106653.jpg'),
+  // Dr. Bowser Medical Boss & Scribbled Hospital Title Clipboard
+  drBowserDoc: resolveAssetUrl('src/assets/images/dr_bowser_doc_1796668444341.jpg'),
+  drBowserScribble: resolveAssetUrl('src/assets/images/dr_bowser_scribble_1796668444390.jpg'),
 } as const;
 
 export type HouseSkinSlot =

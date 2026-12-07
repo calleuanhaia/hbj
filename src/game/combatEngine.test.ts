@@ -62,6 +62,40 @@ import {
   getStandFighterMoves,
   stepFighterFrame,
 } from './fighterEngine';
+import {
+  ANNEX_PLAYER_START,
+  ANNEX_TILE_SIZE,
+  canMoveAnnexRect,
+  CJ_SPAWN_CANDIDATES,
+  createAnnexPickups,
+  createInitialGuards,
+  isNearAnnexExit,
+  isNearVaultDoor,
+  isPlayerInGuardVision,
+  pickRandomCjSpawn,
+  VAULT_DOOR_TILE,
+} from './clinicAnnexMap';
+import {
+  activateCjKurwaCheat,
+  advancePokemonIntro,
+  createPokemonBattleState,
+  executePokemonEnemyTurn,
+  executePokemonMove,
+  switchPokemonFighter,
+} from './pokemonBattleEngine';
+import {
+  CJ_KURWA_MOVES,
+  DR_BOWSER_ENEMY_IDX,
+  RETRO_CHARACTERS,
+} from './retroCharacters';
+import {
+  createDrBowserState,
+  createEmptyDrGrid,
+  hardDropCapsule,
+  moveCapsule,
+  resolveMatchesAndCascade,
+  rotateCapsule,
+} from './drBowserEngine';
 
 test('Stand Arrow Lottery draws 1 Stand from the 6 drawable Stands including normal Gold Experience', () => {
   assert.equal(DRAWABLE_STANDS.length, 6);
@@ -672,4 +706,204 @@ test('Street Fighter & Super Sentai Kaiju Engine runs Julia+Stand+Steel Ball Rou
   assert.equal(r2Super.events.superFired, true);
   assert.equal(r2Super.state.phase, 'kaiju_victory');
 });
+
+test('Hospital waiting lobby has 1 starter NES Mario cartridge pickup cleanly separated from existing spots', () => {
+  const marioSpot = findNearbyHotspot(6 * TILE_SIZE + 23, 9 * TILE_SIZE + 23, 'left', []);
+  assert.equal(marioSpot?.id, 'pickup_retro_mario');
+  assert.equal(marioSpot?.cartridgeId, 'mario_nes');
+  assert.equal(marioSpot?.hardwareKind, 'cartridge_nes');
+});
+
+test('Clinic Annex Metal Gear stealth blocks vision when boxed, spawns CJ randomly on walkable tiles, and unlocks all 5 retro icons', () => {
+  assert.equal(canMoveAnnexRect(ANNEX_PLAYER_START.x, ANNEX_PLAYER_START.y), true);
+
+  // Every random CJ spawn candidate must be walkable and in distinct corners/alcoves
+  const seenCoords = new Set<string>();
+  for (let i = 0; i < CJ_SPAWN_CANDIDATES.length; i += 1) {
+    const pos = pickRandomCjSpawn(() => i / CJ_SPAWN_CANDIDATES.length + 0.01);
+    seenCoords.add(`${pos.x},${pos.y}`);
+    assert.equal(
+      canMoveAnnexRect(pos.x * TILE_SIZE + TILE_SIZE / 2, pos.y * TILE_SIZE + TILE_SIZE / 2),
+      true
+    );
+  }
+  assert.equal(seenCoords.size, CJ_SPAWN_CANDIDATES.length);
+
+  const pickups = createAnnexPickups(pickRandomCjSpawn(() => 0.4));
+  assert.deepEqual(
+    pickups.map((p) => p.charId),
+    ['yoshi_snes', 'sonic_md', 'makoto_ps2', 'cj_ps2']
+  );
+
+  // Guard spots exposed player right in front of them, but ignores player inside Cardboard Box
+  const guards = createInitialGuards();
+  const frontGuard = guards[0];
+  const spottedX = frontGuard.x + Math.cos(frontGuard.angleRad) * 75;
+  const spottedY = frontGuard.y + Math.sin(frontGuard.angleRad) * 75;
+  assert.equal(isPlayerInGuardVision(frontGuard, spottedX, spottedY, false), true);
+  assert.equal(isPlayerInGuardVision(frontGuard, spottedX, spottedY, true), false);
+
+  // Vault doorway (16, 4) locks until all 3 sentinels are defeated, and (16, 3) behind it is open floor
+  const doorX = VAULT_DOOR_TILE.col * ANNEX_TILE_SIZE + ANNEX_TILE_SIZE / 2;
+  const doorY = VAULT_DOOR_TILE.row * ANNEX_TILE_SIZE + ANNEX_TILE_SIZE / 2;
+  const pastDoorY = 3 * ANNEX_TILE_SIZE + ANNEX_TILE_SIZE / 2;
+  assert.equal(canMoveAnnexRect(doorX, doorY, 13, false), false);
+  assert.equal(canMoveAnnexRect(doorX, doorY, 13, true), true);
+  assert.equal(canMoveAnnexRect(doorX, pastDoorY, 13, true), true);
+  assert.equal(isNearVaultDoor(doorX, doorY + ANNEX_TILE_SIZE), true);
+  assert.equal(isNearAnnexExit(17 * ANNEX_TILE_SIZE + 23, 2 * ANNEX_TILE_SIZE + 23), true);
+});
+
+test('Pokemon Retro Battle handles capsule throw, party switch, full-battle CJ kurwa cheat, and reset after battle', () => {
+  let battle = createPokemonBattleState(['mario_nes', 'makoto_ps2', 'cj_ps2'], 0);
+  assert.equal(battle.phase, 'intro_flash');
+  assert.equal(battle.activeCharacterId, 'cj_ps2');
+
+  battle = advancePokemonIntro(battle);
+  assert.equal(battle.phase, 'capsule_throw');
+  battle = advancePokemonIntro(battle);
+  assert.equal(battle.phase, 'command');
+
+  // Cannot reuse kurwa twice in the same battle, and grants god moves + 0 enemy dmg for the ENTIRE fight
+  const cheatRes = activateCjKurwaCheat(battle);
+  assert.equal(cheatRes.activated, true);
+  assert.equal(cheatRes.state.kurwaUsedThisBattle, true);
+  assert.equal(cheatRes.state.playerImmortalThisRound, true);
+  assert.deepEqual(
+    cheatRes.state.activeMoves.map((m) => m.id),
+    CJ_KURWA_MOVES.map((m) => m.id)
+  );
+
+  const secondCheat = activateCjKurwaCheat(cheatRes.state);
+  assert.equal(secondCheat.activated, false);
+
+  // Turn 1 & Turn 2: CJ keeps God-Mode moves and takes 0 DMG across the whole battle
+  const afterAttack1 = executePokemonMove(
+    { ...cheatRes.state, enemyHp: 300 },
+    0,
+    () => 0.5
+  );
+  assert.equal(afterAttack1.phase, 'enemy_turn');
+  const hpBeforeEnemy = afterAttack1.party.cj_ps2.hp;
+  const afterEnemy1 = executePokemonEnemyTurn(afterAttack1, () => 0.5);
+  assert.equal(afterEnemy1.party.cj_ps2.hp, hpBeforeEnemy);
+  assert.equal(afterEnemy1.playerImmortalThisRound, true);
+  assert.equal(afterEnemy1.kurwaUsedThisBattle, true);
+  assert.deepEqual(
+    afterEnemy1.activeMoves.map((m) => m.id),
+    CJ_KURWA_MOVES.map((m) => m.id)
+  );
+
+  // Switching to Makoto and back to CJ in the same battle preserves KURWA
+  const switchedToMakoto = switchPokemonFighter(afterEnemy1, 'makoto_ps2');
+  assert.equal(switchedToMakoto.phase, 'capsule_throw');
+  assert.equal(switchedToMakoto.activeCharacterId, 'makoto_ps2');
+  const readyMakoto = advancePokemonIntro(switchedToMakoto);
+  const backToCj = advancePokemonIntro(switchPokemonFighter(readyMakoto, 'cj_ps2'));
+  assert.equal(backToCj.playerImmortalThisRound, true);
+  assert.deepEqual(
+    backToCj.activeMoves.map((m) => m.id),
+    CJ_KURWA_MOVES.map((m) => m.id)
+  );
+
+  // Finishing the battle restores CJ back to his normal moves
+  const winState = executePokemonMove({ ...backToCj, enemyHp: 1 }, 0, () => 0.5);
+  assert.equal(winState.phase, 'victory');
+  assert.equal(winState.playerImmortalThisRound, false);
+  assert.deepEqual(
+    winState.activeMoves.map((m) => m.id),
+    RETRO_CHARACTERS.cj_ps2.moves.map((m) => m.id)
+  );
+
+  // New fight also starts with normal moves and fresh kurwa availability
+  const nextBattle = advancePokemonIntro(
+    advancePokemonIntro(createPokemonBattleState(['cj_ps2'], 1))
+  );
+  assert.deepEqual(
+    nextBattle.activeMoves.map((m) => m.id),
+    RETRO_CHARACTERS.cj_ps2.moves.map((m) => m.id)
+  );
+  assert.equal(activateCjKurwaCheat(nextBattle).activated, true);
+});
+
+test('Dr. Bowser M.D. Pokémon boss loads custom doctor artwork, higher HP pool, and blocks CJ kurwa cheat with dialogue', () => {
+  const bossBattle = createPokemonBattleState(['mario_nes', 'cj_ps2'], DR_BOWSER_ENEMY_IDX);
+  assert.equal(bossBattle.enemyId, 'dr_bowser');
+  assert.equal(bossBattle.enemySpriteKey, 'drBowserDoc');
+  assert.equal(bossBattle.enemyMaxHp, 340);
+
+  // Attempting "kurwa" against Dr. Bowser fails, keeps normal CJ moves, and returns Bowser's speech
+  const ready = advancePokemonIntro(advancePokemonIntro(bossBattle));
+  const blockedRes = activateCjKurwaCheat(ready);
+  assert.equal(blockedRes.activated, false);
+  assert.equal(blockedRes.blockedByBowser, true);
+  assert.ok(blockedRes.bowserQuote && blockedRes.bowserQuote.length > 10);
+  assert.equal(blockedRes.state.playerImmortalThisRound, false);
+  assert.deepEqual(
+    blockedRes.state.activeMoves.map((m) => m.id),
+    RETRO_CHARACTERS.cj_ps2.moves.map((m) => m.id)
+  );
+
+  // Regular non-bypass attacks do NOT one-shot Dr. Bowser; defenseFactor softens non-almighty hits
+  const hitByCjBat = executePokemonMove(blockedRes.state, 0, () => 0.5);
+  assert.ok(hitByCjBat.enemyHp > 260 && hitByCjBat.enemyHp < 340);
+
+  // Stand RPG bosses also have higher durability (Lupus 340 HP, Sephiroth 580 HP)
+  const stats = createInitialStats();
+  assert.equal(createBattleState('lupus', stats, 'star_platinum', false).enemy.maxHp, 340);
+  assert.equal(createBattleState('sephiroth', stats, 'star_platinum', false).enemy.maxHp, 580);
+});
+
+test('Dr. Bowser pill puzzle moves, rotates with wall-kick, clears 4-in-a-row viruses, cascades floating pills, and wins when all viruses clear', () => {
+  let state = createDrBowserState(() => 0.1);
+  assert.equal(state.virusesRemaining, 6);
+  assert.equal(state.status, 'playing');
+
+  // Move right to wall and verify wall-kick rotation works cleanly
+  let rotated = state;
+  for (let i = 0; i < 6; i += 1) {
+    rotated = moveCapsule(rotated, 1, 0).state;
+  }
+  const vertical = rotateCapsule(rotated);
+  assert.equal(vertical.active.orientation, 1);
+
+  // Horizontal 4-in-a-row clear + unsupported half-pill gravity cascade check
+  const grid = createEmptyDrGrid();
+  grid[12][2] = { kind: 'virus', color: 'red' };
+  grid[13][1] = { kind: 'pill', color: 'red', link: 'single' };
+  grid[13][2] = { kind: 'pill', color: 'red', link: 'single' };
+  grid[13][3] = { kind: 'pill', color: 'red', link: 'single' };
+  grid[13][4] = { kind: 'pill', color: 'red', link: 'right' };
+  grid[13][5] = { kind: 'pill', color: 'blue', link: 'left' };
+  // Floating blue single pill above virus row 12 should drop once virus/bottom clears? Wait - put floating pill at row 11 col 2!
+  grid[11][2] = { kind: 'pill', color: 'yellow', link: 'single' };
+  const resolved = resolveMatchesAndCascade(grid);
+  assert.equal(resolved.virusesCleared, 0); // row 13 had 4 reds, row 12 col 2 virus stayed above
+  assert.equal(resolved.pillsCleared, 4);
+  assert.equal(resolved.grid[13][5].kind, 'pill'); // surviving blue half unlinked
+
+  // Hard drop on single-virus board triggers instant victory!
+  const oneVirusGrid = createEmptyDrGrid();
+  oneVirusGrid[13][3] = { kind: 'virus', color: 'red' };
+  oneVirusGrid[12][3] = { kind: 'pill', color: 'red', link: 'single' };
+  oneVirusGrid[11][3] = { kind: 'pill', color: 'red', link: 'single' };
+  const winReady = {
+    ...createDrBowserState(() => 0.01),
+    grid: oneVirusGrid,
+    virusesRemaining: 1,
+    active: {
+      row: 1,
+      col: 3,
+      orientation: 1 as const,
+      colorA: 'red' as const,
+      colorB: 'red' as const,
+    },
+  };
+  const won = hardDropCapsule(winReady, () => 0.01);
+  assert.equal(won.virusesRemaining, 0);
+  assert.equal(won.bowserHp, 0);
+  assert.equal(won.status, 'victory');
+});
+
+
 

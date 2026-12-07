@@ -616,3 +616,269 @@ export function drawDetailedHospitalTile(
     }
   }
 }
+
+export function drawRetroHardwarePickup(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  kind: 'cartridge_nes' | 'cartridge_snes' | 'cartridge_md' | 'dvd_ps2',
+  blink: boolean,
+  isUltraRare = false
+): void {
+  const x = Math.round(cx);
+  const y = Math.round(cy);
+
+  // Drop glow shadow
+  ctx.fillStyle = isUltraRare
+    ? blink
+      ? 'rgba(16, 185, 129, 0.5)'
+      : 'rgba(250, 204, 21, 0.35)'
+    : 'rgba(15, 23, 42, 0.55)';
+  ctx.beginPath();
+  ctx.arc(x, y, isUltraRare ? 15 : 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (kind === 'cartridge_nes') {
+    // Classic chunky gray NES cartridge with red Mario label
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(x - 10, y - 12, 20, 24);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(x - 9, y - 11, 18, 22);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(x - 9, y - 11, 18, 3);
+    // Horizontal NES grip grooves
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x - 7, y - 7, 14, 2);
+    ctx.fillRect(x - 7, y - 4, 14, 1);
+    // Red Mario center label
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x - 6, y - 1, 12, 10);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x - 4, y + 1, 8, 3);
+  } else if (kind === 'cartridge_snes') {
+    // Rounded grey/violet SNES cartridge
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(x - 11, y - 10, 22, 20);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(x - 10, y - 9, 20, 18);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(x - 10, y - 9, 20, 4);
+    // Purple SNES switches + Yoshi green label
+    ctx.fillStyle = '#9333ea';
+    ctx.fillRect(x - 8, y - 8, 4, 2);
+    ctx.fillRect(x + 4, y - 8, 4, 2);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(x - 7, y - 3, 14, 10);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(x - 4, y, 8, 3);
+  } else if (kind === 'cartridge_md') {
+    // Sleek black curved Mega Drive cartridge with Sonic cobalt banner
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(x - 11, y - 10, 22, 20);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(x - 10, y - 9, 20, 18);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(x - 9, y - 8, 18, 3);
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(x - 7, y - 3, 14, 10);
+    ctx.fillStyle = '#fde047';
+    ctx.fillRect(x - 5, y + 1, 10, 3);
+  } else {
+    // PS2 DVD Case (Deep Cobalt Blue spine + glossy artwork; emerald-gold border for CJ ultra-rare)
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(x - 9, y - 13, 18, 26);
+    ctx.fillStyle = isUltraRare ? '#065f46' : '#1d4ed8';
+    ctx.fillRect(x - 8, y - 12, 16, 24);
+    // Top PS2 black header stripe
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(x - 8, y - 12, 16, 5);
+    ctx.fillStyle = isUltraRare ? '#4ade80' : '#38bdf8';
+    ctx.fillRect(x - 6, y - 10, 12, 2);
+    // Inner cover art
+    ctx.fillStyle = isUltraRare ? '#10b981' : '#0284c7';
+    ctx.fillRect(x - 6, y - 5, 12, 14);
+    ctx.fillStyle = isUltraRare ? '#fde047' : '#e0f2fe';
+    ctx.fillRect(x - 4, y - 2, 8, 4);
+    if (isUltraRare && blink) {
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x - 10, y - 14, 20, 28);
+    }
+  }
+}
+
+export function drawCardboardBoxJulia(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  walkDist: number,
+  isMoving: boolean
+): void {
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const bob = isMoving ? Math.sin(walkDist * 0.25) * 1.5 : 0;
+
+  // Shadow
+  ctx.fillStyle = 'rgba(11, 14, 20, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 17, 16, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Peeking boots when moving inside box
+  if (isMoving) {
+    const stride = Math.floor(walkDist / 16) % 2 === 0 ? -2 : 2;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(cx - 10 + stride, cy + 12, 6, 6);
+    ctx.fillRect(cx + 4 - stride, cy + 12, 6, 6);
+  }
+
+  // Cardboard Box body
+  const bx = cx - 16;
+  const by = Math.round(cy - 18 + bob);
+  ctx.fillStyle = '#0b0e14';
+  ctx.fillRect(bx - 1, by - 1, 34, 34);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(bx, by, 32, 32);
+  // Top cardboard flaps & tape
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(bx + 1, by + 1, 30, 9);
+  ctx.fillStyle = '#fcd34d';
+  ctx.fillRect(cx - 3, by + 1, 6, 12);
+  // Front box shading + peeking eye-slit
+  ctx.fillStyle = '#92400e';
+  ctx.fillRect(bx + 2, by + 11, 28, 19);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(cx - 8, by + 14, 16, 3);
+  ctx.fillStyle = '#6366f1';
+  ctx.fillRect(cx - 5, by + 15, 2, 1);
+  ctx.fillRect(cx + 3, by + 15, 2, 1);
+  // Stencil text
+  ctx.fillStyle = '#fef3c7';
+  ctx.font = 'bold 7px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('LUPUS?', cx, by + 27);
+}
+
+const GUARD_PALETTE: PixelPalette = {
+  o: '#0b0e14',
+  h: '#334155', // helmet / cap
+  H: '#64748b', // cap visor highlight
+  s: '#fed7aa', // skin
+  v: '#ef4444', // glowing red security visor
+  u: '#1e293b', // dark tactical vest
+  U: '#475569', // vest plate
+  b: '#0f172a', // boots
+  y: '#facc15', // badge
+};
+
+const GUARD_SPRITE = [
+  '.....oooooo.....',
+  '....ohHHHHho....',
+  '...ohhhhhhhho...',
+  '...oHHHHHHHHo...',
+  '...osvvvvvvso...',
+  '...osssssssso...',
+  '....oooooooo....',
+  '..ooUUUUUUUUoo..',
+  '.oUuuuuuyuuuuUo.',
+  '.oUuuuuuuuuuuUo.',
+  '.osooooooooooso.',
+  '..o..obbbbo..o..',
+  '.....ob..bo.....',
+  '.....ob..bo.....',
+  '.....oo..oo.....',
+  '................',
+];
+
+export function drawAnnexGuardSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facingRight: boolean,
+  isAlerted: boolean,
+  isBoxHidden: boolean
+): void {
+  ctx.fillStyle = 'rgba(11, 14, 20, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(Math.round(x), Math.round(y + 15), 13, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawPixelMatrix(ctx, GUARD_SPRITE, GUARD_PALETTE, x, y + 17, 2.1, !facingRight);
+
+  if (isAlerted) {
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(Math.round(x - 9), Math.round(y - 38), 18, 18);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(Math.round(x - 8), Math.round(y - 37), 16, 16);
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', Math.round(x), Math.round(y - 24));
+  } else if (isBoxHidden) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(Math.round(x - 8), Math.round(y - 35), 16, 14);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('?', Math.round(x), Math.round(y - 24));
+  }
+}
+
+const BOWSER_PALETTE: PixelPalette = {
+  o: '#0b0e14',
+  h: '#facc15', // golden horns / spikes
+  r: '#dc2626', // red tuft & shell rim
+  g: '#16a34a', // green Koopa scales
+  s: '#fde047', // yellow snout/belly
+  m: '#e2e8f0', // shiny doctor mirror
+  c: '#f8fafc', // white doctor coat
+  C: '#cbd5e1', // lab coat shadow
+  k: '#334155', // spiked collar & stethoscope
+};
+
+const BOWSER_DOC_SPRITE = [
+  '....oh....oh....',
+  '...ohro..orho...',
+  '...ohrrmmrrho...',
+  '....oggggggo....',
+  '...ogorssrogo...',
+  '...ooossssooo...',
+  '..orrkkkkkkrro..',
+  '.oorocCCCCcoroo.',
+  '.orocCCCCCCcoro.',
+  '.oroccCsssCcoro.',
+  '.ohocccsssccoho.',
+  '..ooccccccccoo..',
+  '...occc..ccco...',
+  '...oggg..gggo...',
+  '...ohho..ohho...',
+  '....oo....oo....',
+];
+
+export function drawDrBowserPixelSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  now: number
+): void {
+  const bob = Math.round(Math.sin(now * 0.004) * 1.5);
+  ctx.fillStyle = 'rgba(11, 14, 20, 0.5)';
+  ctx.beginPath();
+  ctx.ellipse(Math.round(x), Math.round(y + 17), 16, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  drawPixelMatrix(ctx, BOWSER_DOC_SPRITE, BOWSER_PALETTE, x, y + 19 + bob, 2.3, false);
+
+  const bx = Math.round(x - 21);
+  const by = Math.round(y - 40 + bob);
+  ctx.fillStyle = '#0b0e14';
+  ctx.fillRect(bx - 1, by - 1, 44, 15);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(bx, by, 42, 13);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 9px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('DR.BOSS', Math.round(x), by + 10);
+}
+
+

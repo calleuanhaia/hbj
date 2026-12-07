@@ -1,4 +1,5 @@
 import { ReItemId } from './inventory';
+import { RetroCharacterId, RetroHardwareKind } from './retroCharacters';
 
 export type TileKind =
   | 'wall'
@@ -23,6 +24,8 @@ export interface HospitalHotspot {
   height?: number;
   kind: 'house' | 'pickup' | 'inspect' | 'exit' | 'spin_door' | 'locker';
   itemId?: ReItemId;
+  cartridgeId?: RetroCharacterId;
+  hardwareKind?: RetroHardwareKind;
   lockerId?: string;
   dialogText?: string;
 }
@@ -250,6 +253,17 @@ export const HOSPITAL_HOTSPOTS: HospitalHotspot[] = [
     x: 16,
     y: 7,
     kind: 'spin_door',
+  },
+  {
+    id: 'pickup_retro_mario',
+    title: 'NES Cartridge: Super Mario Bros.',
+    x: 6,
+    y: 9,
+    kind: 'pickup',
+    cartridgeId: 'mario_nes',
+    hardwareKind: 'cartridge_nes',
+    dialogText:
+      'Picked up an 8-bit NES Cartridge: SUPER MARIO BROS.! Mario joined your Retro Squad! Keep an eye out for more SNES, Mega Drive & PS2 discs later in the Clinic Annex.',
   },
   {
     id: 'mountain_exit',

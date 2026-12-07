@@ -96,22 +96,35 @@ export function BattleArena({
 }: BattleArenaProps) {
   const [enemyShake, setEnemyShake] = useState(false);
   const [playerShake, setPlayerShake] = useState(false);
+  const [isActionResolving, setIsActionResolving] = useState(false);
   const [rushState, setRushState] = useState<StandRushState>(INITIAL_RUSH_STATE);
   const rushHitsRef = useRef(0);
   const stampSeqRef = useRef(1);
+  const actionTimerRef = useRef<number | null>(null);
 
   const isPlayerTurn =
-    battle.outcome === 'ongoing' && battle.actorTurn === 'player';
+    battle.outcome === 'ongoing' &&
+    battle.actorTurn === 'player' &&
+    !isActionResolving;
 
   const activeStand = getStandDefinition(battle.player.activeStandId);
   const rushWord = getStandRushWord(activeStand.id);
 
-  // Automatic enemy turn after 650ms delay
+  useEffect(() => {
+    return () => {
+      if (actionTimerRef.current !== null) {
+        window.clearTimeout(actionTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Automatic enemy turn after a crisp 800ms telegraph & counter beat
   useEffect(() => {
     if (
       isPaused ||
       isInventoryOpen ||
       rushState.active ||
+      isActionResolving ||
       battle.outcome !== 'ongoing' ||
       battle.actorTurn !== 'enemy'
     ) {
@@ -122,14 +135,26 @@ export function BattleArena({
       const next = executeEnemyTurn(battle);
       playEnemyHit();
       setPlayerShake(true);
-      window.setTimeout(() => setPlayerShake(false), 320);
+      setIsActionResolving(true);
+      window.setTimeout(() => setPlayerShake(false), 300);
+      window.setTimeout(() => setIsActionResolving(false), 320);
       onUpdateBattle(next);
-    }, 650);
+    }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [battle, isPaused, isInventoryOpen, rushState.active, onUpdateBattle]);
+  }, [
+    battle,
+    isPaused,
+    isInventoryOpen,
+    rushState.active,
+    isActionResolving,
+    onUpdateBattle,
+  ]);
 
   useEffect(() => {
+    if (battle.outcome !== 'ongoing') {
+      setIsActionResolving(false);
+    }
     if (battle.outcome === 'victory') {
       playLevelUp();
     }
@@ -188,6 +213,7 @@ export function BattleArena({
     const skill = battle.skills.find((s) => s.id === skillId);
     if (!skill || battle.player.sp < skill.spCost) return;
 
+    setIsActionResolving(true);
     const next = executePlayerSkill(battle, skillId, stats);
     if (skill.element === 'heal') {
       playHeal();
@@ -199,6 +225,14 @@ export function BattleArena({
       triggerEnemyHitShake();
     }
     onUpdateBattle(next);
+    if (next.outcome !== 'ongoing') {
+      setIsActionResolving(false);
+      return;
+    }
+    actionTimerRef.current = window.setTimeout(() => {
+      actionTimerRef.current = null;
+      setIsActionResolving(false);
+    }, 450);
   };
 
   const handleAnalyze = () => {
@@ -209,8 +243,13 @@ export function BattleArena({
 
   const handleGuard = () => {
     if (!isPlayerTurn || isInventoryOpen || rushState.active) return;
+    setIsActionResolving(true);
     playUiTick();
     onUpdateBattle(executeGuard(battle));
+    actionTimerRef.current = window.setTimeout(() => {
+      actionTimerRef.current = null;
+      setIsActionResolving(false);
+    }, 400);
   };
 
   const handleRegisterRushHit = useCallback(() => {
@@ -550,9 +589,11 @@ export function BattleArena({
               <p className="mt-2 text-xs font-mono text-[#cbd5e1]">
                 {battle.player.isGuarding
                   ? 'Status: Guarding (-55% DMG)'
-                  : isPlayerTurn
-                  ? 'Turn: Julia Ready'
-                  : 'Turn: Enemy Acting...'}
+                  : isActionResolving
+                    ? 'Resolving Stand Turn...'
+                    : isPlayerTurn
+                      ? 'Turn: Julia Ready'
+                      : 'Turn: Enemy Acting...'}
               </p>
             </div>
           </section>
