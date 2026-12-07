@@ -922,15 +922,15 @@ export function calculateSkillDamage(
     skill.element === 'phys'
       ? Math.round(stats.guts * 1.5)
       : Math.round(stats.charm * 1.5 + stats.knowledge * 0.8);
-  const overdriveBonus = requiemOverdrive ? 10 : 0;
+  const overdriveBonus = requiemOverdrive ? 9 : 0;
   const base = skill.power + statBonus + overdriveBonus;
 
   const isWeak = enemy.weaknesses.includes(skill.element);
   const isResisted = enemy.resistances.includes(skill.element);
 
-  let multiplier = 0.82;
-  if (isWeak) multiplier = 1.42;
-  else if (isResisted) multiplier = 0.55;
+  let multiplier = 0.76;
+  if (isWeak) multiplier = 1.26;
+  else if (isResisted) multiplier = 0.5;
 
   return {
     damage: Math.round(base * multiplier),
@@ -1118,7 +1118,7 @@ export function executeAllOutAttack(
   const rushMultiplier =
     normalizedHits > 0 ? 1 + Math.min(1.0, normalizedHits * 0.045) : 1;
   const baseDamage =
-    58 + (stats.charm + stats.guts) * 3 + (state.player.requiemOverdrive ? 14 : 0);
+    48 + Math.round((stats.charm + stats.guts) * 2.5) + (state.player.requiemOverdrive ? 12 : 0);
   const burstDamage = Math.round(baseDamage * rushMultiplier);
   const updatedHp = Math.max(0, state.enemy.hp - burstDamage);
   const nextEnemy: EnemyCombatant = {

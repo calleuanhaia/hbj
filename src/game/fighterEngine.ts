@@ -271,9 +271,9 @@ export function createFighterState(
       vx: 0,
       vy: 0,
       facing: 1,
-      hp: isKaiju ? 220 : 160,
-      maxHp: isKaiju ? 220 : 160,
-      superMeter: isKaiju ? 35 : 25,
+      hp: isKaiju ? 240 : 180,
+      maxHp: isKaiju ? 240 : 180,
+      superMeter: isKaiju ? 40 : 30,
       action: 'idle',
       actionTimer: 0,
       cooldownTimer: 0,
@@ -287,8 +287,8 @@ export function createFighterState(
       vx: 0,
       vy: 0,
       facing: -1,
-      hp: isKaiju ? 320 : 205,
-      maxHp: isKaiju ? 320 : 205,
+      hp: isKaiju ? 260 : 180,
+      maxHp: isKaiju ? 260 : 180,
       superMeter: 0,
       action: 'idle',
       actionTimer: 0,
@@ -436,10 +436,10 @@ export function stepFighterFrame(
       if (input.superMove && p.superMeter >= 100) {
         p.superMeter = 0;
         p.action = 'super';
-        p.actionTimer = 0.56;
-        p.cooldownTimer = 0.72;
+        p.actionTimer = 0.48;
+        p.cooldownTimer = 0.52;
         p.hasHitCurrentSwing = false;
-        p.vx = p.facing * 320;
+        p.vx = p.facing * 340;
         state.superFlashTimer = 0.65;
         state.shakeTimer = 0.35;
         events.superFired = true;
@@ -460,10 +460,10 @@ export function stepFighterFrame(
             owner: 'player',
             x: p.x + p.facing * 52,
             y: p.y - (isKaiju ? 110 : 56),
-            vx: p.facing * 620,
+            vx: p.facing * 640,
             vy: 0,
-            radius: isKaiju ? 34 : 24,
-            damage: isKaiju ? 56 : 46,
+            radius: isKaiju ? 36 : 26,
+            damage: isKaiju ? 88 : 68,
             color: '#facc15',
             label: isKaiju ? 'MEGA CANE BEAM!' : state.moveProfile.battleCry,
             kind: isKaiju ? 'kaiju_beam' : 'stand_beam',
@@ -472,8 +472,8 @@ export function stepFighterFrame(
         }
       } else if (input.steelBall && state.hasSteelBall) {
         p.action = 'steel_ball';
-        p.actionTimer = 0.34;
-        p.cooldownTimer = 0.72;
+        p.actionTimer = 0.28;
+        p.cooldownTimer = 0.46;
         p.vx = 0;
         events.steelBallThrown = true;
         state.lastBanner = isKaiju
@@ -484,10 +484,10 @@ export function stepFighterFrame(
           owner: 'player',
           x: p.x + p.facing * 44,
           y: p.y - (isKaiju ? 95 : 54),
-          vx: p.facing * 510,
+          vx: p.facing * 530,
           vy: -40,
-          radius: isKaiju ? 28 : 16,
-          damage: isKaiju ? 26 : 19,
+          radius: isKaiju ? 30 : 18,
+          damage: isKaiju ? 42 : 32,
           color: '#22c55e',
           label: 'SPIN!!',
           kind: 'steel_ball',
@@ -495,8 +495,8 @@ export function stepFighterFrame(
         });
       } else if (input.special) {
         p.action = 'special';
-        p.actionTimer = 0.4;
-        p.cooldownTimer = 0.76;
+        p.actionTimer = 0.34;
+        p.cooldownTimer = 0.48;
         p.hasHitCurrentSwing = false;
         events.specialFired = true;
         const specName = isKaiju
@@ -510,24 +510,24 @@ export function stepFighterFrame(
             owner: 'player',
             x: p.x + p.facing * 48,
             y: p.y - (isKaiju ? 105 : 56),
-            vx: p.facing * 490,
+            vx: p.facing * 520,
             vy: 0,
-            radius: isKaiju ? 22 : 16,
-            damage: isKaiju ? 26 : 20,
+            radius: isKaiju ? 24 : 18,
+            damage: isKaiju ? 46 : 36,
             color: isKaiju ? '#f59e0b' : state.moveProfile.accentColor,
             label: specName,
             kind: isKaiju ? 'kaiju_beam' : 'stand_beam',
             lifeSec: 1.4,
           });
         } else {
-          p.vx = p.facing * 360;
+          p.vx = p.facing * 390;
         }
       } else if (input.light) {
         p.action = 'light';
-        p.actionTimer = 0.24;
-        p.cooldownTimer = 0.42;
+        p.actionTimer = 0.22;
+        p.cooldownTimer = 0.28;
         p.hasHitCurrentSwing = false;
-        p.vx = p.facing * 120;
+        p.vx = p.facing * 140;
       }
     }
 
@@ -553,16 +553,16 @@ export function stepFighterFrame(
     e.action === 'idle' || e.action === 'walk' || e.action === 'jump';
 
   if (canEnemyAct && e.cooldownTimer <= 0 && state.aiDecisionTimer <= 0) {
-    state.aiDecisionTimer = isKaiju ? 0.34 : 0.38;
+    state.aiDecisionTimer = isKaiju ? 0.55 : 0.62;
     const roll = ((Math.sin(state.elapsedSec * 19.7) + 1) / 2);
 
     if (e.superMeter >= 100 && distX < 360) {
       e.superMeter = 0;
       e.action = 'super';
       e.actionTimer = 0.52;
-      e.cooldownTimer = 0.85;
+      e.cooldownTimer = 1.2;
       e.hasHitCurrentSwing = false;
-      e.vx = e.facing * 260;
+      e.vx = e.facing * 240;
       state.lastBanner = isKaiju
         ? 'GIANT FOREMAN: MEGA LUPUS METEOR!!'
         : 'FOREMAN SUPER: EMERGENCY ETHICS SLAM!!';
@@ -571,47 +571,47 @@ export function stepFighterFrame(
         owner: 'enemy',
         x: e.x + e.facing * 48,
         y: e.y - (isKaiju ? 105 : 54),
-        vx: e.facing * 450,
+        vx: e.facing * 420,
         vy: 0,
-        radius: isKaiju ? 26 : 18,
-        damage: isKaiju ? 28 : 22,
+        radius: isKaiju ? 24 : 18,
+        damage: isKaiju ? 20 : 16,
         color: '#a855f7',
         label: 'LUPUS WAVE!!',
         kind: 'lupus_wave',
         lifeSec: 1.5,
       });
     } else if (distX < (isKaiju ? 145 : 105)) {
-      if (roll < 0.25 && p.action === 'light') {
+      if (roll < 0.18 && p.action === 'light') {
         e.action = 'guard';
-        e.actionTimer = 0.32;
+        e.actionTimer = 0.28;
         e.vx = 0;
-      } else if (roll < 0.72) {
+      } else if (roll < 0.74) {
         e.action = 'light';
         e.actionTimer = 0.26;
-        e.cooldownTimer = 0.58;
+        e.cooldownTimer = 0.85;
         e.hasHitCurrentSwing = false;
-        e.vx = e.facing * 90;
+        e.vx = e.facing * 80;
       } else {
         e.action = 'special';
         e.actionTimer = 0.38;
-        e.cooldownTimer = 0.8;
+        e.cooldownTimer = 1.15;
         e.hasHitCurrentSwing = false;
-        e.vx = e.facing * 180;
+        e.vx = e.facing * 165;
       }
-    } else if (distX > 240 && roll < 0.45) {
+    } else if (distX > 240 && roll < 0.4) {
       e.action = 'special';
       e.actionTimer = 0.36;
-      e.cooldownTimer = 0.95;
+      e.cooldownTimer = 1.25;
       e.vx = 0;
       state.projectiles.push({
         id: state.nextEntityId++,
         owner: 'enemy',
         x: e.x + e.facing * 44,
         y: e.y - (isKaiju ? 100 : 52),
-        vx: e.facing * 390,
+        vx: e.facing * 370,
         vy: 0,
         radius: isKaiju ? 20 : 14,
-        damage: isKaiju ? 18 : 13,
+        damage: isKaiju ? 13 : 10,
         color: '#c084fc',
         label: isKaiju ? 'KAIJU LUPUS!' : 'SUBPOENA!',
         kind: 'lupus_wave',
@@ -619,7 +619,7 @@ export function stepFighterFrame(
       });
     } else {
       e.action = 'walk';
-      e.vx = e.facing * (isKaiju ? 145 : 175);
+      e.vx = e.facing * (isKaiju ? 135 : 160);
     }
   } else if (e.action === 'walk' && distX < (isKaiju ? 120 : 90)) {
     e.vx = 0;
@@ -675,15 +675,15 @@ export function stepFighterFrame(
       const dmg =
         p.action === 'super'
           ? isKaiju
-            ? 52
-            : 44
+            ? 88
+            : 68
           : p.action === 'special'
             ? isKaiju
-              ? 28
-              : 22
+              ? 46
+              : 36
             : isKaiju
-              ? 16
-              : 12;
+              ? 32
+              : 24;
       const label =
         p.action === 'super'
           ? state.moveProfile.battleCry
@@ -706,7 +706,7 @@ export function stepFighterFrame(
     const inFront = (p.x - e.x) * e.facing > -15;
     if (inFront && Math.abs(p.x - e.x) <= meleeReach - 8 && Math.abs(p.y - e.y) <= 90) {
       e.hasHitCurrentSwing = true;
-      const dmg = e.action === 'super' ? 26 : e.action === 'special' ? 19 : 13;
+      const dmg = e.action === 'super' ? 20 : e.action === 'special' ? 14 : 10;
       applyDamage(
         state,
         'enemy',
