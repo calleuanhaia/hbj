@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArcadeGameId, ArcadeReplayModal } from './components/ArcadeReplayModal';
 import { GAME_ASSETS } from './components/AssetImage';
 import { BattleArena } from './components/BattleArena';
+import { BirthdayAlbumModal } from './components/BirthdayAlbumModal';
+import { BirthdayBakeryMinigame } from './components/BirthdayBakeryMinigame';
 import { BirthdayFinale } from './components/BirthdayFinale';
 import { ClinicAnnexExplore } from './components/ClinicAnnexExplore';
 import { DialogueScene } from './components/DialogueScene';
@@ -24,6 +27,33 @@ import {
 import { StandLotteryModal } from './components/StandLotteryModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
+import { WarioWareMedley } from './components/WarioWareMedley';
+import {
+  addAlbumPageNote,
+  addAlbumPageSticker,
+  AlbumDoodleStroke,
+  AlbumNoteVariant,
+  AlbumPageNote,
+  AlbumPagesMap,
+  AlbumPageSticker,
+  AlbumPaperStyle,
+  AlbumPhoto,
+  AlbumSheetStickerId,
+  appendAlbumPageStroke,
+  clearAlbumPageStrokes,
+  deleteAlbumPageNote,
+  deleteAlbumPageSticker,
+  loadAlbumPages,
+  loadAlbumPhotos,
+  saveAlbumPages,
+  saveAlbumPhotos,
+  setAlbumPagePaperStyle,
+  sortAlbumPhotos,
+  undoAlbumPageStroke,
+  updateAlbumPageNote,
+  updateAlbumPageSticker,
+  updateAlbumPhotoMeta,
+} from './game/albumStorage';
 import {
   getAudioMuted,
   playAllOutAttack,
@@ -52,6 +82,11 @@ import {
   loadFicNoteEntries,
   removeFicNoteEntry,
 } from './game/ficNote';
+import {
+  FighterRosterUnlockTier,
+  loadFighterRosterUnlock,
+  saveFighterRosterUnlock,
+} from './game/fighterEngine';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
 import {
   createInitialLockerStates,
@@ -107,7 +142,9 @@ export default function App() {
       params.get('annex') === '1' ||
       params.get('pkmn') === '1' ||
       params.get('drbowser') === '1' ||
-      params.get('bowsercutscene') === '1'
+      params.get('bowsercutscene') === '1' ||
+      params.get('warioware') === '1' ||
+      params.get('bakery') === '1'
       ? 'playing'
       : 'title';
   });
@@ -115,6 +152,8 @@ export default function App() {
   const [stage, setStage] = useState<ChapterStage>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('finale') === '1') return 'FINALE';
+    if (params.get('bakery') === '1') return 'BIRTHDAY_BAKERY';
+    if (params.get('warioware') === '1') return 'WARIOWARE_MEDLEY';
     if (params.get('cutscene') === '1') return 'HOSPITAL_EXIT_CUTSCENE';
     if (params.get('race') === '1') return 'HORSE_RACE';
     if (params.get('rhythm') === '1') return 'PIANO_RHYTHM';
@@ -247,6 +286,15 @@ export default function App() {
     }
     return existing;
   });
+  const [fighterUnlockTier, setFighterUnlockTier] =
+    useState<FighterRosterUnlockTier>(() => {
+      const params = new URLSearchParams(window.location.search);
+      const u = params.get('unlock');
+      if (u === 'all') return 'all_12';
+      if (u === 'classic') return 'classic_6';
+      if (u === 'none') return 'none';
+      return loadFighterRosterUnlock();
+    });
   const [ficNoteEntries, setFicNoteEntries] = useState<FicNoteEntry[]>(() =>
     loadFicNoteEntries()
   );
@@ -263,7 +311,40 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('ficnote') === '1';
   });
+  const [albumPhotos, setAlbumPhotos] = useState<AlbumPhoto[]>([]);
+  const [albumPages, setAlbumPages] = useState<AlbumPagesMap>({});
+  const [albumInitialTab, setAlbumInitialTab] = useState<'album' | 'upload' | 'booth'>('album');
+  const [isAlbumOpen, setIsAlbumOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('album') === '1';
+  });
+  const [isArcadeOpen, setIsArcadeOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('arcade') === '1' && params.get('fighter') !== '1';
+  });
+  const [arcadeReplayStage, setArcadeReplayStage] = useState<ArcadeGameId | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get('fighter') === '1' &&
+      (params.get('arcade') === '1' || params.get('unlock') !== null)
+    ) {
+      return 'FOREMAN_FIGHT';
+    }
+    return null;
+  });
   const [isMuted, setIsMuted] = useState(getAudioMuted());
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([loadAlbumPhotos(), loadAlbumPages()]).then(([loadedPhotos, loadedPages]) => {
+      if (!active) return;
+      setAlbumPhotos(loadedPhotos);
+      setAlbumPages(loadedPages);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (stage === 'FINALE' && finaleSubPhase === 'card' && shellState === 'playing') {
@@ -290,6 +371,9 @@ export default function App() {
     setIsInventoryOpen(false);
     setIsOcarinaOpen(false);
     setIsFicNoteOpen(false);
+    setIsAlbumOpen(false);
+    setIsArcadeOpen(false);
+    setArcadeReplayStage(null);
     setActiveLockerId(null);
     setLockersState(createInitialLockerStates());
     setUnlockedRetroChars([]);
@@ -331,7 +415,9 @@ export default function App() {
         evolutionCutscene ||
         isOcarinaOpen ||
         activeLockerId ||
-        isFicNoteOpen
+        isFicNoteOpen ||
+        isAlbumOpen ||
+        isArcadeOpen
       )
         return;
 
@@ -359,6 +445,8 @@ export default function App() {
     isOcarinaOpen,
     activeLockerId,
     isFicNoteOpen,
+    isAlbumOpen,
+    isArcadeOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -629,6 +717,203 @@ export default function App() {
     []
   );
 
+  const handleAddAlbumPhotos = useCallback((newPhotos: AlbumPhoto[]) => {
+    setAlbumPhotos((prev) => {
+      const next = sortAlbumPhotos([...newPhotos, ...prev]);
+      void saveAlbumPhotos(next);
+      return next;
+    });
+  }, []);
+
+  const handleUpdateAlbumPhoto = useCallback(
+    (
+      id: string,
+      patch: Partial<
+        Pick<
+          AlbumPhoto,
+          | 'title'
+          | 'caption'
+          | 'dateLabel'
+          | 'frameTheme'
+          | 'sticker'
+          | 'favorite'
+          | 'rotationDeg'
+          | 'tapeColor'
+          | 'pageX'
+          | 'pageY'
+          | 'zIndex'
+        >
+      >
+    ) => {
+      setAlbumPhotos((prev) => {
+        const next = sortAlbumPhotos(updateAlbumPhotoMeta(prev, id, patch));
+        void saveAlbumPhotos(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteAlbumPhoto = useCallback((id: string) => {
+    setAlbumPhotos((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      void saveAlbumPhotos(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddAlbumNote = useCallback(
+    (
+      pageIndex: number,
+      input: {
+        text?: string;
+        xPct?: number;
+        yPct?: number;
+        color?: string;
+        variant?: AlbumNoteVariant;
+      }
+    ): AlbumPageNote => {
+      const noteId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const preview = addAlbumPageNote(albumPages, pageIndex, {
+        ...input,
+        id: noteId,
+      }).note;
+      setAlbumPages((prev) => {
+        const next = addAlbumPageNote(prev, pageIndex, { ...input, id: noteId }).pages;
+        void saveAlbumPages(next);
+        return next;
+      });
+      return preview;
+    },
+    [albumPages]
+  );
+
+  const handleUpdateAlbumNote = useCallback(
+    (
+      pageIndex: number,
+      noteId: string,
+      patch: Partial<
+        Pick<AlbumPageNote, 'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'zIndex'>
+      >
+    ) => {
+      setAlbumPages((prev) => {
+        const next = updateAlbumPageNote(prev, pageIndex, noteId, patch);
+        void saveAlbumPages(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteAlbumNote = useCallback((pageIndex: number, noteId: string) => {
+    setAlbumPages((prev) => {
+      const next = deleteAlbumPageNote(prev, pageIndex, noteId);
+      void saveAlbumPages(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddAlbumStroke = useCallback(
+    (pageIndex: number, stroke: AlbumDoodleStroke) => {
+      setAlbumPages((prev) => {
+        const next = appendAlbumPageStroke(prev, pageIndex, stroke);
+        void saveAlbumPages(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndoAlbumStroke = useCallback((pageIndex: number) => {
+    setAlbumPages((prev) => {
+      const next = undoAlbumPageStroke(prev, pageIndex);
+      void saveAlbumPages(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearAlbumStrokes = useCallback((pageIndex: number) => {
+    setAlbumPages((prev) => {
+      const next = clearAlbumPageStrokes(prev, pageIndex);
+      void saveAlbumPages(next);
+      return next;
+    });
+  }, []);
+
+  const handleSetAlbumPaperStyle = useCallback(
+    (pageIndex: number, paperStyle: AlbumPaperStyle) => {
+      setAlbumPages((prev) => {
+        const next = setAlbumPagePaperStyle(prev, pageIndex, paperStyle);
+        void saveAlbumPages(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleAddAlbumSticker = useCallback(
+    (
+      pageIndex: number,
+      input: {
+        stickerId: AlbumSheetStickerId;
+        xPct?: number;
+        yPct?: number;
+      }
+    ): AlbumPageSticker => {
+      const stickerIdKey = `stk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const preview = addAlbumPageSticker(albumPages, pageIndex, {
+        ...input,
+        id: stickerIdKey,
+      }).sticker;
+      setAlbumPages((prev) => {
+        const next = addAlbumPageSticker(prev, pageIndex, {
+          ...input,
+          id: stickerIdKey,
+        }).pages;
+        void saveAlbumPages(next);
+        return next;
+      });
+      return preview;
+    },
+    [albumPages]
+  );
+
+  const handleUpdateAlbumSticker = useCallback(
+    (
+      pageIndex: number,
+      stickerRecordId: string,
+      patch: Partial<Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'zIndex'>>
+    ) => {
+      setAlbumPages((prev) => {
+        const next = updateAlbumPageSticker(prev, pageIndex, stickerRecordId, patch);
+        void saveAlbumPages(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteAlbumSticker = useCallback(
+    (pageIndex: number, stickerRecordId: string) => {
+      setAlbumPages((prev) => {
+        const next = deleteAlbumPageSticker(prev, pageIndex, stickerRecordId);
+        void saveAlbumPages(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleLaunchArcadeMinigame = useCallback((id: ArcadeGameId) => {
+    setIsArcadeOpen(false);
+    setArcadeReplayStage(id);
+    setStage(id);
+    setShellState('playing');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
   const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
 
   if (shellState === 'title') {
@@ -639,7 +924,15 @@ export default function App() {
           ficNoteUnlocked={ficNoteUnlocked}
           ficNoteCount={ficNoteEntries.length}
           isFicNoteOpen={isFicNoteOpen}
+          albumCount={albumPhotos.length}
+          isAlbumOpen={isAlbumOpen}
+          isArcadeOpen={isArcadeOpen}
           onOpenFicNote={() => setIsFicNoteOpen(true)}
+          onOpenAlbum={() => {
+            setAlbumInitialTab('album');
+            setIsAlbumOpen(true);
+          }}
+          onOpenArcade={() => setIsArcadeOpen(true)}
           onStart={startNewRun}
         />
         {isFicNoteOpen && (
@@ -648,6 +941,34 @@ export default function App() {
             onInscribeWish={handleInscribeFicWish}
             onDeleteEntry={handleDeleteFicEntry}
             onClose={() => setIsFicNoteOpen(false)}
+          />
+        )}
+        {isAlbumOpen && (
+          <BirthdayAlbumModal
+            photos={albumPhotos}
+            albumPages={albumPages}
+            hasSteelBall={hasSteelBall}
+            initialTab={albumInitialTab}
+            onAddPhotos={handleAddAlbumPhotos}
+            onUpdatePhoto={handleUpdateAlbumPhoto}
+            onDeletePhoto={handleDeleteAlbumPhoto}
+            onAddNote={handleAddAlbumNote}
+            onUpdateNote={handleUpdateAlbumNote}
+            onDeleteNote={handleDeleteAlbumNote}
+            onAddStroke={handleAddAlbumStroke}
+            onUndoStroke={handleUndoAlbumStroke}
+            onClearStrokes={handleClearAlbumStrokes}
+            onSetPaperStyle={handleSetAlbumPaperStyle}
+            onAddSticker={handleAddAlbumSticker}
+            onUpdateSticker={handleUpdateAlbumSticker}
+            onDeleteSticker={handleDeleteAlbumSticker}
+            onClose={() => setIsAlbumOpen(false)}
+          />
+        )}
+        {isArcadeOpen && (
+          <ArcadeReplayModal
+            onLaunchMinigame={handleLaunchArcadeMinigame}
+            onClose={() => setIsArcadeOpen(false)}
           />
         )}
       </>
@@ -772,15 +1093,29 @@ export default function App() {
       {stage === 'FOREMAN_FIGHT' && (
         <ForemanFighterArena
           standId={resolvedStandId}
-          hasSteelBall={hasSteelBall}
+          hasSteelBall={
+            hasSteelBall ||
+            (arcadeReplayStage === 'FOREMAN_FIGHT' &&
+              fighterUnlockTier === 'all_12')
+          }
+          isArcadeMode={arcadeReplayStage === 'FOREMAN_FIGHT'}
+          rosterTier={fighterUnlockTier}
           isBlocked={
             shellState === 'paused' ||
             isInventoryOpen ||
             isFicNoteOpen ||
+            isAlbumOpen ||
             Boolean(evolutionCutscene)
           }
           onApplyReward={handleApplyReward}
-          onComplete={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
+          onComplete={() => {
+            if (arcadeReplayStage === 'FOREMAN_FIGHT') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
+            setStage('HOSPITAL_EXIT_CUTSCENE');
+          }}
         />
       )}
 
@@ -797,8 +1132,13 @@ export default function App() {
         <HorseRaceMinigame
           standId={resolvedStandId}
           hasSteelBall={hasSteelBall}
-          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
+            if (arcadeReplayStage === 'HORSE_RACE') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
             setStats((prev) =>
               applyStatReward(prev, {
                 charm: reward.charmBonus,
@@ -870,6 +1210,7 @@ export default function App() {
             setPickedLupusFinale(true);
             setCurrentEndingId('lupus_discharge');
             setUnlockedEndings(saveUnlockedEnding('lupus_discharge'));
+            setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
             setFinaleSubPhase('card');
             setStage('FINALE');
           }}
@@ -894,9 +1235,36 @@ export default function App() {
 
       {stage === 'DR_BOWSER_PUZZLE' && (
         <DrBowserPuzzle
-          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onVictory={() => {
+            if (arcadeReplayStage === 'DR_BOWSER_PUZZLE') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
             setStats((prev) => applyStatReward(prev, { guts: 1, knowledge: 1 }));
+            setStage('WARIOWARE_MEDLEY');
+          }}
+        />
+      )}
+
+      {stage === 'WARIOWARE_MEDLEY' && (
+        <WarioWareMedley
+          isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
+          isArcadeReplay={arcadeReplayStage === 'WARIOWARE_MEDLEY'}
+          onComplete={(summary) => {
+            if (arcadeReplayStage === 'WARIOWARE_MEDLEY') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
+            setStats((prev) =>
+              applyStatReward(prev, {
+                guts: summary.gutsBonus,
+                charm: summary.charmBonus,
+                knowledge: summary.knowledgeBonus,
+              })
+            );
             setStage('INTERMISSION');
           }}
         />
@@ -918,8 +1286,13 @@ export default function App() {
         <PianoRhythmBattle
           standId={resolvedStandId}
           hasSteelBall={hasSteelBall}
-          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
+            if (arcadeReplayStage === 'PIANO_RHYTHM') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
             setStats((prev) =>
               applyStatReward(prev, {
                 charm: reward.charmBonus,
@@ -960,6 +1333,29 @@ export default function App() {
             }
           }}
           onComplete={() => {
+            setStage('BIRTHDAY_BAKERY');
+          }}
+          continueLabel="Head to Birthday Kitchen!"
+        />
+      )}
+
+      {stage === 'BIRTHDAY_BAKERY' && (
+        <BirthdayBakeryMinigame
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
+          isArcadeReplay={arcadeReplayStage === 'BIRTHDAY_BAKERY'}
+          onComplete={(summary) => {
+            if (arcadeReplayStage === 'BIRTHDAY_BAKERY') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
+            setStats((prev) =>
+              applyStatReward(prev, {
+                charm: summary.charmBonus,
+                guts: summary.gutsBonus,
+              })
+            );
             const resolved = resolveVictoryEnding({
               standId: resolvedStandId,
               collectedCount: collectedIds.length,
@@ -967,9 +1363,10 @@ export default function App() {
             });
             setCurrentEndingId(resolved);
             setUnlockedEndings(saveUnlockedEnding(resolved));
+            setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
             setFinaleSubPhase('card');
+            setStage('FINALE');
           }}
-          continueLabel="Approach Birthday Table"
         />
       )}
 
@@ -981,6 +1378,11 @@ export default function App() {
           stats={stats}
           totalAllOuts={totalAllOuts}
           totalDamage={totalDamage}
+          albumCount={albumPhotos.length}
+          onOpenAlbum={(tab = 'album') => {
+            setAlbumInitialTab(tab);
+            setIsAlbumOpen(true);
+          }}
           onOpenFicNote={() => setIsFicNoteOpen(true)}
           onPlayAgain={startNewRun}
         />
@@ -1055,6 +1457,29 @@ export default function App() {
         />
       )}
 
+      {isAlbumOpen && (
+        <BirthdayAlbumModal
+          photos={albumPhotos}
+          albumPages={albumPages}
+          hasSteelBall={hasSteelBall}
+          initialTab={albumInitialTab}
+          onAddPhotos={handleAddAlbumPhotos}
+          onUpdatePhoto={handleUpdateAlbumPhoto}
+          onDeletePhoto={handleDeleteAlbumPhoto}
+          onAddNote={handleAddAlbumNote}
+          onUpdateNote={handleUpdateAlbumNote}
+          onDeleteNote={handleDeleteAlbumNote}
+          onAddStroke={handleAddAlbumStroke}
+          onUndoStroke={handleUndoAlbumStroke}
+          onClearStrokes={handleClearAlbumStrokes}
+          onSetPaperStyle={handleSetAlbumPaperStyle}
+          onAddSticker={handleAddAlbumSticker}
+          onUpdateSticker={handleUpdateAlbumSticker}
+          onDeleteSticker={handleDeleteAlbumSticker}
+          onClose={() => setIsAlbumOpen(false)}
+        />
+      )}
+
       {shellState === 'paused' && (
         <StatusModal
           stats={stats}
@@ -1065,6 +1490,9 @@ export default function App() {
             setIsInventoryOpen(false);
             setIsOcarinaOpen(false);
             setIsFicNoteOpen(false);
+            setIsAlbumOpen(false);
+            setIsArcadeOpen(false);
+            setArcadeReplayStage(null);
             setActiveLockerId(null);
             setEvolutionCutscene(null);
             setShellState('title');

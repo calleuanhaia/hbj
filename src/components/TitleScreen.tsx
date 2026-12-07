@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookHeart, BookOpen, Gamepad2 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { playUiTick } from '../game/audio';
 
@@ -8,7 +8,12 @@ interface TitleScreenProps {
   ficNoteUnlocked?: boolean;
   ficNoteCount?: number;
   isFicNoteOpen?: boolean;
+  albumCount?: number;
+  isAlbumOpen?: boolean;
+  isArcadeOpen?: boolean;
   onOpenFicNote?: () => void;
+  onOpenAlbum?: () => void;
+  onOpenArcade?: () => void;
   onStart: () => void;
 }
 
@@ -17,14 +22,19 @@ export function TitleScreen({
   ficNoteUnlocked = false,
   ficNoteCount = 0,
   isFicNoteOpen = false,
+  albumCount = 0,
+  isAlbumOpen = false,
+  isArcadeOpen = false,
   onOpenFicNote,
+  onOpenAlbum,
+  onOpenArcade,
   onStart,
 }: TitleScreenProps) {
   const [showHowTo, setShowHowTo] = useState(false);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (isFicNoteOpen) return;
+      if (isFicNoteOpen || isAlbumOpen || isArcadeOpen) return;
       if (showHowTo && e.key === 'Escape') {
         e.preventDefault();
         setShowHowTo(false);
@@ -38,7 +48,7 @@ export function TitleScreen({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onStart, showHowTo, isFicNoteOpen]);
+  }, [onStart, showHowTo, isFicNoteOpen, isAlbumOpen, isArcadeOpen]);
 
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-[#0e1016] text-[#f8f6f0] flex items-center">
@@ -74,7 +84,7 @@ export function TitleScreen({
           )}
         </div>
 
-        <section className="max-w-xl my-auto py-8">
+        <section className="max-w-2xl my-auto py-8">
           {/* Custom SVG Persona-Inspired Title Emblem */}
           <div className="mb-6">
             <svg
@@ -140,7 +150,7 @@ export function TitleScreen({
             and climb Mt. Differential toward 4 unlockable endings.
           </p>
 
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               data-start="true"
@@ -152,6 +162,38 @@ export function TitleScreen({
             >
               Start Game
             </button>
+
+            {onOpenAlbum && (
+              <button
+                type="button"
+                data-testid="open-album-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenAlbum();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#1b1218] hover:bg-[#2b1922] text-[#fda4af] font-display text-xl font-bold tracking-wider uppercase border-2 border-[#f59e0b] shadow-[4px_4px_0px_#e11d48] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0"
+              >
+                <BookHeart className="w-5 h-5" />
+                <span>
+                  20th Album{albumCount > 0 ? ` (${albumCount})` : ''}
+                </span>
+              </button>
+            )}
+
+            {onOpenArcade && (
+              <button
+                type="button"
+                data-testid="open-arcade-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenArcade();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#141b29] hover:bg-[#1e293b] text-[#38bdf8] font-display text-xl font-bold tracking-wider uppercase border border-[#38bdf8]/60 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0"
+              >
+                <Gamepad2 className="w-5 h-5" />
+                <span>Arcade</span>
+              </button>
+            )}
 
             {ficNoteUnlocked && onOpenFicNote && (
               <button
@@ -195,15 +237,16 @@ export function TitleScreen({
                 reacts to a Requiem Arrow!).
               </p>
               <p>
-                <strong className="text-[#f8f6f0]">2. Classic RE Case:</strong>{' '}
-                Press <span className="text-[#4ade80]">[I] or [B]</span> to Use,
-                Move, Combine, or Examine items!
+                <strong className="text-[#f8f6f0]">2. Classic RE Case &amp; Minigames:</strong>{' '}
+                Press <span className="text-[#4ade80]">[I] or [B]</span> for your
+                RE bag, and replay any minigame anytime in the{' '}
+                <span className="text-[#38bdf8]">Arcade</span>!
               </p>
               <p>
-                <strong className="text-[#f8f6f0]">3. Endings &amp; Fic Note:</strong>{' '}
-                Clear any ending once to unlock the reality-bending{' '}
-                <span className="text-[#fde047]">Fic Note</span> on the Title
-                Screen!
+                <strong className="text-[#f8f6f0]">3. 20th Scrapbook &amp; Fic Note:</strong>{' '}
+                Add real-life photos and Photo Booth Polaroids inside your{' '}
+                <span className="text-[#fda4af]">20th Album</span>, and unlock the{' '}
+                <span className="text-[#fde047]">Fic Note</span> after any ending!
               </p>
             </div>
           )}

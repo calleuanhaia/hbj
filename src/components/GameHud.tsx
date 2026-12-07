@@ -25,10 +25,12 @@ const STAGE_TITLES: Record<ChapterStage, string> = {
   BATTLE_1: 'Chapter 2 · Ridge Differential',
   CLINIC_ANNEX: 'Chapter 2.5 · ??????’s Hospital',
   DR_BOWSER_PUZZLE: 'Chapter 2.6 · Dr. Bowser’s Pill Clash!',
+  WARIOWARE_MEDLEY: 'Chapter 2.7 · Wario-House Chaos Medley!',
   INTERMISSION: 'Chapter 3 · Basecamp Confidant',
   PIANO_RHYTHM: 'Chapter 3 · Il Vento d’Oro Drop',
   BOSS_INTRO: 'Chapter 4 · Summit Arrival',
   BATTLE_2: 'Chapter 4 · Summit Boss',
+  BIRTHDAY_BAKERY: 'Chapter 4.5 · Julia’s 20th Bakery',
   FINALE: 'Chapter 5 · Final Diagnosis',
 };
 

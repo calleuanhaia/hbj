@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronRight,
   FastForward,
   Flame,
+  Lock,
   RotateCcw,
   Shield,
   Sparkles,
   Swords,
+  Users,
   Zap,
 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS, getHouseAsset } from './AssetImage';
+import { StandArtwork } from './StandArtwork';
 import {
   playAllOutAttack,
   playEnemyHit,
@@ -26,7 +29,10 @@ import {
   FIGHT_GROUND_Y,
   FighterActor,
   FighterInput,
+  FighterRosterUnlockTier,
   FighterState,
+  getFighterRosterSlots,
+  isStandSelectUnlocked,
   stepFighterFrame,
 } from '../game/fighterEngine';
 import { SocialStats, StandId } from '../game/types';
@@ -34,6 +40,8 @@ import { SocialStats, StandId } from '../game/types';
 interface ForemanFighterArenaProps {
   standId: StandId;
   hasSteelBall: boolean;
+  isArcadeMode?: boolean;
+  rosterTier?: FighterRosterUnlockTier;
   isBlocked?: boolean;
   onApplyReward: (reward?: Partial<SocialStats>) => void;
   onComplete: () => void;
@@ -471,10 +479,17 @@ function drawForemanActor(
 export function ForemanFighterArena({
   standId,
   hasSteelBall,
+  isArcadeMode = false,
+  rosterTier = 'none',
   isBlocked = false,
   onApplyReward,
   onComplete,
 }: ForemanFighterArenaProps) {
+  const [selectedStandId, setSelectedStandId] = useState<StandId>(standId);
+  const [isStandSelectOpen, setIsStandSelectOpen] = useState<boolean>(() =>
+    isStandSelectUnlocked(rosterTier, isArcadeMode)
+  );
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [fightState, setFightState] = useState<FighterState>(() =>
     createFighterState('julia_vs_foreman', standId, hasSteelBall)
   );
@@ -484,11 +499,26 @@ export function ForemanFighterArena({
   const heldInputRef = useRef<FighterInput>({ ...EMPTY_INPUT });
   const queuedTapRef = useRef<Partial<FighterInput>>({});
   const stateRef = useRef<FighterState>(fightState);
-  const blockedRef = useRef(isBlocked);
+  const blockedRef = useRef(isBlocked || isStandSelectOpen);
   const koTimestampRef = useRef<number>(0);
 
   stateRef.current = fightState;
-  blockedRef.current = isBlocked;
+  blockedRef.current = isBlocked || isStandSelectOpen;
+
+  const rosterSlots = useMemo(
+    () => getFighterRosterSlots(rosterTier, standId),
+    [rosterTier, standId]
+  );
+  const unlockedCount = useMemo(
+    () => rosterSlots.filter((slot) => slot.unlocked).length,
+    [rosterSlots]
+  );
+  const selectedSlot = useMemo(
+    () =>
+      rosterSlots.find((slot) => slot.stand.id === selectedStandId) ??
+      rosterSlots[0],
+    [rosterSlots, selectedStandId]
+  );
 
   const triggerTap = useCallback(
     (field: 'up' | 'light' | 'special' | 'steelBall' | 'superMove') => {
@@ -696,6 +726,23 @@ export function ForemanFighterArena({
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
+  const handleConfirmStandSelect = useCallback(() => {
+    playAllOutAttack();
+    heldInputRef.current = { ...EMPTY_INPUT };
+    queuedTapRef.current = {};
+    setLockNotice(null);
+    setIsStandSelectOpen(false);
+    if (selectedStandId !== fightState.standId || fightState.elapsedSec === 0) {
+      const fresh = createFighterState(
+        'julia_vs_foreman',
+        selectedStandId,
+        hasSteelBall
+      );
+      stateRef.current = fresh;
+      setFightState(fresh);
+    }
+  }, [selectedStandId, fightState.standId, fightState.elapsedSec, hasSteelBall]);
+
   const handleStartGiantRound = useCallback(() => {
     playAllOutAttack();
     playWeaknessHit();
@@ -705,12 +752,12 @@ export function ForemanFighterArena({
     setGrowFlash(null);
     const round2 = createFighterState(
       'kaiju_house_vs_foreman',
-      standId,
+      selectedStandId,
       hasSteelBall
     );
     stateRef.current = round2;
     setFightState(round2);
-  }, [standId, hasSteelBall]);
+  }, [selectedStandId, hasSteelBall]);
 
   const handleAdvanceGrowCutscene = useCallback(() => {
     if (growBeat === 0) {
@@ -734,10 +781,14 @@ export function ForemanFighterArena({
     playUiTick();
     heldInputRef.current = { ...EMPTY_INPUT };
     queuedTapRef.current = {};
-    const fresh = createFighterState(fightState.round, standId, hasSteelBall);
+    const fresh = createFighterState(
+      fightState.round,
+      selectedStandId,
+      hasSteelBall
+    );
     stateRef.current = fresh;
     setFightState(fresh);
-  }, [fightState.round, standId, hasSteelBall]);
+  }, [fightState.round, selectedStandId, hasSteelBall]);
 
   const handleVictoryProceed = useCallback(() => {
     playLevelUp();
@@ -751,9 +802,17 @@ export function ForemanFighterArena({
     onComplete();
   }, [onApplyReward, onComplete]);
 
-  // Enter shortcut on Round 1 -> Round 2 transition (with 400ms safety guard)
+  // Enter shortcut on Round 1 -> Round 2 transition (with 400ms safety guard) or Stand Select confirmation
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isBlocked) return;
+      if (isStandSelectOpen) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleConfirmStandSelect();
+        }
+        return;
+      }
       if (blockedRef.current) return;
       if (
         fightState.phase === 'round1_ko' &&
@@ -772,7 +831,14 @@ export function ForemanFighterArena({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fightState.phase, handleAdvanceGrowCutscene, handleVictoryProceed]);
+  }, [
+    isBlocked,
+    isStandSelectOpen,
+    fightState.phase,
+    handleConfirmStandSelect,
+    handleAdvanceGrowCutscene,
+    handleVictoryProceed,
+  ]);
 
   const isKaiju = fightState.round === 'kaiju_house_vs_foreman';
   const pHpPct = Math.round(
@@ -797,14 +863,34 @@ export function ForemanFighterArena({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSkipFight}
-            className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1e293b] hover:bg-[#334155] border border-[#64748b] text-xs font-mono uppercase tracking-wider text-[#cbd5e1] cursor-pointer"
-          >
-            <FastForward className="w-3.5 h-3.5" />
-            <span>Skip Fight</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isArcadeMode && (
+              <button
+                type="button"
+                data-testid="fighter-open-stand-select-btn"
+                onClick={() => {
+                  playUiTick();
+                  setLockNotice(null);
+                  setIsStandSelectOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1e293b] hover:bg-[#334155] border border-[#facc15] text-xs font-mono font-bold uppercase tracking-wider text-[#fde047] cursor-pointer"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>
+                  Stand Select ({unlockedCount}/12)
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSkipFight}
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#1e293b] hover:bg-[#334155] border border-[#64748b] text-xs font-mono uppercase tracking-wider text-[#cbd5e1] cursor-pointer"
+            >
+              <FastForward className="w-3.5 h-3.5" />
+              <span>Skip Fight</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3 mb-3 bg-[#090b12] border border-[#334155] p-3">
@@ -1208,6 +1294,261 @@ export function ForemanFighterArena({
           </div>
         </div>
       </div>
+
+      {/* 12-Stand Character Select Overlay (Arcade Mode Only) */}
+      {isArcadeMode && isStandSelectOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fighter Stand Select Roster"
+          data-testid="fighter-stand-select"
+          className="fixed inset-0 z-40 bg-[#07080d]/95 backdrop-blur-sm p-3 sm:p-6 flex justify-center overflow-y-auto"
+        >
+          <div className="my-auto w-full max-w-5xl bg-[#111521] border-2 border-[#facc15] shadow-[10px_10px_0px_#e11d48] p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#334155] pb-4 mb-4">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-widest text-[#facc15]">
+                  {rosterTier === 'all_12'
+                    ? 'Steel Ball Master · All 12 Stands Unlocked'
+                    : rosterTier === 'classic_6'
+                      ? 'Story Cleared · 6 Classic Stands Unlocked'
+                      : 'Story Run Stand Only · Beat the Game to Unlock Stand Select'}
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-black uppercase tracking-wider text-[#f8f6f0]">
+                  Choose Your Stand Fighter ({unlockedCount}/12)
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                data-testid="fighter-start-match-btn"
+                onClick={handleConfirmStandSelect}
+                className="inline-flex items-center gap-2 px-6 py-3 bg-[#e11d48] hover:bg-[#be123c] text-[#ffffff] font-display text-2xl font-black uppercase tracking-wider border-2 border-[#f8f6f0] shadow-[4px_4px_0px_#facc15] cursor-pointer"
+              >
+                <Swords className="w-5 h-5" />
+                <span>READY · FIGHT!</span>
+              </button>
+            </div>
+
+            {/* Active Fighter Preview */}
+            <div className="mb-4 p-3.5 bg-[#090b12] border border-[#334155] flex flex-col sm:flex-row items-center gap-4">
+              <div
+                className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 border-2 bg-[#111521]"
+                style={{ borderColor: selectedSlot.stand.accentColor }}
+              >
+                <StandArtwork standId={selectedSlot.stand.id} size="sm" />
+              </div>
+              <div className="flex-1 text-center sm:text-left">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1">
+                  <span
+                    className="font-mono text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 border"
+                    style={{
+                      color: selectedSlot.stand.accentColor,
+                      borderColor: selectedSlot.stand.accentColor,
+                    }}
+                  >
+                    {selectedSlot.isSbr ? 'STEEL BALL RUN' : 'CLASSIC PART III-V'}
+                  </span>
+                  <span className="font-mono text-xs text-[#94a3b8]">
+                    {selectedSlot.stand.arcana}
+                  </span>
+                </div>
+                <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-[#fde047]">
+                  {selectedSlot.stand.name}{' '}
+                  <span className="text-sm font-mono text-[#cbd5e1] normal-case">
+                    “{selectedSlot.moveProfile.battleCry}”
+                  </span>
+                </h3>
+                <div className="mt-1.5 flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-mono">
+                  <span className="px-2 py-0.5 bg-[#1e293b] border border-[#475569] text-[#f8f6f0]">
+                    [J] {selectedSlot.moveProfile.lightName}
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#1e293b] border border-[#e11d48] text-[#fda4af]">
+                    [K] {selectedSlot.moveProfile.specialName} (
+                    {selectedSlot.moveProfile.specialMode === 'rush'
+                      ? 'Rush'
+                      : 'Beam'}
+                    )
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#1e293b] border border-[#facc15] text-[#fde047]">
+                    [L] {selectedSlot.moveProfile.superName}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {lockNotice && (
+              <div
+                data-testid="fighter-lock-notice"
+                className="mb-4 px-3.5 py-2 bg-[#450a0a] border border-[#fb7185] text-xs font-mono text-[#fecdd3] flex items-center gap-2"
+              >
+                <Lock className="w-4 h-4 shrink-0 text-[#fb7185]" />
+                <span>{lockNotice}</span>
+              </div>
+            )}
+
+            {/* Classic 6 Stands */}
+            <div className="mb-4">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-[#38bdf8]">
+                  Classic Stands (1–6)
+                </h4>
+                <span className="font-mono text-[11px] text-[#94a3b8]">
+                  {rosterTier === 'none'
+                    ? 'Clear story once to unlock all 6'
+                    : 'All 6 Classic Stands unlocked'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {rosterSlots
+                  .filter((slot) => !slot.isSbr)
+                  .map((slot) => {
+                    const isSelected = slot.stand.id === selectedStandId;
+                    return (
+                      <button
+                        key={slot.stand.id}
+                        type="button"
+                        data-testid={`fighter-stand-slot-${slot.stand.id}`}
+                        data-locked={slot.unlocked ? 'false' : 'true'}
+                        onClick={() => {
+                          playUiTick();
+                          if (!slot.unlocked) {
+                            setLockNotice(slot.lockHint);
+                            return;
+                          }
+                          setLockNotice(null);
+                          setSelectedStandId(slot.stand.id);
+                        }}
+                        className={`relative p-2.5 border-2 text-left transition-colors cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-[#1e293b] border-[#facc15] shadow-[4px_4px_0px_#e11d48]'
+                            : slot.unlocked
+                              ? 'bg-[#090b12] hover:bg-[#161c2c] border-[#334155]'
+                              : 'bg-[#090b12] border-[#1e293b] opacity-65'
+                        }`}
+                      >
+                        <div className="relative h-20 w-full bg-[#111521] border border-[#1e293b] mb-2 overflow-hidden">
+                          <div
+                            className={
+                              slot.unlocked ? 'w-full h-full' : 'w-full h-full grayscale opacity-40'
+                            }
+                          >
+                            <StandArtwork standId={slot.stand.id} size="sm" />
+                          </div>
+                          {!slot.unlocked && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-[#090b12]/55">
+                              <Lock className="w-5 h-5 text-[#94a3b8]" />
+                            </div>
+                          )}
+                          {slot.isCurrentRunStand && (
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-[#e11d48] text-[#ffffff] font-mono text-[9px] font-bold uppercase">
+                              RUN
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div
+                            className="font-display text-[15px] font-extrabold uppercase leading-tight"
+                            style={{
+                              color: slot.unlocked
+                                ? slot.stand.accentColor
+                                : '#64748b',
+                            }}
+                          >
+                            {slot.stand.name}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] text-[#94a3b8] truncate">
+                            {slot.unlocked ? slot.moveProfile.specialName : 'LOCKED'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Steel Ball Run 6 Stands */}
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h4 className="font-mono text-xs font-bold uppercase tracking-widest text-[#22c55e]">
+                  Steel Ball Run Stands (7–12)
+                </h4>
+                <span className="font-mono text-[11px] text-[#86efac]">
+                  {rosterTier === 'all_12'
+                    ? 'All 6 SBR Stands unlocked!'
+                    : 'Clear story WITH Steel Ball to unlock'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {rosterSlots
+                  .filter((slot) => slot.isSbr)
+                  .map((slot) => {
+                    const isSelected = slot.stand.id === selectedStandId;
+                    return (
+                      <button
+                        key={slot.stand.id}
+                        type="button"
+                        data-testid={`fighter-stand-slot-${slot.stand.id}`}
+                        data-locked={slot.unlocked ? 'false' : 'true'}
+                        onClick={() => {
+                          playUiTick();
+                          if (!slot.unlocked) {
+                            setLockNotice(slot.lockHint);
+                            return;
+                          }
+                          setLockNotice(null);
+                          setSelectedStandId(slot.stand.id);
+                        }}
+                        className={`relative p-2.5 border-2 text-left transition-colors cursor-pointer flex flex-col justify-between ${
+                          isSelected
+                            ? 'bg-[#1e293b] border-[#facc15] shadow-[4px_4px_0px_#22c55e]'
+                            : slot.unlocked
+                              ? 'bg-[#090b12] hover:bg-[#161c2c] border-[#334155]'
+                              : 'bg-[#090b12] border-[#1e293b] opacity-65'
+                        }`}
+                      >
+                        <div className="relative h-20 w-full bg-[#111521] border border-[#1e293b] mb-2 overflow-hidden">
+                          <div
+                            className={
+                              slot.unlocked ? 'w-full h-full' : 'w-full h-full grayscale opacity-40'
+                            }
+                          >
+                            <StandArtwork standId={slot.stand.id} size="sm" />
+                          </div>
+                          {!slot.unlocked && (
+                            <div className="absolute inset-0 flex items-center justify-center bg-[#090b12]/55">
+                              <Lock className="w-5 h-5 text-[#22c55e]" />
+                            </div>
+                          )}
+                          {slot.isCurrentRunStand && (
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 bg-[#22c55e] text-[#052e16] font-mono text-[9px] font-bold uppercase">
+                              RUN
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <div
+                            className="font-display text-[15px] font-extrabold uppercase leading-tight"
+                            style={{
+                              color: slot.unlocked
+                                ? slot.stand.accentColor
+                                : '#64748b',
+                            }}
+                          >
+                            {slot.stand.name}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[10px] text-[#94a3b8] truncate">
+                            {slot.unlocked ? slot.moveProfile.specialName : 'SBR LOCKED'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

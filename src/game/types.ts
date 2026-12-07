@@ -14,10 +14,12 @@ export type ChapterStage =
   | 'BATTLE_1'
   | 'CLINIC_ANNEX'
   | 'DR_BOWSER_PUZZLE'
+  | 'WARIOWARE_MEDLEY'
   | 'INTERMISSION'
   | 'PIANO_RHYTHM'
   | 'BOSS_INTRO'
   | 'BATTLE_2'
+  | 'BIRTHDAY_BAKERY'
   | 'FINALE';
 
 export type ElementType = 'phys' | 'elec' | 'fire' | 'almighty' | 'heal' | 'support';

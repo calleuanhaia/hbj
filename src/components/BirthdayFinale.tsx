@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, BookOpen, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles } from 'lucide-react';
+import { Award, BookHeart, BookOpen, Camera, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { getStandDefinition } from '../game/combatEngine';
 import { ALL_ENDING_IDS, ENDINGS } from '../game/endings';
@@ -13,6 +13,8 @@ interface BirthdayFinaleProps {
   stats: SocialStats;
   totalAllOuts: number;
   totalDamage: number;
+  albumCount?: number;
+  onOpenAlbum?: (tab?: 'album' | 'upload' | 'booth') => void;
   onOpenFicNote?: () => void;
   onPlayAgain: () => void;
 }
@@ -36,6 +38,8 @@ export function BirthdayFinale({
   stats,
   totalAllOuts,
   totalDamage,
+  albumCount = 0,
+  onOpenAlbum,
   onOpenFicNote,
   onPlayAgain,
 }: BirthdayFinaleProps) {
@@ -322,8 +326,52 @@ export function BirthdayFinale({
               </div>
             </div>
 
+            {/* Keepsake 20th Birthday Scrapbook Album + Photo Booth */}
+            {onOpenAlbum && (
+              <div className="mt-5 p-4 bg-[#2b191d] text-[#f8f6f0] border-2 border-[#f59e0b] flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#fda4af]">
+                    20th Birthday Keepsake · Real Photos &amp; Polaroids
+                  </p>
+                  <p className="font-display text-2xl font-extrabold uppercase tracking-wider text-[#f8f6f0]">
+                    The Chapter 20 Scrapbook Album
+                  </p>
+                  <p className="text-xs text-[#f1f5f9] leading-relaxed">
+                    Add your favorite real-life photos or snap Polaroids in the
+                    Photo Booth with House, Julia, and your Stand!
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="finale-open-booth"
+                    onClick={() => {
+                      playUiTick();
+                      onOpenAlbum('booth');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#e11d48] hover:bg-[#be123c] text-[#f8f6f0] font-display text-lg font-extrabold uppercase tracking-wider border border-[#f8f6f0] cursor-pointer whitespace-nowrap"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Photo Booth</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="finale-open-album"
+                    onClick={() => {
+                      playUiTick();
+                      onOpenAlbum('album');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#f59e0b] hover:bg-[#d97706] text-[#090a0f] font-display text-lg font-extrabold uppercase tracking-wider border border-[#f8f6f0] cursor-pointer whitespace-nowrap"
+                  >
+                    <BookHeart className="w-4 h-4" />
+                    <span>Album ({albumCount})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Post-Clear Bonus Reward: FIC NOTE Unlocked */}
-            <div className="mt-5 p-4 bg-[#090a0f] text-[#f8f6f0] border-2 border-[#f59e0b] flex flex-wrap items-center justify-between gap-4">
+            <div className="mt-4 p-4 bg-[#090a0f] text-[#f8f6f0] border-2 border-[#f59e0b] flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <p className="font-mono text-[11px] font-bold uppercase tracking-widest text-[#fde047]">
                   First-Clear Reward Unlocked · Title Screen

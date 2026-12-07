@@ -38,6 +38,7 @@ export const GAME_ASSETS = {
   // Dr. Bowser Medical Boss & Scribbled Hospital Title Clipboard
   drBowserDoc: resolveAssetUrl('src/assets/images/dr_bowser_doc_1796668444341.jpg'),
   drBowserScribble: resolveAssetUrl('src/assets/images/dr_bowser_scribble_1796668444390.jpg'),
+  cheatActivatedBanner: resolveAssetUrl('assets/cheat_activated_banner.png'),
 } as const;
 
 export type HouseSkinSlot =

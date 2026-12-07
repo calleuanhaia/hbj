@@ -1,5 +1,22 @@
-import { getStandDefinition } from './combatEngine';
-import { StandId } from './types';
+import {
+  DRAWABLE_STANDS,
+  getStandDefinition,
+  SBR_DRAWABLE_STANDS,
+} from './combatEngine';
+import { StandDefinition, StandId } from './types';
+
+export type FighterRosterUnlockTier = 'none' | 'classic_6' | 'all_12';
+
+export const FIGHTER_ROSTER_UNLOCK_KEY = 'larpersona_fighter_unlock_tier_v1';
+
+export interface FighterRosterSlot {
+  stand: StandDefinition;
+  isSbr: boolean;
+  unlocked: boolean;
+  isCurrentRunStand: boolean;
+  moveProfile: StandMoveProfile;
+  lockHint: string;
+}
 
 export const FIGHT_ARENA_WIDTH = 900;
 export const FIGHT_ARENA_HEIGHT = 440;
@@ -788,4 +805,102 @@ export function stepFighterFrame(
   }
 
   return { state, events };
+}
+
+export function mergeFighterRosterUnlockTier(
+  current: FighterRosterUnlockTier,
+  clearedWithSteelBall: boolean
+): FighterRosterUnlockTier {
+  if (current === 'all_12' || clearedWithSteelBall) {
+    return 'all_12';
+  }
+  return 'classic_6';
+}
+
+export function loadFighterRosterUnlock(): FighterRosterUnlockTier {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return 'none';
+  }
+  try {
+    const raw = window.localStorage.getItem(FIGHTER_ROSTER_UNLOCK_KEY);
+    if (raw === 'classic_6' || raw === 'all_12') {
+      return raw;
+    }
+    return 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+export function saveFighterRosterUnlock(
+  clearedWithSteelBall: boolean
+): FighterRosterUnlockTier {
+  const current = loadFighterRosterUnlock();
+  const next = mergeFighterRosterUnlockTier(current, clearedWithSteelBall);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(FIGHTER_ROSTER_UNLOCK_KEY, next);
+    } catch {
+      // Ignore storage quota / privacy mode errors cleanly
+    }
+  }
+  return next;
+}
+
+export function isStandSelectUnlocked(
+  tier: FighterRosterUnlockTier,
+  isArcadeMode = true
+): boolean {
+  if (!isArcadeMode) {
+    return false;
+  }
+  return tier === 'classic_6' || tier === 'all_12';
+}
+
+export function getFighterRosterSlots(
+  tier: FighterRosterUnlockTier,
+  currentRunStandId: StandId
+): FighterRosterSlot[] {
+  const all12: Array<{ stand: StandDefinition; isSbr: boolean }> = [
+    ...DRAWABLE_STANDS.map((stand) => ({ stand, isSbr: false })),
+    ...SBR_DRAWABLE_STANDS.map((stand) => ({ stand, isSbr: true })),
+  ];
+
+  const normalizedRunBase: StandId =
+    currentRunStandId === 'gold_experience_requiem'
+      ? 'gold_experience'
+      : currentRunStandId === 'tusk_act_4'
+        ? 'tusk'
+        : currentRunStandId === 'd4c_love_train'
+          ? 'd4c'
+          : currentRunStandId;
+
+  return all12.map(({ stand, isSbr }) => {
+    const isCurrentRunStand = stand.id === normalizedRunBase;
+    const unlocked =
+      tier === 'all_12' ||
+      (tier === 'classic_6' && !isSbr) ||
+      isCurrentRunStand;
+
+    let lockHint = 'Unlocked!';
+    if (!unlocked) {
+      if (isSbr) {
+        lockHint =
+          tier === 'classic_6'
+            ? 'Clear the story WITH the Steel Ball to unlock all 6 SBR Stands!'
+            : 'Clear the story WITH the Steel Ball to unlock all 12 Stands!';
+      } else {
+        lockHint = 'Beat the story once to unlock all 6 Classic Stands!';
+      }
+    }
+
+    return {
+      stand,
+      isSbr,
+      unlocked,
+      isCurrentRunStand,
+      moveProfile: getStandFighterMoves(stand.id),
+      lockHint,
+    };
+  });
 }

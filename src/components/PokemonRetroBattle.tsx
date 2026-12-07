@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Disc, Repeat, ShieldAlert, Sparkles, Swords } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import {
-  playAllOutAttack,
+  playCheatActivatedSfx,
   playEnemyHit,
   playHeal,
   playLevelUp,
   playUiTick,
   playWeaknessHit,
+  preloadCheatActivatedAudio,
 } from '../game/audio';
 import {
   activateCjKurwaCheat,
@@ -65,6 +66,7 @@ export function PokemonRetroBattle({
   const [showSwitchMenu, setShowSwitchMenu] = useState(false);
   const [cheatInput, setCheatInput] = useState('');
   const [cheatFlash, setCheatFlash] = useState(false);
+  const [showCheatBanner, setShowCheatBanner] = useState(false);
   const [bowserCheatTaunt, setBowserCheatTaunt] = useState<string | null>(null);
   const [turnAnimPhase, setTurnAnimPhase] = useState<
     'idle' | 'player_acting' | 'enemy_acting'
@@ -72,6 +74,8 @@ export function PokemonRetroBattle({
   const keyBufferRef = useRef('');
   const pendingMoveTimerRef = useRef<number | null>(null);
   const bowserTauntTimerRef = useRef<number | null>(null);
+  const cheatBannerTimerRef = useRef<number | null>(null);
+  const cheatFlashTimerRef = useRef<number | null>(null);
   const battleRef = useRef<PokemonBattleState>(battle);
   battleRef.current = battle;
 
@@ -92,12 +96,19 @@ export function PokemonRetroBattle({
   }, [unlockedCharacterIds]);
 
   useEffect(() => {
+    preloadCheatActivatedAudio();
     return () => {
       if (pendingMoveTimerRef.current !== null) {
         window.clearTimeout(pendingMoveTimerRef.current);
       }
       if (bowserTauntTimerRef.current !== null) {
         window.clearTimeout(bowserTauntTimerRef.current);
+      }
+      if (cheatBannerTimerRef.current !== null) {
+        window.clearTimeout(cheatBannerTimerRef.current);
+      }
+      if (cheatFlashTimerRef.current !== null) {
+        window.clearTimeout(cheatFlashTimerRef.current);
       }
     };
   }, []);
@@ -183,13 +194,25 @@ export function PokemonRetroBattle({
 
     if (res.activated) {
       setBattle(res.state);
-      playAllOutAttack();
-      playLevelUp();
       setBowserCheatTaunt(null);
-      setCheatFlash(true);
       setCheatInput('');
       keyBufferRef.current = '';
-      window.setTimeout(() => setCheatFlash(false), 1100);
+      playCheatActivatedSfx(() => {
+        setShowCheatBanner(true);
+        setCheatFlash(true);
+        if (cheatBannerTimerRef.current !== null) {
+          window.clearTimeout(cheatBannerTimerRef.current);
+        }
+        if (cheatFlashTimerRef.current !== null) {
+          window.clearTimeout(cheatFlashTimerRef.current);
+        }
+        cheatBannerTimerRef.current = window.setTimeout(() => {
+          setShowCheatBanner(false);
+        }, 3200);
+        cheatFlashTimerRef.current = window.setTimeout(() => {
+          setCheatFlash(false);
+        }, 700);
+      });
       return true;
     }
 
@@ -289,6 +312,21 @@ export function PokemonRetroBattle({
       `}</style>
 
       <div className="my-auto w-full max-w-4xl bg-[#0e131f] border-2 border-[#f8f6f0] shadow-[10px_10px_0px_#e11d48] overflow-hidden relative">
+        {/* GTA San Andreas "Cheat activated" HUD Banner (top-left, synced with single chime) */}
+        {showCheatBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="cj-cheat-activated-banner"
+            className="pointer-events-none fixed top-14 left-3 sm:top-16 sm:left-6 z-[60]"
+          >
+            <img
+              src={GAME_ASSETS.cheatActivatedBanner}
+              alt="Cheat activated"
+              className="w-[260px] sm:w-[360px] h-auto select-none drop-shadow-[0_4px_12px_rgba(0,0,0,0.65)]"
+            />
+          </div>
+        )}
         {/* Encounter Flash Overlay */}
         {battle.phase === 'intro_flash' && (
           <div

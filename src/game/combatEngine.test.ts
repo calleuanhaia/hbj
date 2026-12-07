@@ -59,7 +59,10 @@ import {
 } from './ficNote';
 import {
   createFighterState,
+  getFighterRosterSlots,
   getStandFighterMoves,
+  isStandSelectUnlocked,
+  mergeFighterRosterUnlockTier,
   stepFighterFrame,
 } from './fighterEngine';
 import {
@@ -904,6 +907,50 @@ test('Dr. Bowser pill puzzle moves, rotates with wall-kick, clears 4-in-a-row vi
   assert.equal(won.bowserHp, 0);
   assert.equal(won.status, 'victory');
 });
+
+test('Fighter Stand Select unlocks 6 Classic Stands on normal clear and all 12 Stands (including SBR) on Steel Ball clear without downgrading', () => {
+  // Tier transitions never downgrade
+  assert.equal(mergeFighterRosterUnlockTier('none', false), 'classic_6');
+  assert.equal(mergeFighterRosterUnlockTier('classic_6', false), 'classic_6');
+  assert.equal(mergeFighterRosterUnlockTier('classic_6', true), 'all_12');
+  assert.equal(mergeFighterRosterUnlockTier('none', true), 'all_12');
+  assert.equal(mergeFighterRosterUnlockTier('all_12', false), 'all_12');
+
+  assert.equal(isStandSelectUnlocked('none', true), false);
+  assert.equal(isStandSelectUnlocked('classic_6', true), true);
+  assert.equal(isStandSelectUnlocked('all_12', true), true);
+  // Story Mode strictly keeps the player's current Stand even after unlocking Arcade roster
+  assert.equal(isStandSelectUnlocked('classic_6', false), false);
+  assert.equal(isStandSelectUnlocked('all_12', false), false);
+
+  // Before clearing: only current run stand is playable
+  const noneSlots = getFighterRosterSlots('none', 'star_platinum');
+  assert.equal(noneSlots.length, 12);
+  assert.equal(noneSlots.filter((s) => s.unlocked).length, 1);
+  assert.equal(noneSlots[0].stand.id, 'star_platinum');
+  assert.equal(noneSlots[0].unlocked, true);
+
+  // Normal clear without Steel Ball: all 6 Classic Stands unlocked, all 6 SBR Stands locked
+  const classicSlots = getFighterRosterSlots('classic_6', 'star_platinum');
+  assert.equal(classicSlots.length, 12);
+  const classicUnlocked = classicSlots.filter((s) => s.unlocked);
+  const classicLocked = classicSlots.filter((s) => !s.unlocked);
+  assert.equal(classicUnlocked.length, 6);
+  assert.equal(classicUnlocked.every((s) => !s.isSbr), true);
+  assert.equal(classicLocked.length, 6);
+  assert.equal(classicLocked.every((s) => s.isSbr), true);
+  assert.ok(classicLocked[0].lockHint.includes('Steel Ball'));
+
+  // Clear WITH Steel Ball: all 12 Stands (6 Classic + 6 SBR) unlocked
+  const all12Slots = getFighterRosterSlots('all_12', 'star_platinum');
+  assert.equal(all12Slots.length, 12);
+  assert.equal(all12Slots.filter((s) => s.unlocked).length, 12);
+  assert.equal(all12Slots.filter((s) => s.isSbr && s.unlocked).length, 6);
+  assert.ok(all12Slots.some((s) => s.stand.id === 'tusk' && s.unlocked));
+  assert.ok(all12Slots.some((s) => s.stand.id === 'd4c' && s.unlocked));
+  assert.ok(all12Slots.some((s) => s.stand.id === 'the_world_sbr' && s.unlocked));
+});
+
 
 
 
