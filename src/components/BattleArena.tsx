@@ -21,6 +21,7 @@ import {
 } from '../game/combatEngine';
 import { BattleState, ElementType, SocialStats } from '../game/types';
 import {
+  finishStandCry,
   playAllOutAttack,
   playEnemyHit,
   playHeal,
@@ -28,6 +29,10 @@ import {
   playSlash,
   playUiTick,
   playWeaknessHit,
+  preloadStandCries,
+  startStandCryRush,
+  stopStandCry,
+  triggerStandCryHit,
 } from '../game/audio';
 
 interface BattleArenaProps {
@@ -111,6 +116,19 @@ export function BattleArena({
   const rushWord = getStandRushWord(activeStand.id);
 
   useEffect(() => {
+    preloadStandCries(activeStand.id);
+    return () => {
+      stopStandCry();
+    };
+  }, [activeStand.id]);
+
+  useEffect(() => {
+    if (isPaused || isInventoryOpen) {
+      stopStandCry();
+    }
+  }, [isPaused, isInventoryOpen]);
+
+  useEffect(() => {
     return () => {
       if (actionTimerRef.current !== null) {
         window.clearTimeout(actionTimerRef.current);
@@ -185,6 +203,7 @@ export function BattleArena({
         if (!prev.active || prev.phase !== 'mashing') return prev;
         const nextTime = prev.timeLeftMs - 50;
         if (nextTime <= 0) {
+          finishStandCry(activeStand.id, true);
           playAllOutAttack();
           return { ...prev, timeLeftMs: 0, phase: 'finisher' };
         }
@@ -193,7 +212,7 @@ export function BattleArena({
     }, 50);
 
     return () => window.clearInterval(interval);
-  }, [rushState.active, rushState.phase, isPaused, isInventoryOpen]);
+  }, [rushState.active, rushState.phase, isPaused, isInventoryOpen, activeStand.id]);
 
   // Brief finisher beat ("SHOW'S OVER!!") before applying burst damage
   useEffect(() => {
@@ -217,12 +236,15 @@ export function BattleArena({
     const next = executePlayerSkill(battle, skillId, stats);
     if (skill.element === 'heal') {
       playHeal();
-    } else if (next.oneMore) {
-      playWeaknessHit();
-      triggerEnemyHitShake();
     } else {
-      playSlash();
-      triggerEnemyHitShake();
+      triggerStandCryHit(activeStand.id);
+      if (next.oneMore) {
+        playWeaknessHit();
+        triggerEnemyHitShake();
+      } else {
+        playSlash();
+        triggerEnemyHitShake();
+      }
     }
     onUpdateBattle(next);
     if (next.outcome !== 'ongoing') {
@@ -280,6 +302,7 @@ export function BattleArena({
   const handleAllOutAttack = () => {
     if (!isPlayerTurn || isInventoryOpen || !battle.enemy.isDown || rushState.active) return;
     playUiTick();
+    startStandCryRush(activeStand.id);
     rushHitsRef.current = 1;
     const initialStampId = stampSeqRef.current++;
     setRushState({

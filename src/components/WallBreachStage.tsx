@@ -11,6 +11,7 @@ import {
   Swords,
 } from 'lucide-react';
 import {
+  finishStandCry,
   playAllOutAttack,
   playEnemyHit,
   playHeal,
@@ -18,6 +19,10 @@ import {
   playSlash,
   playUiTick,
   playWeaknessHit,
+  preloadStandCries,
+  startStandCryRush,
+  stopStandCry,
+  triggerStandCryHit,
 } from '../game/audio';
 import { StandId } from '../game/types';
 import {
@@ -87,7 +92,17 @@ export function WallBreachStage({
     setIsDraggingZipper(false);
     setD4cMoveDir(0);
     setProjectileFlash(null);
+    preloadStandCries(standId);
+    return () => {
+      stopStandCry();
+    };
   }, [material, standId]);
+
+  useEffect(() => {
+    if (isBlocked) {
+      stopStandCry();
+    }
+  }, [isBlocked]);
 
   const meta = useMemo(
     () => getWallMechanicMeta(state.mechanic, state.material, state.standId),
@@ -172,9 +187,11 @@ export function WallBreachStage({
     setState((prev) => {
       const next = triggerMagicianPulse(prev);
       if (next.completed && !prev.completed) {
+        finishStandCry(prev.standId, true);
         playAllOutAttack();
         playLevelUp();
       } else if (next.heat > prev.heat) {
+        triggerStandCryHit(prev.standId);
         playWeaknessHit();
         triggerShake();
       } else if (next !== prev) {
@@ -274,10 +291,14 @@ export function WallBreachStage({
             const next = applyClickRushHit(prev, scatterX, scatterY);
             triggerShake();
             if (next.completed && !prev.completed) {
+              finishStandCry(prev.standId, true);
               playAllOutAttack();
               playLevelUp();
             } else {
-              playSlash();
+              const hasCry = triggerStandCryHit(prev.standId);
+              if (!hasCry) {
+                playSlash();
+              }
             }
             return next;
           });
@@ -310,14 +331,17 @@ export function WallBreachStage({
         } else if (state.mechanic === 'zipper_drag') {
           setState((prev) => {
             if (!prev.zipperPlaced) {
+              triggerStandCryHit(prev.standId);
               playSlash();
               return placeStickyZipper(prev, 50, 20);
             }
             const next = updateZipperDrag(prev, prev.zipperProgress + 20);
             if (next.completed && !prev.completed) {
+              finishStandCry(prev.standId, true);
               playAllOutAttack();
               playLevelUp();
             } else {
+              triggerStandCryHit(prev.standId);
               playSlash();
             }
             return next;
@@ -391,10 +415,14 @@ export function WallBreachStage({
         const next = applyClickRushHit(prev, xPct, yPct);
         triggerShake();
         if (next.completed && !prev.completed) {
+          finishStandCry(prev.standId, true);
           playAllOutAttack();
           playLevelUp();
         } else {
-          playSlash();
+          const hasCry = triggerStandCryHit(prev.standId);
+          if (!hasCry) {
+            playSlash();
+          }
         }
         return next;
       });
@@ -409,6 +437,7 @@ export function WallBreachStage({
     if (state.mechanic === 'chariot_draw') {
       e.currentTarget.setPointerCapture(e.pointerId);
       setIsDrawing(true);
+      triggerStandCryHit(state.standId);
       playSlash();
       setState((prev) => startChariotStroke(prev, { xPct, yPct }));
       return;
@@ -444,17 +473,20 @@ export function WallBreachStage({
 
     if (state.mechanic === 'zipper_drag') {
       if (!state.zipperPlaced) {
+        triggerStandCryHit(state.standId);
         playSlash();
         setState((prev) => placeStickyZipper(prev, 50, 22));
       } else {
         e.currentTarget.setPointerCapture(e.pointerId);
         setIsDraggingZipper(true);
+        startStandCryRush(state.standId);
         // Map yPct 16..86 -> progress 0..100
         const pct = Math.max(0, Math.min(100, ((yPct - 16) / 70) * 100));
         if (pct > state.zipperProgress) {
           setState((prev) => {
             const next = updateZipperDrag(prev, pct);
             if (next.completed && !prev.completed) {
+              finishStandCry(prev.standId, true);
               playAllOutAttack();
               playLevelUp();
             }
@@ -500,11 +532,13 @@ export function WallBreachStage({
       setState((prev) => {
         const next = extendChariotStroke(prev, { xPct, yPct });
         if (next.completed && !prev.completed) {
+          finishStandCry(prev.standId, true);
           playAllOutAttack();
           playLevelUp();
         } else if (
           next.chariotVisitedSectors.length > prev.chariotVisitedSectors.length
         ) {
+          startStandCryRush(prev.standId);
           playWeaknessHit();
         }
         return next;
@@ -518,6 +552,7 @@ export function WallBreachStage({
         if (pct <= prev.zipperProgress) return prev;
         const next = updateZipperDrag(prev, pct);
         if (next.completed && !prev.completed) {
+          finishStandCry(prev.standId, true);
           playAllOutAttack();
           playLevelUp();
         } else if (
@@ -533,7 +568,11 @@ export function WallBreachStage({
 
   const handleWallPointerUp = () => {
     if (isDrawing && state.mechanic === 'chariot_draw' && !state.completed) {
+      finishStandCry(state.standId, false);
       setState((prev) => finishChariotStroke(prev));
+    }
+    if (isDraggingZipper && state.mechanic === 'zipper_drag' && !state.completed) {
+      finishStandCry(state.standId, false);
     }
     setIsDrawing(false);
     setIsDraggingZipper(false);
@@ -1483,14 +1522,17 @@ export function WallBreachStage({
                   e.currentTarget.blur();
                   setState((prev) => {
                     if (!prev.zipperPlaced) {
+                      triggerStandCryHit(prev.standId);
                       playSlash();
                       return placeStickyZipper(prev, 50, 20);
                     }
                     const next = updateZipperDrag(prev, prev.zipperProgress + 25);
                     if (next.completed && !prev.completed) {
+                      finishStandCry(prev.standId, true);
                       playAllOutAttack();
                       playLevelUp();
                     } else {
+                      triggerStandCryHit(prev.standId);
                       playSlash();
                     }
                     return next;

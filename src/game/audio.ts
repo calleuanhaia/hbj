@@ -1,4 +1,15 @@
 import { resolveAssetUrl } from './assetUrl';
+import {
+  beginExplicitStandRush,
+  createStandCryTracker,
+  finishStandCryRush,
+  getStandCryAssets,
+  registerStandCryHit,
+  resolveStandCryBankKey,
+  StandCryClipKind,
+  StandCryTracker,
+} from './standCryEngine';
+import { StandId } from './types';
 
 let audioCtx: AudioContext | null = null;
 let isMuted = false;
@@ -24,6 +35,9 @@ function getCtx(): AudioContext | null {
 
 export function setAudioMuted(muted: boolean): void {
   isMuted = muted;
+  if (muted) {
+    stopStandCry();
+  }
 }
 
 export function getAudioMuted(): boolean {
@@ -289,3 +303,344 @@ export function playStickerPopSfx(): void {
   playTone(540, 0.05, 'sine', 0.06, 0);
   playTone(790, 0.07, 'triangle', 0.06, 0.03);
 }
+
+// ================= STAND CRIES (6 CLASSIC NON-SBR STANDS) =================
+
+const standAudioBuffers = new Map<string, AudioBuffer>();
+const standBufferPromises = new Map<string, Promise<AudioBuffer | null>>();
+const standAudioEls = new Map<string, HTMLAudioElement>();
+
+let cryTracker: StandCryTracker = createStandCryTracker();
+let activeCryStopFn: (() => void) | null = null;
+let activeRushStopFn: (() => void) | null = null;
+let rushIdleTimer: number | null = null;
+let magicianRushInterval: number | null = null;
+
+function clearRushIdleTimer(): void {
+  if (typeof window !== 'undefined' && rushIdleTimer !== null) {
+    window.clearTimeout(rushIdleTimer);
+    rushIdleTimer = null;
+  }
+}
+
+function stopActiveSingleCry(): void {
+  if (activeCryStopFn) {
+    const fn = activeCryStopFn;
+    activeCryStopFn = null;
+    fn();
+  }
+}
+
+function stopActiveRushCry(): void {
+  if (typeof window !== 'undefined' && magicianRushInterval !== null) {
+    window.clearInterval(magicianRushInterval);
+    magicianRushInterval = null;
+  }
+  if (activeRushStopFn) {
+    const fn = activeRushStopFn;
+    activeRushStopFn = null;
+    fn();
+  }
+}
+
+function loadStandClip(relPath: string): void {
+  if (typeof window === 'undefined') return;
+  const url = resolveAssetUrl(relPath);
+
+  if (!standAudioEls.has(relPath)) {
+    const el = new Audio(url);
+    el.preload = 'auto';
+    el.volume = 0.85;
+    standAudioEls.set(relPath, el);
+  }
+
+  if (
+    audioCtx &&
+    audioCtx.state === 'running' &&
+    !standAudioBuffers.has(relPath) &&
+    !standBufferPromises.has(relPath) &&
+    window.fetch
+  ) {
+    const ctx = audioCtx;
+    const promise = window
+      .fetch(url)
+      .then((res) => res.arrayBuffer())
+      .then((buf) => ctx.decodeAudioData(buf))
+      .then((decoded) => {
+        standAudioBuffers.set(relPath, decoded);
+        return decoded;
+      })
+      .catch(() => null);
+    standBufferPromises.set(relPath, promise);
+  }
+}
+
+export function preloadStandCries(standId: StandId): void {
+  if (typeof window === 'undefined') return;
+  const bankKey = resolveStandCryBankKey(standId);
+  if (!bankKey) return;
+  const assets = getStandCryAssets(bankKey);
+  if (assets.type !== 'audio_files') return;
+  if (assets.single) loadStandClip(assets.single);
+  if (assets.rush) loadStandClip(assets.rush);
+  if (assets.finisher) loadStandClip(assets.finisher);
+}
+
+function playMagicianFireSynth(kind: StandCryClipKind): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const fireBurst = (duration: number, gainPeak: number, baseFreq: number) => {
+    try {
+      const sampleCount = Math.floor(ctx.sampleRate * duration);
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i += 1) {
+        const t = i / sampleCount;
+        const env = Math.sin(t * Math.PI) * (1 - t * 0.35);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(baseFreq, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(
+        baseFreq * 1.9,
+        ctx.currentTime + duration * 0.45
+      );
+      filter.frequency.exponentialRampToValueAtTime(
+        baseFreq * 0.65,
+        ctx.currentTime + duration
+      );
+      filter.Q.value = 1.4;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(gainPeak, ctx.currentTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(ctx.currentTime);
+      noise.stop(ctx.currentTime + duration + 0.03);
+    } catch {
+      playTone(baseFreq, duration, 'sawtooth', gainPeak * 0.4);
+    }
+  };
+
+  if (kind === 'single') {
+    stopActiveSingleCry();
+    fireBurst(0.28, 0.2, 650);
+    playTone(440, 0.14, 'sawtooth', 0.055, 0);
+  } else if (kind === 'rush') {
+    stopActiveSingleCry();
+    stopActiveRushCry();
+    fireBurst(0.26, 0.16, 760);
+    if (typeof window !== 'undefined') {
+      magicianRushInterval = window.setInterval(() => {
+        if (isMuted) {
+          stopActiveRushCry();
+          return;
+        }
+        fireBurst(0.26, 0.15, 760);
+        playTone(520, 0.11, 'sawtooth', 0.035, 0);
+      }, 210);
+    }
+  } else {
+    stopActiveRushCry();
+    stopActiveSingleCry();
+    fireBurst(0.65, 0.28, 520);
+    playTone(330, 0.25, 'sawtooth', 0.08, 0);
+    playTone(659.25, 0.35, 'triangle', 0.075, 0.08);
+  }
+}
+
+function playDecodedOrElClip(
+  relPath: string,
+  loop: boolean,
+  volume: number
+): () => void {
+  const ctx = getCtx();
+  const decoded = standAudioBuffers.get(relPath);
+
+  if (ctx && decoded) {
+    try {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = decoded;
+      source.loop = loop;
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(now);
+
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        try {
+          const stopAt = ctx.currentTime;
+          gain.gain.cancelScheduledValues(stopAt);
+          gain.gain.setValueAtTime(gain.gain.value, stopAt);
+          gain.gain.linearRampToValueAtTime(0.0001, stopAt + 0.045);
+          source.stop(stopAt + 0.055);
+        } catch {
+          // Ignore already stopped Web Audio node
+        }
+      };
+      source.onended = () => {
+        stopped = true;
+      };
+      return stop;
+    } catch {
+      // Fall back to HTMLAudioElement cleanly
+    }
+  }
+
+  loadStandClip(relPath);
+  const baseEl = standAudioEls.get(relPath);
+  if (!baseEl || typeof window === 'undefined') {
+    return () => {};
+  }
+
+  const playEl = loop ? baseEl : (baseEl.cloneNode(true) as HTMLAudioElement);
+  playEl.loop = loop;
+  playEl.volume = volume;
+  playEl.currentTime = 0;
+  playEl.play().catch(() => {});
+
+  return () => {
+    try {
+      playEl.pause();
+      playEl.currentTime = 0;
+    } catch {
+      // Ignore media teardown errors
+    }
+  };
+}
+
+function playStandClip(
+  standId: StandId,
+  kind: StandCryClipKind
+): void {
+  if (typeof window === 'undefined' || isMuted) return;
+  const bankKey = resolveStandCryBankKey(standId);
+  if (!bankKey) return;
+
+  const assets = getStandCryAssets(bankKey);
+  if (assets.type === 'synth_fire') {
+    playMagicianFireSynth(kind);
+    return;
+  }
+
+  const relPath =
+    kind === 'single'
+      ? assets.single
+      : kind === 'rush'
+        ? assets.rush
+        : assets.finisher;
+  if (!relPath) return;
+
+  if (kind === 'single') {
+    stopActiveSingleCry();
+    activeCryStopFn = playDecodedOrElClip(relPath, false, 0.85);
+  } else if (kind === 'rush') {
+    stopActiveSingleCry();
+    stopActiveRushCry();
+    activeRushStopFn = playDecodedOrElClip(relPath, true, 0.78);
+  } else {
+    stopActiveRushCry();
+    stopActiveSingleCry();
+    activeCryStopFn = playDecodedOrElClip(relPath, false, 0.92);
+  }
+}
+
+export function triggerStandCryHit(standId: StandId): boolean {
+  if (isMuted) return false;
+  const nowMs =
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const transition = registerStandCryHit(cryTracker, standId, nowMs);
+  cryTracker = transition.tracker;
+
+  if (transition.action === 'none') {
+    return false;
+  }
+
+  preloadStandCries(standId);
+  clearRushIdleTimer();
+
+  if (transition.action === 'play_single') {
+    stopActiveRushCry();
+    playStandClip(standId, 'single');
+  } else if (transition.action === 'start_rush') {
+    playStandClip(standId, 'rush');
+  }
+
+  if (
+    transition.scheduleFinisherAfterMs !== null &&
+    typeof window !== 'undefined'
+  ) {
+    const activeStand = standId;
+    rushIdleTimer = window.setTimeout(() => {
+      rushIdleTimer = null;
+      const fin = finishStandCryRush(cryTracker, activeStand);
+      cryTracker = fin.tracker;
+      if (fin.action === 'play_finisher') {
+        playStandClip(activeStand, 'finisher');
+      }
+    }, transition.scheduleFinisherAfterMs);
+  }
+
+  return true;
+}
+
+export function startStandCryRush(standId: StandId): boolean {
+  if (isMuted) return false;
+  const nowMs =
+    typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const transition = beginExplicitStandRush(standId, nowMs, cryTracker);
+  cryTracker = transition.tracker;
+  if (transition.action === 'none') {
+    return false;
+  }
+  preloadStandCries(standId);
+  clearRushIdleTimer();
+  if (transition.action === 'start_rush') {
+    playStandClip(standId, 'rush');
+  }
+  return true;
+}
+
+export function finishStandCry(
+  standId: StandId,
+  forceFinisherIfIdle = true
+): boolean {
+  clearRushIdleTimer();
+  const transition = finishStandCryRush(
+    cryTracker,
+    standId,
+    forceFinisherIfIdle
+  );
+  cryTracker = transition.tracker;
+  stopActiveRushCry();
+  if (transition.action === 'play_finisher' && !isMuted) {
+    preloadStandCries(standId);
+    playStandClip(standId, 'finisher');
+    return true;
+  }
+  return false;
+}
+
+export function stopStandCry(): void {
+  clearRushIdleTimer();
+  cryTracker = createStandCryTracker();
+  stopActiveRushCry();
+  stopActiveSingleCry();
+}
+

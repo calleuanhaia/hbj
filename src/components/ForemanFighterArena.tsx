@@ -14,6 +14,7 @@ import {
 import { AssetImage, GAME_ASSETS, getHouseAsset } from './AssetImage';
 import { StandArtwork } from './StandArtwork';
 import {
+  finishStandCry,
   playAllOutAttack,
   playEnemyHit,
   playLevelUp,
@@ -21,6 +22,10 @@ import {
   playToBeContinuedChime,
   playUiTick,
   playWeaknessHit,
+  preloadStandCries,
+  startStandCryRush,
+  stopStandCry,
+  triggerStandCryHit,
 } from '../game/audio';
 import {
   createFighterState,
@@ -501,9 +506,34 @@ export function ForemanFighterArena({
   const stateRef = useRef<FighterState>(fightState);
   const blockedRef = useRef(isBlocked || isStandSelectOpen);
   const koTimestampRef = useRef<number>(0);
+  const cryTimerRef = useRef<number | null>(null);
 
   stateRef.current = fightState;
   blockedRef.current = isBlocked || isStandSelectOpen;
+
+  useEffect(() => {
+    preloadStandCries(selectedStandId);
+  }, [selectedStandId]);
+
+  useEffect(() => {
+    if (isBlocked || isStandSelectOpen) {
+      if (cryTimerRef.current !== null) {
+        window.clearTimeout(cryTimerRef.current);
+        cryTimerRef.current = null;
+      }
+      stopStandCry();
+    }
+  }, [isBlocked, isStandSelectOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (cryTimerRef.current !== null) {
+        window.clearTimeout(cryTimerRef.current);
+        cryTimerRef.current = null;
+      }
+      stopStandCry();
+    };
+  }, []);
 
   const rosterSlots = useMemo(
     () => getFighterRosterSlots(rosterTier, standId),
@@ -611,9 +641,41 @@ export function ForemanFighterArena({
         queuedTapRef.current = {};
 
         const { state: next, events } = stepFighterFrame(current, mergedInput, dt);
+        const lightStarted =
+          next.player.action === 'light' && current.player.action !== 'light';
         current = next;
         stateRef.current = next;
         setFightState(next);
+
+        if (next.round === 'julia_vs_foreman') {
+          if (events.superFired) {
+            if (cryTimerRef.current !== null) {
+              window.clearTimeout(cryTimerRef.current);
+            }
+            const activeStandForCry = next.standId;
+            startStandCryRush(activeStandForCry);
+            cryTimerRef.current = window.setTimeout(() => {
+              cryTimerRef.current = null;
+              finishStandCry(activeStandForCry, true);
+            }, 540);
+          } else if (events.specialFired) {
+            if (next.moveProfile.specialMode === 'rush') {
+              if (cryTimerRef.current !== null) {
+                window.clearTimeout(cryTimerRef.current);
+              }
+              const activeStandForCry = next.standId;
+              startStandCryRush(activeStandForCry);
+              cryTimerRef.current = window.setTimeout(() => {
+                cryTimerRef.current = null;
+                finishStandCry(activeStandForCry, true);
+              }, 390);
+            } else {
+              triggerStandCryHit(next.standId);
+            }
+          } else if (lightStarted) {
+            triggerStandCryHit(next.standId);
+          }
+        }
 
         if (events.superFired) {
           playAllOutAttack();
@@ -627,6 +689,11 @@ export function ForemanFighterArena({
 
         if (next.phase === 'round1_ko') {
           koTimestampRef.current = now;
+          if (cryTimerRef.current !== null) {
+            window.clearTimeout(cryTimerRef.current);
+            cryTimerRef.current = null;
+          }
+          finishStandCry(next.standId, false);
           setGrowBeat(0);
           setGrowFlash('purple');
           window.setTimeout(() => setGrowFlash(null), 420);
