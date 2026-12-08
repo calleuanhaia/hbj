@@ -64,13 +64,30 @@ test('Stone barrier is strictly harder than Glass barrier across mechanics', () 
   assert.ok(stoneChariot.chariotRequiredLength > glassChariot.chariotRequiredLength);
 });
 
-test('Click Rush breaks glass barrier within ~6-8 clicks', () => {
-  let state = createWallBreachState('glass', 'star_platinum');
-  for (let i = 0; i < 8; i += 1) {
-    state = applyClickRushHit(state, 50, 50);
+test('Click Rush breaks glass barrier in ~18-22 rapid punches and stone in ~42-55 punches', () => {
+  let glass = createWallBreachState('glass', 'star_platinum');
+  assert.equal(glass.maxIntegrity, 10000);
+  for (let i = 0; i < 10; i += 1) {
+    glass = applyClickRushHit(glass, 50, 50);
   }
-  assert.equal(state.completed, true);
-  assert.equal(state.integrity, 0);
+  assert.equal(glass.completed, false);
+  for (let i = 0; i < 12; i += 1) {
+    glass = applyClickRushHit(glass, 50, 50);
+  }
+  assert.equal(glass.completed, true);
+  assert.equal(glass.integrity, 0);
+
+  let stone = createWallBreachState('stone', 'star_platinum');
+  assert.equal(stone.maxIntegrity, 50000);
+  for (let i = 0; i < 25; i += 1) {
+    stone = applyClickRushHit(stone, 50, 50);
+  }
+  assert.equal(stone.completed, false);
+  for (let i = 0; i < 25; i += 1) {
+    stone = applyClickRushHit(stone, 50, 50);
+  }
+  assert.equal(stone.completed, true);
+  assert.equal(stone.integrity, 0);
 });
 
 test('Magician Red melts wall when striking inside the green zone', () => {
@@ -106,8 +123,8 @@ test('Silver Chariot and Sticky Fingers do not use wall HP while punch/ball/tusk
 
   const glassRush = createWallBreachState('glass', 'star_platinum');
   const stoneRush = createWallBreachState('stone', 'star_platinum');
-  assert.ok(glassRush.maxIntegrity >= 2000);
-  assert.ok(stoneRush.maxIntegrity >= 10000);
+  assert.ok(glassRush.maxIntegrity >= 10000);
+  assert.ok(stoneRush.maxIntegrity >= 50000);
 });
 
 test('Silver Chariot carves around the wall and completes only when connecting back to the starting point', () => {

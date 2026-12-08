@@ -268,8 +268,8 @@ export function createWallBreachState(
   const maxIntegrity =
     mechanic === 'click_rush'
       ? isGlass
-        ? 2500
-        : 10000
+        ? 10000
+        : 50000
       : mechanic === 'steel_ball'
         ? isGlass
           ? 3000
@@ -365,7 +365,7 @@ function appendStamp(
     variant,
   };
   return {
-    stamps: [...state.stamps.slice(-11), stamp],
+    stamps: [...state.stamps.slice(-17), stamp],
     nextStampId: state.nextStampId + 1,
   };
 }
@@ -378,17 +378,33 @@ export function applyClickRushHit(
 ): WallBreachState {
   if (state.completed || state.mechanic !== 'click_rush') return state;
 
-  const baseDamage =
+  const isTopBrawler =
     state.standId === 'gold_experience_requiem' ||
     state.standId === 'tusk_act_4' ||
     state.standId === 'star_platinum' ||
-    state.standId === 'the_world_sbr'
-      ? 480
-      : 420;
+    state.standId === 'the_world_sbr';
 
   const centerDist = Math.hypot(xPct - 50, yPct - 50);
-  const sweetBonus = centerDist <= 18 ? 190 : 0;
-  const damage = state.material === 'glass' ? baseDamage : baseDamage + sweetBonus;
+  const sweetSpot = centerDist <= 22;
+
+  const baseDamage =
+    state.material === 'glass'
+      ? isTopBrawler
+        ? 520
+        : 460
+      : isTopBrawler
+        ? 960
+        : 860;
+
+  const rushMomentum =
+    state.material === 'stone' && state.hitsCount >= 25
+      ? 160
+      : state.material === 'stone' && state.hitsCount >= 12
+        ? 80
+        : 0;
+
+  const sweetBonus = sweetSpot ? (state.material === 'glass' ? 60 : 210) : 0;
+  const damage = baseDamage + sweetBonus + rushMomentum;
   const nextIntegrity = Math.max(0, state.integrity - damage);
   const broken = nextIntegrity === 0;
 
@@ -408,21 +424,22 @@ export function applyClickRushHit(
     state,
     xPct,
     yPct,
-    sweetBonus > 0 && state.material === 'stone'
-      ? `CRIT ${cryToken} -${dmgFormatted}`
+    sweetSpot && state.material === 'stone'
+      ? `${cryToken} -${dmgFormatted}`
       : `${cryToken} -${dmgFormatted}`,
     'punch'
   );
 
+  const nextHits = state.hitsCount + 1;
   return {
     ...state,
     ...stampInfo,
     integrity: nextIntegrity,
-    hitsCount: state.hitsCount + 1,
+    hitsCount: nextHits,
     completed: broken,
     statusBanner: broken
       ? getWallMechanicMeta('click_rush', state.material, state.standId).victoryCry
-      : `${state.stand.name} slams for ${dmgFormatted} DMG! (${nextIntegrity.toLocaleString('en-US')} / ${state.maxIntegrity.toLocaleString('en-US')} left)`,
+      : `${nextHits}-HIT RUSH! ${cryToken} (${nextIntegrity.toLocaleString('en-US')} / ${state.maxIntegrity.toLocaleString('en-US')} left)`,
   };
 }
 

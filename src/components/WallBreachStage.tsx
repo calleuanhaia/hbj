@@ -265,10 +265,13 @@ export function WallBreachStage({
       }
 
       if (e.key === ' ' || e.key === 'Enter') {
+        if (e.repeat && state.mechanic === 'click_rush') return;
         e.preventDefault();
         if (state.mechanic === 'click_rush') {
           setState((prev) => {
-            const next = applyClickRushHit(prev, 50, 50);
+            const scatterX = 28 + ((prev.nextStampId * 29) % 44);
+            const scatterY = 26 + ((prev.nextStampId * 37) % 48);
+            const next = applyClickRushHit(prev, scatterX, scatterY);
             triggerShake();
             if (next.completed && !prev.completed) {
               playAllOutAttack();
@@ -1242,11 +1245,22 @@ export function WallBreachStage({
                   </div>
                 )}
 
-                {/* Center Prompt for Click Rush */}
+                {/* Center Prompt & Live Stand Rush Counter for Click Rush */}
                 {state.mechanic === 'click_rush' && state.hitsCount === 0 && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                     <div className="px-5 py-3 bg-[#090b10]/85 border-2 border-[#f59e0b] font-display text-2xl uppercase tracking-wider text-[#f8f6f0]">
-                      Click Rapidly to Smash!
+                      Mash Click / Spacebar to Unleash Stand Rush!
+                    </div>
+                  </div>
+                )}
+
+                {state.mechanic === 'click_rush' && state.hitsCount > 0 && (
+                  <div className="absolute top-3 right-3 z-10 pointer-events-none px-3 py-1.5 bg-[#090b10]/90 border-2 border-[#fde047] shadow-[4px_4px_0px_#e11d48]">
+                    <div className="font-display text-xl sm:text-2xl font-extrabold uppercase tracking-wider text-[#fde047] tabular-nums">
+                      {state.hitsCount}-HIT RUSH!
+                    </div>
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#f8f6f0]">
+                      {state.stand.battleCry}
                     </div>
                   </div>
                 )}
