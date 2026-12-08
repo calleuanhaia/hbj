@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, BookHeart, BookOpen, Camera, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles } from 'lucide-react';
+import { Award, BookHeart, BookOpen, Camera, CheckCircle2, Heart, Lock, MailOpen, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { ACHIEVEMENTS } from '../game/achievements';
 import { getStandDefinition } from '../game/combatEngine';
-import { ALL_ENDING_IDS, ENDINGS } from '../game/endings';
+import {
+  ALL_ENDING_IDS,
+  ENDING_CATEGORIES,
+  ENDINGS,
+  getEndingsByCategory,
+} from '../game/endings';
 import { EndingId, SocialStats, StandId } from '../game/types';
 import { playBirthdayFanfare, playUiTick } from '../game/audio';
 
@@ -14,8 +20,12 @@ interface BirthdayFinaleProps {
   totalAllOuts: number;
   totalDamage: number;
   albumCount?: number;
+  achievementsCount?: number;
+  achievementsTotal?: number;
   onOpenAlbum?: (tab?: 'album' | 'upload' | 'booth') => void;
   onOpenFicNote?: () => void;
+  onOpenEndings?: () => void;
+  onOpenAchievements?: () => void;
   onPlayAgain: () => void;
 }
 
@@ -39,8 +49,12 @@ export function BirthdayFinale({
   totalAllOuts,
   totalDamage,
   albumCount = 0,
+  achievementsCount = 0,
+  achievementsTotal = ACHIEVEMENTS.length,
   onOpenAlbum,
   onOpenFicNote,
+  onOpenEndings,
+  onOpenAchievements,
   onPlayAgain,
 }: BirthdayFinaleProps) {
   const [cardOpened, setCardOpened] = useState(false);
@@ -269,61 +283,108 @@ export function BirthdayFinale({
               </div>
             </div>
 
-            {/* Endings Discovered Tracker (4 Endings) */}
-            <div className="mt-5 p-4 bg-[#0e1016] text-[#f8f6f0] border-2 border-[#11131a]">
-              <div className="flex items-center justify-between gap-2 mb-3">
+            {/* Endings Discovered Tracker (10 Separated Endings across 3 Branches) */}
+            <div className="mt-5 p-4 bg-[#0e1016] text-[#f8f6f0] border-2 border-[#11131a] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-mono uppercase tracking-widest text-[#f59e0b]">
-                  Endings Discovered
+                  Endings Discovered · Separated Routes
                 </p>
-                <span className="text-xs font-mono font-bold text-[#4ade80]">
-                  {unlockedEndings.length} / {ALL_ENDING_IDS.length} Unlocked
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                {ALL_ENDING_IDS.map((id) => {
-                  const item = ENDINGS[id];
-                  const isUnlocked = unlockedEndings.includes(id);
-                  const isCurrent = id === endingId;
-                  return (
-                    <div
-                      key={id}
-                      className={`p-2.5 border ${
-                        isCurrent
-                          ? 'bg-[#1e2433] border-[#f59e0b]'
-                          : isUnlocked
-                          ? 'bg-[#141720] border-[#334155]'
-                          : 'bg-[#090b10] border-[#1e293b] opacity-75'
-                      }`}
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-mono font-bold text-[#4ade80] tabular-nums">
+                    {unlockedEndings.length} / {ALL_ENDING_IDS.length} Unlocked
+                  </span>
+                  {onOpenEndings && (
+                    <button
+                      type="button"
+                      data-testid="finale-open-endings"
+                      onClick={() => {
+                        playUiTick();
+                        onOpenEndings();
+                      }}
+                      className="px-2.5 py-1 bg-[#111927] hover:bg-[#1e293b] border border-[#38bdf8]/70 font-mono text-[11px] uppercase text-[#38bdf8] cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                        <span
-                          className="font-bold"
-                          style={{ color: isUnlocked ? item.accentColor : '#94a3b8' }}
-                        >
-                          {item.roman}
-                        </span>
-                        {isUnlocked ? (
-                          <span className="inline-flex items-center gap-1 text-[#4ade80]">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{isCurrent ? 'THIS RUN' : 'UNLOCKED'}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[#64748b]">
-                            <Lock className="w-3 h-3" />
-                            <span>LOCKED</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-semibold text-[#f8f6f0] mt-0.5">
-                        {isUnlocked ? item.title : '???'}
-                      </div>
-                      <div className="text-[11px] text-[#94a3b8] mt-0.5 leading-snug">
-                        {item.hint}
-                      </div>
-                    </div>
-                  );
-                })}
+                      Open Gallery
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {ENDING_CATEGORIES.map((category) => {
+                const groupItems = getEndingsByCategory(category.id);
+                const groupUnlocked = groupItems.filter((item) =>
+                  unlockedEndings.includes(item.id)
+                ).length;
+
+                return (
+                  <div
+                    key={category.id}
+                    data-testid={`finale-ending-group-${category.id}`}
+                    className="space-y-2"
+                  >
+                    <div
+                      className="flex items-center justify-between gap-2 border-l-4 pl-2.5 font-mono text-[11px] uppercase tracking-wider"
+                      style={{ borderColor: category.accentColor }}
+                    >
+                      <span
+                        className="font-bold"
+                        style={{ color: category.accentColor }}
+                      >
+                        {category.label}
+                      </span>
+                      <span className="text-[#94a3b8] tabular-nums">
+                        {groupUnlocked} / {groupItems.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                      {groupItems.map((item) => {
+                        const isUnlocked = unlockedEndings.includes(item.id);
+                        const isCurrent = item.id === endingId;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-2.5 border ${
+                              isCurrent
+                                ? 'bg-[#1e2433] border-[#f59e0b]'
+                                : isUnlocked
+                                ? 'bg-[#141720] border-[#334155]'
+                                : 'bg-[#090b10] border-[#1e293b] opacity-75'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                              <span
+                                className="font-bold"
+                                style={{
+                                  color: isUnlocked ? item.accentColor : '#94a3b8',
+                                }}
+                              >
+                                {item.roman}
+                              </span>
+                              {isUnlocked ? (
+                                <span className="inline-flex items-center gap-1 text-[#4ade80]">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{isCurrent ? 'THIS RUN' : 'UNLOCKED'}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[#64748b]">
+                                  <Lock className="w-3 h-3" />
+                                  <span>LOCKED</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-semibold text-[#f8f6f0] mt-0.5">
+                              {isUnlocked ? item.title : '???'}
+                            </div>
+                            <div className="text-[11px] text-[#94a3b8] mt-0.5 leading-snug">
+                              {item.hint}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Keepsake 20th Birthday Scrapbook Album + Photo Booth */}
@@ -405,18 +466,36 @@ export function BirthdayFinale({
               <span className="text-xs font-mono text-[#475569]">
                 Crafted with care for Julia’s Special Day
               </span>
-              <button
-                type="button"
-                data-start="true"
-                onClick={() => {
-                  playUiTick();
-                  onPlayAgain();
-                }}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-[#141720] hover:bg-[#e11d48] text-[#f8f6f0] font-display text-xl font-bold uppercase tracking-wider border-2 border-[#11131a] cursor-pointer transition-colors"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Play Again</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {onOpenAchievements && (
+                  <button
+                    type="button"
+                    data-testid="finale-open-achievements"
+                    onClick={() => {
+                      playUiTick();
+                      onOpenAchievements();
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-3 bg-[#1e2433] hover:bg-[#283044] text-[#facc15] font-display text-xl font-bold uppercase tracking-wider border-2 border-[#11131a] cursor-pointer transition-colors tabular-nums"
+                  >
+                    <Trophy className="w-4 h-4" />
+                    <span>
+                      Trophies ({achievementsCount}/{achievementsTotal})
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={() => {
+                    playUiTick();
+                    onPlayAgain();
+                  }}
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-[#141720] hover:bg-[#e11d48] text-[#f8f6f0] font-display text-xl font-bold uppercase tracking-wider border-2 border-[#11131a] cursor-pointer transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
+                </button>
+              </div>
             </div>
           </section>
         )}

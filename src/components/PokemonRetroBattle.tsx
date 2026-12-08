@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Disc, Repeat, ShieldAlert, Sparkles, Swords } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { unlockAchievement } from '../game/achievements';
 import {
   playCheatActivatedSfx,
   playEnemyHit,
@@ -193,6 +194,7 @@ export function PokemonRetroBattle({
     }
 
     if (res.activated) {
+      unlockAchievement('cj_secret_code');
       setBattle(res.state);
       setBowserCheatTaunt(null);
       setCheatInput('');

@@ -35,6 +35,7 @@ import {
   stopStandCry,
   triggerStandCryHit,
 } from '../game/audio';
+import { unlockAchievement } from '../game/achievements';
 import {
   applyTuckerAct,
   applyTuckerFightBarResult,
@@ -1215,6 +1216,9 @@ export function TuckerUndertaleBattle({
         const finalHp = sim.hp;
         const finalHits = sim.hitsTaken;
         simRef.current = null;
+        if (finalHp > 0 && finalHits === 0) {
+          unlockAchievement('unbroken_soul');
+        }
         setState((prev) => completeTuckerBulletWave(prev, finalHp, finalHits));
         return;
       }
@@ -1250,6 +1254,7 @@ export function TuckerUndertaleBattle({
             playStandNameCry(prev.standId);
             playWeaknessHit();
           } else {
+            unlockAchievement('alchemist_time_stop');
             finishStandCry(prev.standId, true);
             playAllOutAttack();
             playLevelUp();
@@ -1273,6 +1278,7 @@ export function TuckerUndertaleBattle({
       playZipperRipSfx();
       triggerShake();
       if (next.phase === 'STAND_FATE') {
+        unlockAchievement('alchemist_time_stop');
         finishStandCry('sticky_fingers', true);
         playAllOutAttack();
         playLevelUp();

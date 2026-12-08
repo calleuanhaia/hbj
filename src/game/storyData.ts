@@ -368,7 +368,7 @@ export const FINALE_INTRO_LINES: DialogueLine[] = [
         replyPortrait: 'house',
         replyText:
           '...I hate you so much right now. Wait—why did the summit stamp turn purple?! Fine, you unlocked the cursed Lupus birthday card. Go open it.',
-        rankUpLabel: 'SECRET ENDING IV UNLOCKED: IT WAS LUPUS?!',
+        rankUpLabel: 'SECRET ENDING IX UNLOCKED: IT WAS LUPUS?!',
       },
     ],
   },

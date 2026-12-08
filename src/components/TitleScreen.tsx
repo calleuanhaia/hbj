@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BookHeart, BookOpen, Gamepad2 } from 'lucide-react';
+import { Award, BookHeart, BookOpen, Gamepad2, Trophy } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
+import { ACHIEVEMENTS } from '../game/achievements';
 import { playUiTick } from '../game/audio';
+import { ALL_ENDING_IDS } from '../game/endings';
 
 interface TitleScreenProps {
   unlockedEndingsCount?: number;
@@ -11,9 +13,15 @@ interface TitleScreenProps {
   albumCount?: number;
   isAlbumOpen?: boolean;
   isArcadeOpen?: boolean;
+  isEndingsOpen?: boolean;
+  achievementsCount?: number;
+  achievementsTotal?: number;
+  isAchievementsOpen?: boolean;
   onOpenFicNote?: () => void;
   onOpenAlbum?: () => void;
   onOpenArcade?: () => void;
+  onOpenEndings?: () => void;
+  onOpenAchievements?: () => void;
   onStart: () => void;
 }
 
@@ -25,16 +33,29 @@ export function TitleScreen({
   albumCount = 0,
   isAlbumOpen = false,
   isArcadeOpen = false,
+  isEndingsOpen = false,
+  achievementsCount = 0,
+  achievementsTotal = ACHIEVEMENTS.length,
+  isAchievementsOpen = false,
   onOpenFicNote,
   onOpenAlbum,
   onOpenArcade,
+  onOpenEndings,
+  onOpenAchievements,
   onStart,
 }: TitleScreenProps) {
   const [showHowTo, setShowHowTo] = useState(false);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (isFicNoteOpen || isAlbumOpen || isArcadeOpen) return;
+      if (
+        isFicNoteOpen ||
+        isAlbumOpen ||
+        isArcadeOpen ||
+        isEndingsOpen ||
+        isAchievementsOpen
+      )
+        return;
       if (showHowTo && e.key === 'Escape') {
         e.preventDefault();
         setShowHowTo(false);
@@ -48,7 +69,15 @@ export function TitleScreen({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onStart, showHowTo, isFicNoteOpen, isAlbumOpen, isArcadeOpen]);
+  }, [
+    onStart,
+    showHowTo,
+    isFicNoteOpen,
+    isAlbumOpen,
+    isArcadeOpen,
+    isEndingsOpen,
+    isAchievementsOpen,
+  ]);
 
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-[#0e1016] text-[#f8f6f0] flex items-center">
@@ -77,8 +106,8 @@ export function TitleScreen({
             Birthday Special Edition · Princeton-Plainsboro Summit
           </p>
           {unlockedEndingsCount > 0 && (
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#4ade80]">
-              Endings Unlocked: {unlockedEndingsCount} / 4
+            <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#4ade80] tabular-nums">
+              Endings Unlocked: {unlockedEndingsCount} / {ALL_ENDING_IDS.length}
               {ficNoteUnlocked ? ' · Fic Note Unlocked' : ''}
             </span>
           )}
@@ -147,7 +176,7 @@ export function TitleScreen({
             <span className="font-semibold text-[#f8f6f0]">Julia</span> and{' '}
             <span className="font-semibold text-[#f59e0b]">Dr. Gregory House</span>{' '}
             spin a 6-Stand Arrow Lottery, manage a Resident Evil supply case,
-            and climb Mt. Differential toward 4 unlockable endings.
+            and climb Mt. Differential toward {ALL_ENDING_IDS.length} unlockable endings.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -208,6 +237,40 @@ export function TitleScreen({
                 <BookOpen className="w-5 h-5" />
                 <span>
                   Fic Note{ficNoteCount > 0 ? ` (${ficNoteCount})` : ''}
+                </span>
+              </button>
+            )}
+
+            {onOpenEndings && (
+              <button
+                type="button"
+                data-testid="open-endings-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenEndings();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#111927] hover:bg-[#1a253a] text-[#38bdf8] font-display text-xl font-bold tracking-wider uppercase border border-[#38bdf8]/65 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0 tabular-nums"
+              >
+                <Award className="w-5 h-5" />
+                <span>
+                  Endings ({unlockedEndingsCount}/{ALL_ENDING_IDS.length})
+                </span>
+              </button>
+            )}
+
+            {onOpenAchievements && (
+              <button
+                type="button"
+                data-testid="open-achievements-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenAchievements();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#151824] hover:bg-[#1f2437] text-[#facc15] font-display text-xl font-bold tracking-wider uppercase border border-[#facc15]/70 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0 tabular-nums"
+              >
+                <Trophy className="w-5 h-5" />
+                <span>
+                  Trophies ({achievementsCount}/{achievementsTotal})
                 </span>
               </button>
             )}

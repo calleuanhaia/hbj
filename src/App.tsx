@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AchievementsModal } from './components/AchievementsModal';
+import { AchievementToast } from './components/AchievementToast';
 import { ArcadeGameId, ArcadeReplayModal } from './components/ArcadeReplayModal';
 import { GAME_ASSETS } from './components/AssetImage';
 import { BattleArena } from './components/BattleArena';
@@ -8,6 +10,7 @@ import { BirthdayFinale } from './components/BirthdayFinale';
 import { ClinicAnnexExplore } from './components/ClinicAnnexExplore';
 import { DialogueScene } from './components/DialogueScene';
 import { DrBowserPuzzle } from './components/DrBowserPuzzle';
+import { EndingsModal } from './components/EndingsModal';
 import { FicNoteModal } from './components/FicNoteModal';
 import { ForemanFighterArena } from './components/ForemanFighterArena';
 import { ForemanTrialScene } from './components/ForemanTrialScene';
@@ -60,7 +63,19 @@ import {
 } from './game/albumStorage';
 import { mergeBuiltinAlbumDefaults } from './game/albumBuiltinDefaults';
 import {
+  ACHIEVEMENT_EVENT_NAME,
+  ACHIEVEMENT_MAP,
+  ACHIEVEMENTS,
+  AchievementDefinition,
+  AchievementId,
+  loadUnlockedAchievements,
+  resetUnlockedAchievements,
+  unlockAchievement,
+  UnlockedAchievementMap,
+} from './game/achievements';
+import {
   getAudioMuted,
+  playAchievementSfx,
   playAllOutAttack,
   playHeal,
   playLevelUp,
@@ -77,6 +92,7 @@ import {
 } from './game/combatEngine';
 import {
   ALL_ENDING_IDS,
+  ENDINGS,
   loadUnlockedEndings,
   resolveVictoryEnding,
   saveUnlockedEnding,
@@ -368,7 +384,47 @@ export default function App() {
     return undefined;
   });
   const [arcadeStandId, setArcadeStandId] = useState<StandId | null>(null);
+  const [unlockedAchievements, setUnlockedAchievements] =
+    useState<UnlockedAchievementMap>(() => loadUnlockedAchievements());
+  const [isAchievementsOpen, setIsAchievementsOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('trophies') === '1';
+  });
+  const [isEndingsOpen, setIsEndingsOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('endings') === '1';
+  });
+  const [toastQueue, setToastQueue] = useState<AchievementDefinition[]>([]);
   const [isMuted, setIsMuted] = useState(getAudioMuted());
+
+  const unlockedAchievementsCount = useMemo(
+    () => Object.keys(unlockedAchievements).length,
+    [unlockedAchievements]
+  );
+
+  useEffect(() => {
+    const onAchievementUnlocked = (event: Event) => {
+      const id = (event as CustomEvent<AchievementId>).detail;
+      setUnlockedAchievements(loadUnlockedAchievements());
+      const def = ACHIEVEMENT_MAP[id];
+      if (def) {
+        playAchievementSfx();
+        setToastQueue((prev) => [...prev, def]);
+      }
+    };
+    window.addEventListener(ACHIEVEMENT_EVENT_NAME, onAchievementUnlocked);
+    return () => {
+      window.removeEventListener(ACHIEVEMENT_EVENT_NAME, onAchievementUnlocked);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (toastQueue.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setToastQueue((prev) => prev.slice(1));
+    }, 4200);
+    return () => window.clearTimeout(timer);
+  }, [toastQueue]);
 
   useEffect(() => {
     let active = true;
@@ -410,6 +466,8 @@ export default function App() {
     setIsFicNoteOpen(false);
     setIsAlbumOpen(false);
     setIsArcadeOpen(false);
+    setIsAchievementsOpen(false);
+    setIsEndingsOpen(false);
     setArcadeReplayStage(null);
     setArcadeTrackId(undefined);
     setArcadeStandId(null);
@@ -456,7 +514,9 @@ export default function App() {
         activeLockerId ||
         isFicNoteOpen ||
         isAlbumOpen ||
-        isArcadeOpen
+        isArcadeOpen ||
+        isAchievementsOpen ||
+        isEndingsOpen
       )
         return;
 
@@ -486,6 +546,8 @@ export default function App() {
     isFicNoteOpen,
     isAlbumOpen,
     isArcadeOpen,
+    isAchievementsOpen,
+    isEndingsOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -526,11 +588,17 @@ export default function App() {
   const handleUnlockRetroCharacter = useCallback(
     (spotId: string, charId: RetroCharacterId) => {
       setCollectedIds((prev) => (prev.includes(spotId) ? prev : [...prev, spotId]));
+      if (
+        !unlockedRetroChars.includes(charId) &&
+        unlockedRetroChars.length + 1 >= ALL_RETRO_CHARACTER_IDS.length
+      ) {
+        unlockAchievement('retro_squad');
+      }
       setUnlockedRetroChars((prev) =>
         prev.includes(charId) ? prev : [...prev, charId]
       );
     },
-    []
+    [unlockedRetroChars]
   );
 
   const handleUseInventorySlot = useCallback(
@@ -560,6 +628,7 @@ export default function App() {
         setStandOverdrive(true);
         setIsInventoryOpen(false);
         setEvolutionCutscene('gold_experience_requiem');
+        unlockAchievement('requiem_awakening');
         playAllOutAttack();
         playLevelUp();
       } else if (result.steelBallDamage) {
@@ -644,6 +713,7 @@ export default function App() {
       const res = unlockLockerWithPin(lockersState, lockerId, pin);
       setLockersState(res.lockers);
       if (res.unlocked) {
+        unlockAchievement('safe_cracker');
         playLevelUp();
       } else {
         playUiTick();
@@ -1011,12 +1081,18 @@ export default function App() {
           albumCount={albumPhotos.length}
           isAlbumOpen={isAlbumOpen}
           isArcadeOpen={isArcadeOpen}
+          isEndingsOpen={isEndingsOpen}
+          achievementsCount={unlockedAchievementsCount}
+          achievementsTotal={ACHIEVEMENTS.length}
+          isAchievementsOpen={isAchievementsOpen}
           onOpenFicNote={() => setIsFicNoteOpen(true)}
           onOpenAlbum={() => {
             setAlbumInitialTab('album');
             setIsAlbumOpen(true);
           }}
           onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
+          onOpenEndings={() => setIsEndingsOpen(true)}
+          onOpenAchievements={() => setIsAchievementsOpen(true)}
           onStart={startNewRun}
         />
         {isFicNoteOpen && (
@@ -1057,6 +1133,23 @@ export default function App() {
             onClose={() => setIsArcadeOpen(false)}
           />
         )}
+        {isEndingsOpen && (
+          <EndingsModal
+            unlockedEndings={unlockedEndings}
+            onClose={() => setIsEndingsOpen(false)}
+          />
+        )}
+        {isAchievementsOpen && (
+          <AchievementsModal
+            unlockedMap={unlockedAchievements}
+            unlockedEndingsCount={unlockedEndings.length}
+            onResetAchievements={() => {
+              setUnlockedAchievements(resetUnlockedAchievements());
+            }}
+            onClose={() => setIsAchievementsOpen(false)}
+          />
+        )}
+        <AchievementToast achievement={toastQueue[0] ?? null} />
       </>
     );
   }
@@ -1151,6 +1244,7 @@ export default function App() {
             setDrawnStandId(standId);
             setHasSeenHouse(true);
             setInventory((prev) => addInventoryItem(prev, 'stand_arrow').items);
+            unlockAchievement('stand_awakened');
             playLevelUp();
             setStage('HOSPITAL_EXPLORE');
           }}
@@ -1217,7 +1311,10 @@ export default function App() {
             isAlbumOpen ||
             Boolean(evolutionCutscene)
           }
-          onComplete={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
+          onComplete={() => {
+            unlockAchievement('court_objection');
+            setStage('HOSPITAL_EXIT_CUTSCENE');
+          }}
         />
       )}
 
@@ -1252,8 +1349,12 @@ export default function App() {
               setDrawnStandId(reward.evolvedStandId);
               setStandOverdrive(true);
               setEvolutionCutscene(reward.evolvedStandId);
+              unlockAchievement('spin_evolution');
             } else if (reward.collectedAll) {
               setStandOverdrive(true);
+            }
+            if (reward.collectedAll) {
+              unlockAchievement('corpse_collector');
             }
             setStage('BATTLE_INTRO');
           }}
@@ -1309,9 +1410,17 @@ export default function App() {
           onRestartGame={startNewRun}
           onLupusDischargeEnding={() => {
             setBattle(null);
-            setPickedLupusFinale(true);
-            setCurrentEndingId('lupus_discharge');
-            setUnlockedEndings(saveUnlockedEnding('lupus_discharge'));
+            setCurrentEndingId('emergency_discharge');
+            const nextEndings = saveUnlockedEnding('emergency_discharge');
+            setUnlockedEndings(nextEndings);
+            unlockAchievement('malpractice_bailout');
+            unlockAchievement('secret_ending_hunter');
+            if (nextEndings.length >= 5) {
+              unlockAchievement('timeline_explorer');
+            }
+            if (nextEndings.length >= ALL_ENDING_IDS.length) {
+              unlockAchievement('ending_collector');
+            }
             setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
             setFinaleSubPhase('card');
             setStage('FINALE');
@@ -1340,6 +1449,7 @@ export default function App() {
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           isArcadeMode={arcadeReplayStage === 'DR_BOWSER_PUZZLE'}
           onVictory={() => {
+            unlockAchievement('prescribed_victory');
             if (arcadeReplayStage === 'DR_BOWSER_PUZZLE') {
               setArcadeReplayStage(null);
               setShellState('title');
@@ -1372,6 +1482,7 @@ export default function App() {
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           isArcadeReplay={arcadeReplayStage === 'WARIOWARE_MEDLEY'}
           onComplete={(summary) => {
+            unlockAchievement('wario_survivor');
             if (arcadeReplayStage === 'WARIOWARE_MEDLEY') {
               setArcadeReplayStage(null);
               setShellState('title');
@@ -1450,6 +1561,7 @@ export default function App() {
           }
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
+            unlockAchievement('piano_virtuoso');
             if (arcadeReplayStage === 'PIANO_RHYTHM') {
               setArcadeReplayStage(null);
               setArcadeTrackId(undefined);
@@ -1508,6 +1620,7 @@ export default function App() {
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           isArcadeReplay={arcadeReplayStage === 'BIRTHDAY_BAKERY'}
           onComplete={(summary) => {
+            unlockAchievement('master_baker');
             if (arcadeReplayStage === 'BIRTHDAY_BAKERY') {
               setArcadeReplayStage(null);
               setShellState('title');
@@ -1523,9 +1636,25 @@ export default function App() {
               standId: resolvedStandId,
               collectedCount: collectedIds.length,
               pickedLupusFinale,
+              retroSquadComplete:
+                unlockedRetroChars.length >= ALL_RETRO_CHARACTER_IDS.length,
+              hasSteelBall,
+              allMedicalProofs:
+                hasTetanusReport && hasStandScan && hasNeverLupusNote,
             });
             setCurrentEndingId(resolved);
-            setUnlockedEndings(saveUnlockedEnding(resolved));
+            const nextEndings = saveUnlockedEnding(resolved);
+            setUnlockedEndings(nextEndings);
+            unlockAchievement('summit_victor');
+            if (ENDINGS[resolved].isSecretOrSpecial) {
+              unlockAchievement('secret_ending_hunter');
+            }
+            if (nextEndings.length >= 5) {
+              unlockAchievement('timeline_explorer');
+            }
+            if (nextEndings.length >= ALL_ENDING_IDS.length) {
+              unlockAchievement('ending_collector');
+            }
             setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
             setFinaleSubPhase('card');
             setStage('FINALE');
@@ -1542,11 +1671,15 @@ export default function App() {
           totalAllOuts={totalAllOuts}
           totalDamage={totalDamage}
           albumCount={albumPhotos.length}
+          achievementsCount={unlockedAchievementsCount}
+          achievementsTotal={ACHIEVEMENTS.length}
           onOpenAlbum={(tab = 'album') => {
             setAlbumInitialTab(tab);
             setIsAlbumOpen(true);
           }}
           onOpenFicNote={() => setIsFicNoteOpen(true)}
+          onOpenEndings={() => setIsEndingsOpen(true)}
+          onOpenAchievements={() => setIsAchievementsOpen(true)}
           onPlayAgain={startNewRun}
         />
       )}
@@ -1596,6 +1729,7 @@ export default function App() {
           onSolved={() => {
             setIsSpinDoorUnlocked(true);
             setIsOcarinaOpen(false);
+            unlockAchievement('spin_melody');
             playLevelUp();
           }}
           onClose={() => setIsOcarinaOpen(false)}
@@ -1648,6 +1782,11 @@ export default function App() {
       {shellState === 'paused' && (
         <StatusModal
           stats={stats}
+          achievementsCount={unlockedAchievementsCount}
+          achievementsTotal={ACHIEVEMENTS.length}
+          endingsCount={unlockedEndings.length}
+          onOpenEndings={() => setIsEndingsOpen(true)}
+          onOpenAchievements={() => setIsAchievementsOpen(true)}
           onResume={() => setShellState('playing')}
           onRestart={startNewRun}
           onTitle={() => {
@@ -1657,6 +1796,8 @@ export default function App() {
             setIsFicNoteOpen(false);
             setIsAlbumOpen(false);
             setIsArcadeOpen(false);
+            setIsAchievementsOpen(false);
+            setIsEndingsOpen(false);
             setArcadeReplayStage(null);
             setArcadeTrackId(undefined);
             setArcadeStandId(null);
@@ -1666,6 +1807,31 @@ export default function App() {
           }}
         />
       )}
+
+      {isEndingsOpen && (
+        <EndingsModal
+          unlockedEndings={unlockedEndings}
+          currentEndingId={
+            stage === 'FINALE' && finaleSubPhase === 'card'
+              ? currentEndingId
+              : null
+          }
+          onClose={() => setIsEndingsOpen(false)}
+        />
+      )}
+
+      {isAchievementsOpen && (
+        <AchievementsModal
+          unlockedMap={unlockedAchievements}
+          unlockedEndingsCount={unlockedEndings.length}
+          onResetAchievements={() => {
+            setUnlockedAchievements(resetUnlockedAchievements());
+          }}
+          onClose={() => setIsAchievementsOpen(false)}
+        />
+      )}
+
+      <AchievementToast achievement={toastQueue[0] ?? null} />
     </div>
   );
 }

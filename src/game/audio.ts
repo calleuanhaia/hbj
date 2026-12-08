@@ -741,4 +741,11 @@ export function playTuckerVoiceBlip(): void {
   playTone(155, 0.035, 'square', 0.032, 0);
 }
 
+export function playAchievementSfx(): void {
+  playTone(587.33, 0.11, 'triangle', 0.075, 0);
+  playTone(739.99, 0.11, 'triangle', 0.075, 0.07);
+  playTone(880, 0.14, 'triangle', 0.08, 0.14);
+  playTone(1174.66, 0.28, 'sine', 0.085, 0.22);
+}
+
 

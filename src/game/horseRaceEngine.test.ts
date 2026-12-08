@@ -77,7 +77,7 @@ test('Collecting all 7 Saint’s Corpse fragments evolves Tusk to Act 4 and D4C 
       collectedCount: 2,
       pickedLupusFinale: false,
     }),
-    'requiem_true'
+    'love_train_valentine'
   );
 });
 

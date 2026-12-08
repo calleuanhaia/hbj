@@ -964,7 +964,7 @@ export function BattleArena({
                     }}
                     className="w-full py-2.5 px-4 bg-[#2e1065] hover:bg-[#4c1d95] text-[#f8f6f0] font-mono text-xs sm:text-sm font-bold uppercase tracking-wider border border-[#a855f7] cursor-pointer"
                   >
-                    Accept House’s Emergency Lupus Discharge (Ending IV)
+                    Accept House’s Emergency Discharge (Ending X)
                   </button>
                 )}
                 <button

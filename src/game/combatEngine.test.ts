@@ -291,7 +291,7 @@ test('Resident Evil inventory combines Requiem Arrow, triggers House roast on no
   assert.equal(getEcgCondition(15, 100).label, 'DANGER');
 });
 
-test('resolveVictoryEnding selects all 4 endings based on Requiem, hospital loot, and Lupus choice', () => {
+test('resolveVictoryEnding selects all 10 separated endings cleanly', () => {
   assert.equal(
     resolveVictoryEnding({
       standId: 'gold_experience_requiem',
@@ -299,6 +299,46 @@ test('resolveVictoryEnding selects all 4 endings based on Requiem, hospital loot
       pickedLupusFinale: false,
     }),
     'requiem_true'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'tusk_act_4',
+      collectedCount: 3,
+      hasSteelBall: true,
+    }),
+    'tusk_infinite_spin'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'd4c_love_train',
+      collectedCount: 3,
+      hasSteelBall: true,
+    }),
+    'love_train_valentine'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'star_platinum',
+      collectedCount: 5,
+      retroSquadComplete: true,
+    }),
+    'retro_crossover'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'mandom',
+      collectedCount: 2,
+      hasSteelBall: true,
+    }),
+    'steel_ball_cowboy'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'crazy_diamond',
+      collectedCount: 3,
+      allMedicalProofs: true,
+    }),
+    'perfect_diagnosis'
   );
   assert.equal(
     resolveVictoryEnding({
@@ -323,6 +363,14 @@ test('resolveVictoryEnding selects all 4 endings based on Requiem, hospital loot
       pickedLupusFinale: true,
     }),
     'lupus_discharge'
+  );
+  assert.equal(
+    resolveVictoryEnding({
+      standId: 'star_platinum',
+      collectedCount: 4,
+      emergencyDischarge: true,
+    }),
+    'emergency_discharge'
   );
 });
 
@@ -596,7 +644,7 @@ test('Steel Ball Run lottery replaces pool with 6 SBR Stands and Tusk Act 4 unlo
       collectedCount: 3,
       pickedLupusFinale: false,
     }),
-    'requiem_true'
+    'tusk_infinite_spin'
   );
 
   let inv = createInitialInventory();

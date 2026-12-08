@@ -47,9 +47,15 @@ export type StandId =
 
 export type EndingId =
   | 'requiem_true'
+  | 'tusk_infinite_spin'
+  | 'love_train_valentine'
+  | 'retro_crossover'
+  | 'steel_ball_cowboy'
+  | 'perfect_diagnosis'
   | 'differential_cure'
   | 'speedrun_chaos'
-  | 'lupus_discharge';
+  | 'lupus_discharge'
+  | 'emergency_discharge';
 
 export interface SocialStats {
   charm: number;

@@ -1,7 +1,15 @@
+import { Award, Trophy } from 'lucide-react';
+import { ACHIEVEMENTS } from '../game/achievements';
+import { ALL_ENDING_IDS } from '../game/endings';
 import { SocialStats } from '../game/types';
 
 interface StatusModalProps {
   stats: SocialStats;
+  achievementsCount?: number;
+  achievementsTotal?: number;
+  endingsCount?: number;
+  onOpenAchievements?: () => void;
+  onOpenEndings?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
@@ -9,6 +17,11 @@ interface StatusModalProps {
 
 export function StatusModal({
   stats,
+  achievementsCount = 0,
+  achievementsTotal = ACHIEVEMENTS.length,
+  endingsCount = 0,
+  onOpenAchievements,
+  onOpenEndings,
   onResume,
   onRestart,
   onTitle,
@@ -56,6 +69,36 @@ export function StatusModal({
           >
             Resume
           </button>
+          {(onOpenAchievements || onOpenEndings) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onOpenEndings && (
+                <button
+                  type="button"
+                  data-testid="pause-open-endings-btn"
+                  onClick={onOpenEndings}
+                  className="w-full py-2.5 px-3 bg-[#111927] hover:bg-[#1a253a] text-[#38bdf8] font-display text-lg font-bold uppercase tracking-wider border border-[#38bdf8]/60 cursor-pointer transition-colors inline-flex items-center justify-center gap-2 tabular-nums"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>
+                    Endings ({endingsCount}/{ALL_ENDING_IDS.length})
+                  </span>
+                </button>
+              )}
+              {onOpenAchievements && (
+                <button
+                  type="button"
+                  data-testid="pause-open-achievements-btn"
+                  onClick={onOpenAchievements}
+                  className="w-full py-2.5 px-3 bg-[#1d2230] hover:bg-[#283044] text-[#facc15] font-display text-lg font-bold uppercase tracking-wider border border-[#facc15]/60 cursor-pointer transition-colors inline-flex items-center justify-center gap-2 tabular-nums"
+                >
+                  <Trophy className="w-4 h-4" />
+                  <span>
+                    Trophies ({achievementsCount}/{achievementsTotal})
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
           <button
             type="button"
             onClick={onRestart}
