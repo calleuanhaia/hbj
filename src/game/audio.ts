@@ -662,3 +662,83 @@ export function stopStandCry(): void {
   stopActiveSingleCry();
 }
 
+// ================= SHOU TUCKER / THE WORLD UNDERTALE SFX =================
+
+export function playTimeStopSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.55);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.65);
+
+    // Metallic clock ticks
+    playTone(1240, 0.04, 'square', 0.05, 0.12);
+    playTone(980, 0.04, 'square', 0.045, 0.32);
+  } catch {
+    playTone(90, 0.35, 'sawtooth', 0.1);
+  }
+}
+
+export function playTimeResumeSfx(): void {
+  playTone(320, 0.09, 'triangle', 0.07, 0);
+  playTone(640, 0.11, 'triangle', 0.07, 0.05);
+  playTone(1046.5, 0.16, 'sine', 0.075, 0.1);
+}
+
+export function playKnifeThrowSfx(): void {
+  playTone(1480, 0.055, 'triangle', 0.045, 0);
+  playTone(980, 0.06, 'sawtooth', 0.035, 0.02);
+}
+
+export function playBlasterChargeSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(880, now + 0.45);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.065, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  } catch {
+    playTone(480, 0.25, 'sawtooth', 0.05);
+  }
+}
+
+export function playBlasterFireSfx(): void {
+  playTone(125, 0.24, 'sawtooth', 0.11, 0);
+  playTone(82, 0.28, 'square', 0.08, 0.03);
+}
+
+export function playZipperRipSfx(): void {
+  const freqs = [520, 660, 820, 990, 1180];
+  freqs.forEach((f, idx) => {
+    playTone(f, 0.045, 'sawtooth', 0.06, idx * 0.024);
+  });
+}
+
+export function playTuckerVoiceBlip(): void {
+  playTone(155, 0.035, 'square', 0.032, 0);
+}
+
+

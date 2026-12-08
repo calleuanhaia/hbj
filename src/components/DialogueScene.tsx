@@ -31,6 +31,8 @@ function getPortraitSrc(
       return GAME_ASSETS.lupus;
     case 'sephiroth':
       return GAME_ASSETS.sephiroth;
+    case 'shou_tucker':
+      return GAME_ASSETS.shouTucker;
     default:
       return null;
   }

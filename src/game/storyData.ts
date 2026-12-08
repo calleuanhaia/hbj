@@ -373,3 +373,67 @@ export const FINALE_INTRO_LINES: DialogueLine[] = [
     ],
   },
 ];
+
+export function createTuckerIntroLines(
+  standName: string,
+  hasSteelBall: boolean
+): DialogueLine[] {
+  return [
+    {
+      id: 't1',
+      speaker: 'Shou Tucker',
+      speakerRole: 'Sewing-Life Alchemist · Stalking From The Annex',
+      portrait: 'shou_tucker',
+      memeTag: 'MENACING ゴゴゴ',
+      text: 'Excuse me... Dr. House. Julia. You didn’t think you left anyone behind in Princeton-Plainsboro, did you? I followed your trail all the way out of the clinic annex.',
+    },
+    {
+      id: 't2',
+      speaker: 'Dr. Gregory House',
+      speakerRole: hasSteelBall
+        ? 'Attending Diagnostician · Johnny Skin'
+        : 'Attending Diagnostician',
+      portrait: 'house',
+      memeTag: 'DIFFERENTIAL ALERT',
+      text: 'Hold on—glasses, creepy polite smile, and zero sense of medical ethics? Who let the Sewing-Life Alchemist onto Mt. Differential? Wait... how can you even see Julia’s Stand?',
+    },
+    {
+      id: 't3',
+      speaker: 'Shou Tucker',
+      speakerRole: 'Stand User · THE WORLD',
+      portrait: 'shou_tucker',
+      memeTag: 'THE WORLD · TOKI WO TOMARE',
+      text: `Because I awakened a Stand of my own—THE WORLD! My State Alchemist assessment is due, and ${standName} + a human Stand User would make the greatest speaking chimera ever... just like I did with my daughter!`,
+      choices: [
+        {
+          id: 't3_disgust',
+          label: '"You’re sick. We’re putting you down right here!"',
+          statReward: { guts: 2 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house_arrow',
+          replyText:
+            'Finally, a patient I WANT to hit with my cane. Careful, Julia—his THE WORLD freezes time and throws knives like a discount vampire. Find the gap when time stops!',
+        },
+        {
+          id: 't3_stand',
+          label: `"${standName} vs. THE WORLD? You’re gonna have a bad time."`,
+          statReward: { charm: 2 },
+          replySpeaker: 'Shou Tucker',
+          replyPortrait: 'shou_tucker',
+          replyText:
+            'Heh... bold words. Why don’t you hold still inside stopped time while I prepare the transmutation circle...?',
+        },
+        {
+          id: 't3_medical',
+          label: '"Diagnosis: terminal skill issue + unforgivable malpractice."',
+          statReward: { knowledge: 2 },
+          replySpeaker: 'Dr. Gregory House',
+          replyPortrait: 'house',
+          replyText:
+            'Textbook differential. Dodge his knives, survive his stopped-time gaps, and beat his guard down until your Stand can finish him for good!',
+        },
+      ],
+    },
+  ];
+}
+

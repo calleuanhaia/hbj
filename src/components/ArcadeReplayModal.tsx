@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Cake, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
+import { Cake, Clock, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
 import { playUiTick } from '../game/audio';
 import { DrBowserRecord, loadDrBowserRecord } from '../game/drBowserEngine';
 import {
@@ -7,6 +7,7 @@ import {
   getRhythmTrackMeta,
   RhythmTrackId,
 } from '../game/ilVentoDoro';
+import { StandId } from '../game/types';
 
 export type ArcadeGameId =
   | 'HORSE_RACE'
@@ -14,10 +15,15 @@ export type ArcadeGameId =
   | 'FOREMAN_FIGHT'
   | 'DR_BOWSER_PUZZLE'
   | 'WARIOWARE_MEDLEY'
+  | 'TUCKER_BATTLE'
   | 'BIRTHDAY_BAKERY';
 
 interface ArcadeReplayModalProps {
-  onLaunchMinigame: (id: ArcadeGameId, trackId?: RhythmTrackId) => void;
+  onLaunchMinigame: (
+    id: ArcadeGameId,
+    trackId?: RhythmTrackId,
+    standId?: StandId
+  ) => void;
   onClose: () => void;
 }
 
@@ -77,6 +83,21 @@ const ARCADE_LIST: Array<{
     accent: '#38bdf8',
     icon: Pill,
   },
+  {
+    id: 'TUCKER_BATTLE',
+    title: 'Shou Tucker · THE WORLD',
+    genre: 'Undertale Sans-Style Boss',
+    desc: 'Dodge stopped-time knife gaps, Blue Soul scalpels, and Alchemy Blasters—then unleash a long Stand beatdown with unique Stand fates!',
+    accent: '#facc15',
+    icon: Clock,
+  },
+];
+
+const TUCKER_ARCADE_STANDS: Array<{ id: StandId; label: string }> = [
+  { id: 'sticky_fingers', label: 'Sticky Fingers (Zippers)' },
+  { id: 'gold_experience_requiem', label: 'GER (Infinite Death)' },
+  { id: 'tusk_act_4', label: 'Tusk Act 4 (Infinite Spin)' },
+  { id: 'star_platinum', label: 'Star Platinum (ORA!)' },
 ];
 
 export function ArcadeReplayModal({
@@ -206,6 +227,26 @@ export function ArcadeReplayModal({
                         </button>
                       );
                     })}
+                  </div>
+                ) : item.id === 'TUCKER_BATTLE' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {TUCKER_ARCADE_STANDS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`arcade-play-tucker-${preset.id}`}
+                        onClick={() => {
+                          playUiTick();
+                          onLaunchMinigame('TUCKER_BATTLE', undefined, preset.id);
+                        }}
+                        className="inline-flex items-center justify-between gap-1.5 px-2.5 py-2 bg-[#1e2433] hover:bg-[#e11d48] border border-[#facc15]/70 text-[#f8f6f0] transition-colors cursor-pointer text-left"
+                      >
+                        <span className="font-display text-sm font-bold uppercase tracking-wider truncate">
+                          {preset.label}
+                        </span>
+                        <Clock className="w-3.5 h-3.5 text-[#facc15] shrink-0" />
+                      </button>
+                    ))}
                   </div>
                 ) : (
                   <button

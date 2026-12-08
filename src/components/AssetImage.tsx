@@ -39,6 +39,7 @@ export const GAME_ASSETS = {
   drBowserDoc: resolveAssetUrl('src/assets/images/dr_bowser_doc_1796668444341.jpg'),
   drBowserScribble: resolveAssetUrl('src/assets/images/dr_bowser_scribble_1796668444390.jpg'),
   cheatActivatedBanner: resolveAssetUrl('assets/cheat_activated_banner.png'),
+  shouTucker: resolveAssetUrl('assets/aistudio/image_e421a36e.png'),
 } as const;
 
 export type HouseSkinSlot =

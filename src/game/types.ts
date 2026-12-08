@@ -17,6 +17,8 @@ export type ChapterStage =
   | 'DR_BOWSER_PUZZLE'
   | 'STONE_BREACH'
   | 'WARIOWARE_MEDLEY'
+  | 'TUCKER_INTRO'
+  | 'TUCKER_BATTLE'
   | 'INTERMISSION'
   | 'PIANO_RHYTHM'
   | 'BOSS_INTRO'
@@ -143,6 +145,7 @@ export type PortraitId =
   | 'house_arrow'
   | 'lupus'
   | 'sephiroth'
+  | 'shou_tucker'
   | 'none';
 
 export interface DialogueChoice {

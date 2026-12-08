@@ -28,6 +28,8 @@ const STAGE_TITLES: Record<ChapterStage, string> = {
   DR_BOWSER_PUZZLE: 'Chapter 2.6 · Dr. Bowser’s Pill Clash!',
   STONE_BREACH: 'Chapter 2.65 · Ancient Stone Wall',
   WARIOWARE_MEDLEY: 'Chapter 2.7 · Wario-House Chaos Medley!',
+  TUCKER_INTRO: 'Chapter 2.8 · The Alchemist Ambush',
+  TUCKER_BATTLE: 'Chapter 2.9 · Shou Tucker & THE WORLD',
   INTERMISSION: 'Chapter 3 · Basecamp Confidant',
   PIANO_RHYTHM: 'Chapter 3 · Il Vento d’Oro Drop',
   BOSS_INTRO: 'Chapter 4 · Summit Arrival',

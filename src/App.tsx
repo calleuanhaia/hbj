@@ -27,6 +27,7 @@ import {
 import { StandLotteryModal } from './components/StandLotteryModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
+import { TuckerUndertaleBattle } from './components/TuckerUndertaleBattle';
 import { WallBreachStage } from './components/WallBreachStage';
 import { WarioWareMedley } from './components/WarioWareMedley';
 import {
@@ -72,6 +73,7 @@ import {
   applyStatReward,
   createBattleState,
   createInitialStats,
+  STANDS,
 } from './game/combatEngine';
 import {
   ALL_ENDING_IDS,
@@ -114,6 +116,7 @@ import {
 import {
   createHouseExamLines,
   createIntermissionLines,
+  createTuckerIntroLines,
   FINALE_INTRO_LINES,
   HOSPITAL_ARRIVAL_LINES,
   PROLOGUE_LINES,
@@ -149,6 +152,8 @@ export default function App() {
       params.get('drbowser') === '1' ||
       params.get('bowsercutscene') === '1' ||
       params.get('warioware') === '1' ||
+      params.get('tucker') === '1' ||
+      params.get('tuckerintro') === '1' ||
       params.get('bakery') === '1' ||
       params.get('wall') === 'glass' ||
       params.get('wall') === 'stone'
@@ -162,6 +167,8 @@ export default function App() {
     if (params.get('wall') === 'stone') return 'STONE_BREACH';
     if (params.get('finale') === '1') return 'FINALE';
     if (params.get('bakery') === '1') return 'BIRTHDAY_BAKERY';
+    if (params.get('tucker') === '1') return 'TUCKER_BATTLE';
+    if (params.get('tuckerintro') === '1') return 'TUCKER_INTRO';
     if (params.get('warioware') === '1') return 'WARIOWARE_MEDLEY';
     if (params.get('cutscene') === '1') return 'HOSPITAL_EXIT_CUTSCENE';
     if (params.get('race') === '1') return 'HORSE_RACE';
@@ -360,6 +367,7 @@ export default function App() {
     }
     return undefined;
   });
+  const [arcadeStandId, setArcadeStandId] = useState<StandId | null>(null);
   const [isMuted, setIsMuted] = useState(getAudioMuted());
 
   useEffect(() => {
@@ -404,6 +412,7 @@ export default function App() {
     setIsArcadeOpen(false);
     setArcadeReplayStage(null);
     setArcadeTrackId(undefined);
+    setArcadeStandId(null);
     setActiveLockerId(null);
     setLockersState(createInitialLockerStates());
     setUnlockedRetroChars([]);
@@ -728,6 +737,11 @@ export default function App() {
     () => createIntermissionLines(hasSteelBall, resolvedStandId),
     [hasSteelBall, resolvedStandId]
   );
+  const tuckerIntroLines = useMemo(() => {
+    const standName =
+      STANDS.find((s) => s.id === resolvedStandId)?.name ?? 'Star Platinum';
+    return createTuckerIntroLines(standName, hasSteelBall);
+  }, [resolvedStandId, hasSteelBall]);
 
   const handleInscribeFicWish = useCallback(
     (wishText: string) => {
@@ -969,10 +983,11 @@ export default function App() {
   );
 
   const handleLaunchArcadeMinigame = useCallback(
-    (id: ArcadeGameId, trackId?: RhythmTrackId) => {
+    (id: ArcadeGameId, trackId?: RhythmTrackId, standId?: StandId) => {
       setIsArcadeOpen(false);
       setArcadeReplayStage(id);
       setArcadeTrackId(trackId);
+      setArcadeStandId(standId ?? null);
       setStage(id);
       setShellState('playing');
       if (document.activeElement instanceof HTMLElement) {
@@ -1369,6 +1384,45 @@ export default function App() {
                 knowledge: summary.knowledgeBonus,
               })
             );
+            setStage('TUCKER_INTRO');
+          }}
+        />
+      )}
+
+      {stage === 'TUCKER_INTRO' && (
+        <DialogueScene
+          lines={tuckerIntroLines}
+          backdropSrc={GAME_ASSETS.titleBg}
+          hasSteelBall={hasSteelBall}
+          isBlocked={shellState === 'paused' || isInventoryOpen || Boolean(evolutionCutscene)}
+          onApplyReward={handleApplyReward}
+          onComplete={() => setStage('TUCKER_BATTLE')}
+          continueLabel="Face Shou Tucker & THE WORLD!"
+        />
+      )}
+
+      {stage === 'TUCKER_BATTLE' && (
+        <TuckerUndertaleBattle
+          standId={
+            arcadeReplayStage === 'TUCKER_BATTLE' && arcadeStandId
+              ? arcadeStandId
+              : resolvedStandId
+          }
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            isAlbumOpen ||
+            Boolean(evolutionCutscene)
+          }
+          isArcadeMode={arcadeReplayStage === 'TUCKER_BATTLE'}
+          onApplyReward={handleApplyReward}
+          onComplete={() => {
+            if (arcadeReplayStage === 'TUCKER_BATTLE') {
+              setArcadeReplayStage(null);
+              setArcadeStandId(null);
+              setShellState('title');
+              return;
+            }
             setStage('INTERMISSION');
           }}
         />
@@ -1605,6 +1659,7 @@ export default function App() {
             setIsArcadeOpen(false);
             setArcadeReplayStage(null);
             setArcadeTrackId(undefined);
+            setArcadeStandId(null);
             setActiveLockerId(null);
             setEvolutionCutscene(null);
             setShellState('title');
