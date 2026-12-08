@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight, Music, RotateCcw, Sparkles, Trophy, Volume2 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS, getHouseAsset } from './AssetImage';
-import { getAudioMuted, playAllOutAttack, playLevelUp } from '../game/audio';
+import { getAudioMuted, playAllOutAttack, playLevelUp, playUiTick } from '../game/audio';
 import { getStandDefinition } from '../game/combatEngine';
 import {
+  ALL_RHYTHM_TRACK_IDS,
   buildTrackChart,
   createTrackSynth,
   getRhythmTrackMeta,
@@ -32,6 +33,8 @@ import { StandId } from '../game/types';
 interface PianoRhythmBattleProps {
   standId: StandId;
   hasSteelBall?: boolean;
+  isArcadeMode?: boolean;
+  initialTrackId?: RhythmTrackId;
   isBlocked: boolean;
   onComplete: (reward: RhythmStatReward) => void;
 }
@@ -113,6 +116,19 @@ function getSectionLabel(
     return { label: 'ゴゴゴ INFINITE ROTATION CLIMAX!! ゴゴゴ', accent: '#facc15' };
   }
 
+  if (trackId === 'its_going_down') {
+    if (t < 11.2) {
+      return { label: '🎸 S.E.E.S. GROOVE INTRO · GET READY!', accent: '#38bdf8' };
+    }
+    if (t < climaxStartSec) {
+      return { label: '🎤 LOTUS JUICE VERSE · STAY IN SYNC!', accent: '#f59e0b' };
+    }
+    if (t < 57.5) {
+      return { label: '🔥 DISTURBING THE PEACE!! IT’S GOING DOWN NOW!', accent: '#e11d48' };
+    }
+    return { label: '⚡ MASS DESTRUCTION ENCORE · FULL TILT!', accent: '#facc15' };
+  }
+
   if (t < 1.75) {
     return { label: '♪ VINYL SCRATCH INTRO · GET READY!', accent: '#38bdf8' };
   }
@@ -131,11 +147,24 @@ function getSectionLabel(
 export function PianoRhythmBattle({
   standId,
   hasSteelBall = false,
+  isArcadeMode = false,
+  initialTrackId,
   isBlocked,
   onComplete,
 }: PianoRhythmBattleProps) {
   const stand = getStandDefinition(standId);
-  const trackId: RhythmTrackId = hasSteelBall ? 'dance_sbr' : 'il_vento';
+  const [selectedTrackId, setSelectedTrackId] = useState<RhythmTrackId>(() =>
+    isArcadeMode && initialTrackId
+      ? initialTrackId
+      : hasSteelBall
+        ? 'dance_sbr'
+        : 'il_vento'
+  );
+  const trackId: RhythmTrackId = isArcadeMode
+    ? selectedTrackId
+    : hasSteelBall
+      ? 'dance_sbr'
+      : 'il_vento';
   const trackMeta = getRhythmTrackMeta(trackId);
 
   const [phase, setPhase] = useState<RhythmPhase>('ready');
@@ -272,11 +301,36 @@ export function PianoRhythmBattle({
     setPhase('summary');
   }, []);
 
+  const handleSelectArcadeTrack = useCallback(
+    (nextTrackId: RhythmTrackId) => {
+      if (!isArcadeMode) return;
+      playUiTick();
+      audioStartedRef.current = false;
+      synthRef.current?.dispose();
+      synthRef.current = null;
+      const chart = createRuntimeChart(buildTrackChart(nextTrackId));
+      notesRef.current = chart;
+      const freshScore = createInitialScoreState(chart.length);
+      scoreRef.current = freshScore;
+      songTimeRef.current = 0;
+      climaxStateRef.current = false;
+      overdriveBurstTriggeredRef.current = false;
+      laneFlashRef.current = [0, 0, 0, 0];
+      setSelectedTrackId(nextTrackId);
+      setIsClimaxActive(false);
+      setFinalReward(null);
+      setWasSkipped(false);
+      setHudScore(freshScore);
+      setPhase('ready');
+    },
+    [isArcadeMode]
+  );
+
   const startSong = useCallback(async () => {
     audioStartedRef.current = false;
     synthRef.current?.dispose();
 
-    const activeTrackId: RhythmTrackId = hasSteelBall ? 'dance_sbr' : 'il_vento';
+    const activeTrackId: RhythmTrackId = trackId;
     const chart = createRuntimeChart(buildTrackChart(activeTrackId));
     notesRef.current = chart;
     const freshScore = createInitialScoreState(chart.length);
@@ -285,12 +339,27 @@ export function PianoRhythmBattle({
     climaxStateRef.current = false;
     overdriveBurstTriggeredRef.current = false;
     laneFlashRef.current = [0, 0, 0, 0];
-    hitCalloutRef.current = {
-      text: hasSteelBall ? 'NYO-HO!!' : 'DROP IT!',
-      subtext: hasSteelBall ? 'STEEL BALL GROOVE...' : 'SYNCING TRACK...',
-      color: hasSteelBall ? '#4ade80' : '#f59e0b',
-      timer: 1.0,
-    };
+    hitCalloutRef.current =
+      activeTrackId === 'its_going_down'
+        ? {
+            text: 'DISTURBING THE PEACE!',
+            subtext: 'S.E.E.S. GROOVE SYNC...',
+            color: '#38bdf8',
+            timer: 1.0,
+          }
+        : activeTrackId === 'dance_sbr'
+          ? {
+              text: 'NYO-HO!!',
+              subtext: 'STEEL BALL GROOVE...',
+              color: '#4ade80',
+              timer: 1.0,
+            }
+          : {
+              text: 'DROP IT!',
+              subtext: 'SYNCING TRACK...',
+              color: '#f59e0b',
+              timer: 1.0,
+            };
     sparksRef.current.forEach((s) => {
       s.active = false;
     });
@@ -310,7 +379,7 @@ export function PianoRhythmBattle({
     await synth.start();
     startWallMsRef.current = performance.now();
     audioStartedRef.current = true;
-  }, [hasSteelBall]);
+  }, [trackId]);
 
   const handleLaneTrigger = useCallback(
     (lane: RhythmLane) => {
@@ -1019,20 +1088,60 @@ export function PianoRhythmBattle({
               {phase === 'ready' && (
                 <div className="relative z-10 bg-[#0b0d14]/82 flex flex-col items-center justify-center p-5 text-center">
                   <span className="font-mono text-xs uppercase tracking-widest text-[#facc15] mb-1">
-                    {hasSteelBall
-                      ? 'Steel Ball Unlocked · Golden Spin Rhythm Duel'
-                      : 'Audio-Synced Rhythm Duel · Basecamp Piano'}
+                    {isArcadeMode
+                      ? 'Arcade Mode · Select Any Unlocked Track'
+                      : hasSteelBall
+                        ? 'Steel Ball Unlocked · Golden Spin Rhythm Duel'
+                        : 'Audio-Synced Rhythm Duel · Basecamp Piano'}
                   </span>
                   <h2 className="font-display text-3xl sm:text-4xl font-bold uppercase tracking-wider text-[#f8f6f0]">
-                    {hasSteelBall ? 'Dance With Steel Ball Run' : 'The 3:45 Piano Drop'}
+                    {trackMeta.title}
                   </h2>
-                  <p className="mt-2 text-sm text-[#cbd5e1] max-w-md">
-                    {hasSteelBall ? (
+
+                  {isArcadeMode && (
+                    <div
+                      data-testid="arcade-rhythm-track-selector"
+                      className="mt-3 flex flex-wrap items-center justify-center gap-2 max-w-lg"
+                    >
+                      {ALL_RHYTHM_TRACK_IDS.map((id) => {
+                        const meta = getRhythmTrackMeta(id);
+                        const isSelected = id === trackId;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-testid={`rhythm-select-${id}`}
+                            onClick={() => handleSelectArcadeTrack(id)}
+                            className={`px-3 py-1.5 border text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#e11d48] border-[#facc15] text-[#f8f6f0] shadow-[2px_2px_0px_#f59e0b]'
+                                : 'bg-[#141720] hover:bg-[#1e2433] border-[#475569] text-[#cbd5e1]'
+                            }`}
+                          >
+                            <span className="font-display text-sm font-bold uppercase block leading-tight">
+                              {meta.title}
+                            </span>
+                            <span className="font-mono text-[10px] opacity-85 block">
+                              {meta.bpm} BPM · {meta.musicalKey}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <p className="mt-2.5 text-sm text-[#cbd5e1] max-w-md">
+                    {trackId === 'its_going_down' ? (
                       <>
-                        Steel Ball mode active! Full{' '}
-                        <strong>Dance With Steel Ball Run</strong> disco-orchestral
-                        remix synced to the millisecond—hit the Spin groove to max
-                        your Overdrive!
+                        Persona 3 Reload battle anthem! Ride the S.E.E.S. groove,
+                        nail the rap verse, and erupt on{' '}
+                        <strong>Disturbing the Peace!</strong>
+                      </>
+                    ) : trackId === 'dance_sbr' ? (
+                      <>
+                        Full <strong>Dance With Steel Ball Run</strong>{' '}
+                        disco-orchestral remix synced to the millisecond—hit the
+                        Spin groove to max your Overdrive!
                       </>
                     ) : (
                       <>
@@ -1064,20 +1173,24 @@ export function PianoRhythmBattle({
                       onClick={() => void startSong()}
                       className="px-6 py-3 bg-[#e11d48] hover:bg-[#be123c] border-2 border-[#f8f6f0] shadow-[4px_4px_0px_#f59e0b] font-display text-xl font-bold uppercase tracking-wider text-[#f8f6f0] cursor-pointer"
                     >
-                      {hasSteelBall
+                      {trackId === 'its_going_down'
                         ? audioReady
-                          ? 'Spin & Dance! [Space]'
-                          : 'Load & Spin Beat! [Space]'
-                        : audioReady
-                          ? 'Drop the Piano! [Space]'
-                          : 'Load & Drop Piano! [Space]'}
+                          ? 'Disturb the Peace! [Space]'
+                          : 'Load & Disturb Peace! [Space]'
+                        : trackId === 'dance_sbr'
+                          ? audioReady
+                            ? 'Spin & Dance! [Space]'
+                            : 'Load & Spin Beat! [Space]'
+                          : audioReady
+                            ? 'Drop the Piano! [Space]'
+                            : 'Load & Drop Piano! [Space]'}
                     </button>
                     <button
                       type="button"
                       onClick={() => finishSong(true)}
                       className="px-4 py-3 bg-[#141720] hover:bg-[#1e2433] border-2 border-[#475569] font-mono text-xs uppercase tracking-wider text-[#cbd5e1] cursor-pointer"
                     >
-                      Skip to Sephiroth
+                      {isArcadeMode ? 'Exit Track' : 'Skip to Sephiroth'}
                     </button>
                   </div>
                 </div>
@@ -1090,12 +1203,14 @@ export function PianoRhythmBattle({
                     <div className="flex items-center justify-between gap-3 border-b border-[#334155] pb-3">
                       <div>
                         <span className="font-mono text-[11px] uppercase tracking-widest text-[#facc15]">
-                          {hasSteelBall
-                            ? 'Steel Ball Run Performance'
-                            : 'Golden Wind Performance'}
+                          {trackId === 'its_going_down'
+                            ? 'S.E.E.S. Encore Performance'
+                            : trackId === 'dance_sbr'
+                              ? 'Steel Ball Run Performance'
+                              : 'Golden Wind Performance'}
                         </span>
                         <h2 className="font-display text-2xl sm:text-3xl font-bold uppercase text-[#f8f6f0]">
-                          Stand Overdrive Ready!
+                          {isArcadeMode ? `${trackMeta.title} Clear!` : 'Stand Overdrive Ready!'}
                         </h2>
                       </div>
                       <div
@@ -1162,6 +1277,16 @@ export function PianoRhythmBattle({
                     </div>
 
                     <div className="flex flex-wrap gap-2 justify-end">
+                      {isArcadeMode && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectArcadeTrack(trackId)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#141720] hover:bg-[#1e2433] border border-[#f59e0b]/70 font-mono text-xs uppercase font-bold text-[#facc15] cursor-pointer"
+                        >
+                          <Music className="w-3.5 h-3.5" />
+                          Change Song
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void startSong()}
@@ -1176,7 +1301,7 @@ export function PianoRhythmBattle({
                         className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#e11d48] hover:bg-[#be123c] border-2 border-[#f8f6f0] font-display text-lg font-bold uppercase tracking-wider text-[#f8f6f0] cursor-pointer"
                       >
                         <Trophy className="w-4 h-4" />
-                        Face Sephiroth
+                        {isArcadeMode ? 'Return to Title' : 'Face Sephiroth'}
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>

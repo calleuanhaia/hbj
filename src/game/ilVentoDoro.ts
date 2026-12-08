@@ -8,6 +8,14 @@ import {
   DANCE_SBR_DURATION_SEC,
   DANCE_SBR_STEP_SEC,
 } from './danceSteelBallRun';
+import {
+  buildItsGoingDownChart,
+  ITS_GOING_DOWN_AUDIO_URL,
+  ITS_GOING_DOWN_BPM,
+  ITS_GOING_DOWN_CLIMAX_START_SEC,
+  ITS_GOING_DOWN_DURATION_SEC,
+  ITS_GOING_DOWN_STEP_SEC,
+} from './itsGoingDownNow';
 import { ChartNote, RhythmLane } from './rhythmEngine';
 
 // Exact MP3 asset uploaded for "Il Vento d'Oro" (3:45 Piano Drop + Golden Wind Climax)
@@ -21,7 +29,13 @@ export const STEP_SEC = 60 / IL_VENTO_BPM / 4; // 16th-note duration (~0.1111s)
 export const IL_VENTO_DURATION_SEC = 33.6;
 export const IL_VENTO_CLIMAX_START_SEC = 17.8;
 
-export type RhythmTrackId = 'il_vento' | 'dance_sbr';
+export type RhythmTrackId = 'il_vento' | 'dance_sbr' | 'its_going_down';
+
+export const ALL_RHYTHM_TRACK_IDS: readonly RhythmTrackId[] = [
+  'il_vento',
+  'dance_sbr',
+  'its_going_down',
+];
 
 export interface TrackMetadata {
   id: RhythmTrackId;
@@ -69,6 +83,21 @@ export const TRACK_CATALOG: Record<RhythmTrackId, TrackMetadata> = {
     trialOffsetSec: 11.55,
     loopStartSec: 11.55,
     loopEndSec: 84.5,
+  },
+  its_going_down: {
+    id: 'its_going_down',
+    title: "It's Going Down Now",
+    subtitle: 'Persona 3 Reload · Disturbing the Peace',
+    audioUrl: ITS_GOING_DOWN_AUDIO_URL,
+    bpm: ITS_GOING_DOWN_BPM,
+    musicalKey: 'C Minor',
+    durationSec: ITS_GOING_DOWN_DURATION_SEC,
+    climaxStartSec: ITS_GOING_DOWN_CLIMAX_START_SEC,
+    stepSec: ITS_GOING_DOWN_STEP_SEC,
+    anchorSec: 0.28,
+    trialOffsetSec: 33.1,
+    loopStartSec: 11.2,
+    loopEndSec: 67.5,
   },
 };
 
@@ -266,7 +295,9 @@ export function buildIlVentoChart(): ChartNote[] {
 }
 
 export function buildTrackChart(trackId: RhythmTrackId): ChartNote[] {
-  return trackId === 'dance_sbr' ? buildDanceSbrChart() : buildIlVentoChart();
+  if (trackId === 'dance_sbr') return buildDanceSbrChart();
+  if (trackId === 'its_going_down') return buildItsGoingDownChart();
+  return buildIlVentoChart();
 }
 
 export interface IlVentoSynthController {
@@ -286,10 +317,12 @@ export interface IlVentoSynthController {
 const cachedBuffers: Record<RhythmTrackId, AudioBuffer | null> = {
   il_vento: null,
   dance_sbr: null,
+  its_going_down: null,
 };
 const decodePromises: Record<RhythmTrackId, Promise<AudioBuffer | null> | null> = {
   il_vento: null,
   dance_sbr: null,
+  its_going_down: null,
 };
 
 function getOrCreateRhythmCtx(): AudioContext | null {

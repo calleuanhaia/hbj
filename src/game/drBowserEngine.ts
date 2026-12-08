@@ -27,12 +27,21 @@ export interface DrBowserState {
   bowserMaxHp: number;
   score: number;
   lastChain: number;
+  phase: number;
+  isEndless: boolean;
   status: 'playing' | 'victory' | 'lost';
   banner: string;
 }
 
+export interface DrBowserRecord {
+  maxPhase: number;
+  bestScore: number;
+}
+
 export const DR_COLS = 8;
 export const DR_ROWS = 14;
+export const HP_PER_VIRUS = 30;
+export const DR_BOWSER_RECORD_STORAGE_KEY = 'larpersona_dr_bowser_record_v1';
 
 const COLORS: PillColor[] = ['red', 'blue', 'yellow'];
 
@@ -41,30 +50,170 @@ export function pickRandomColor(rng: () => number = Math.random): PillColor {
   return COLORS[idx];
 }
 
+export function getDrBowserTickMs(phase: number): number {
+  return Math.max(170, 560 - (Math.max(1, phase) - 1) * 34);
+}
+
+export function loadDrBowserRecord(): DrBowserRecord {
+  if (typeof window === 'undefined') {
+    return { maxPhase: 0, bestScore: 0 };
+  }
+  try {
+    const raw = window.localStorage.getItem(DR_BOWSER_RECORD_STORAGE_KEY);
+    if (!raw) return { maxPhase: 0, bestScore: 0 };
+    const parsed = JSON.parse(raw) as Partial<DrBowserRecord>;
+    const maxPhase =
+      typeof parsed?.maxPhase === 'number' && Number.isFinite(parsed.maxPhase)
+        ? Math.max(0, Math.floor(parsed.maxPhase))
+        : 0;
+    const bestScore =
+      typeof parsed?.bestScore === 'number' && Number.isFinite(parsed.bestScore)
+        ? Math.max(0, Math.floor(parsed.bestScore))
+        : 0;
+    return { maxPhase, bestScore };
+  } catch {
+    return { maxPhase: 0, bestScore: 0 };
+  }
+}
+
+export function saveDrBowserRecord(
+  phase: number,
+  score: number
+): { record: DrBowserRecord; isNewMaxPhase: boolean } {
+  const existing = loadDrBowserRecord();
+  const normalizedPhase = Math.max(0, Math.floor(phase));
+  const normalizedScore = Math.max(0, Math.floor(score));
+  const isNewMaxPhase = normalizedPhase > existing.maxPhase;
+  const record: DrBowserRecord = {
+    maxPhase: Math.max(existing.maxPhase, normalizedPhase),
+    bestScore: Math.max(existing.bestScore, normalizedScore),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        DR_BOWSER_RECORD_STORAGE_KEY,
+        JSON.stringify(record)
+      );
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  }
+  return { record, isNewMaxPhase };
+}
+
 export function createEmptyDrGrid(): DrCell[][] {
   return Array.from({ length: DR_ROWS }, () =>
     Array.from({ length: DR_COLS }, () => ({ kind: 'empty' }))
   );
 }
 
+function wouldFormThreeMatch(
+  grid: DrCell[][],
+  row: number,
+  col: number,
+  color: PillColor
+): boolean {
+  // Check horizontal runs passing through (row, col)
+  let hCount = 1;
+  for (let c = col - 1; c >= 0; c--) {
+    const cell = grid[row][c];
+    if (cell.kind !== 'empty' && cell.color === color) hCount += 1;
+    else break;
+  }
+  for (let c = col + 1; c < DR_COLS; c++) {
+    const cell = grid[row][c];
+    if (cell.kind !== 'empty' && cell.color === color) hCount += 1;
+    else break;
+  }
+  if (hCount >= 3) return true;
+
+  // Check vertical runs passing through (row, col)
+  let vCount = 1;
+  for (let r = row - 1; r >= 0; r--) {
+    const cell = grid[r][col];
+    if (cell.kind !== 'empty' && cell.color === color) vCount += 1;
+    else break;
+  }
+  for (let r = row + 1; r < DR_ROWS; r++) {
+    const cell = grid[r][col];
+    if (cell.kind !== 'empty' && cell.color === color) vCount += 1;
+    else break;
+  }
+  return vCount >= 3;
+}
+
+function buildPhaseVirusPlacements(
+  phase: number,
+  rng: () => number
+): Array<{ r: number; c: number; color: PillColor }> {
+  if (phase <= 1) {
+    // 6 cleanly spaced Koopa Viruses (2 Red Fever, 2 Blue Chill, 2 Yellow Spin)
+    return [
+      { r: 9, c: 1, color: 'red' },
+      { r: 9, c: 6, color: 'blue' },
+      { r: 10, c: 3, color: 'yellow' },
+      { r: 11, c: 2, color: 'blue' },
+      { r: 11, c: 5, color: 'red' },
+      { r: 12, c: 4, color: 'yellow' },
+    ];
+  }
+
+  const targetCount = Math.min(42, 6 + (phase - 1) * 3);
+  const minRow = Math.max(4, 9 - Math.floor((phase - 1) / 2));
+  const candidates: Array<{ r: number; c: number }> = [];
+  for (let r = minRow; r < DR_ROWS; r++) {
+    for (let c = 0; c < DR_COLS; c++) {
+      candidates.push({ r, c });
+    }
+  }
+
+  // Fisher-Yates shuffle
+  for (let i = candidates.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.max(0, Math.min(0.999999, rng())) * (i + 1));
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
+  }
+
+  const tempGrid = createEmptyDrGrid();
+  const placements: Array<{ r: number; c: number; color: PillColor }> = [];
+  const startIdx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * COLORS.length);
+
+  for (let i = 0; i < candidates.length && placements.length < targetCount; i++) {
+    const { r, c } = candidates[i];
+    const preferredOffset = (i + startIdx) % COLORS.length;
+    let chosen: PillColor | null = null;
+    for (let offset = 0; offset < COLORS.length; offset++) {
+      const candidateColor = COLORS[(preferredOffset + offset) % COLORS.length];
+      if (!wouldFormThreeMatch(tempGrid, r, c, candidateColor)) {
+        chosen = candidateColor;
+        break;
+      }
+    }
+    if (chosen) {
+      tempGrid[r][c] = { kind: 'virus', color: chosen };
+      placements.push({ r, c, color: chosen });
+    }
+  }
+
+  return placements;
+}
+
 export function createDrBowserState(
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options?: { phase?: number; isEndless?: boolean; startingScore?: number }
 ): DrBowserState {
+  const phase = Math.max(1, Math.floor(options?.phase ?? 1));
+  const isEndless = Boolean(options?.isEndless);
+  const startingScore = Math.max(0, Math.floor(options?.startingScore ?? 0));
   const grid = createEmptyDrGrid();
 
-  // 6 cleanly spaced Koopa Viruses (2 Red Fever, 2 Blue Chill, 2 Yellow Spin)
-  const virusPlacements: Array<{ r: number; c: number; color: PillColor }> = [
-    { r: 9, c: 1, color: 'red' },
-    { r: 9, c: 6, color: 'blue' },
-    { r: 10, c: 3, color: 'yellow' },
-    { r: 11, c: 2, color: 'blue' },
-    { r: 11, c: 5, color: 'red' },
-    { r: 12, c: 4, color: 'yellow' },
-  ];
-
+  const virusPlacements = buildPhaseVirusPlacements(phase, rng);
   for (const v of virusPlacements) {
     grid[v.r][v.c] = { kind: 'virus', color: v.color };
   }
+
+  const totalHp = virusPlacements.length * HP_PER_VIRUS;
 
   return {
     grid,
@@ -78,13 +227,28 @@ export function createDrBowserState(
     nextColors: [pickRandomColor(rng), pickRandomColor(rng)],
     virusesRemaining: virusPlacements.length,
     initialViruses: virusPlacements.length,
-    bowserHp: 180,
-    bowserMaxHp: 180,
-    score: 0,
+    bowserHp: totalHp,
+    bowserMaxHp: totalHp,
+    score: startingScore,
     lastChain: 0,
+    phase,
+    isEndless,
     status: 'playing',
-    banner: 'Match 4 of the same color to wipe out Dr. Bowser’s Koopa Viruses!',
+    banner: isEndless
+      ? `PHASE ${phase}: Destroy all ${virusPlacements.length} Koopa Viruses to defeat Dr. Bowser!`
+      : 'Destroy all Koopa Viruses to defeat Dr. Bowser!',
   };
+}
+
+export function advanceDrBowserEndlessPhase(
+  state: DrBowserState,
+  rng: () => number = Math.random
+): DrBowserState {
+  return createDrBowserState(rng, {
+    phase: state.phase + 1,
+    isEndless: true,
+    startingScore: state.score,
+  });
 }
 
 export interface CapsuleSegment {
@@ -372,26 +536,25 @@ export function lockAndAdvanceCapsule(
 
   const resolved = resolveMatchesAndCascade(grid);
   const virusesRemaining = countViruses(resolved.grid);
-  const dmg =
-    resolved.virusesCleared * 30 +
-    resolved.chains * 15 +
-    Math.floor(resolved.pillsCleared * 3);
-  const nextBowserHp =
-    virusesRemaining === 0 ? 0 : Math.max(0, state.bowserHp - dmg);
+  const dmg = Math.max(0, state.bowserHp - virusesRemaining * HP_PER_VIRUS);
+  const nextBowserHp = virusesRemaining === 0 ? 0 : virusesRemaining * HP_PER_VIRUS;
   const addedScore =
     resolved.virusesCleared * 200 * Math.max(1, resolved.chains) +
     resolved.pillsCleared * 40;
 
-  if (virusesRemaining === 0 || nextBowserHp <= 0) {
+  if (virusesRemaining === 0) {
+    const phaseBonus = state.isEndless ? state.phase * 500 : 0;
     return {
       ...state,
       grid: resolved.grid,
       virusesRemaining: 0,
       bowserHp: 0,
-      score: state.score + addedScore,
+      score: state.score + addedScore + phaseBonus,
       lastChain: resolved.chains,
       status: 'victory',
-      banner: 'KOOPA PRESCRIPTION CLEARED! Dr. Bowser has been cured!',
+      banner: state.isEndless
+        ? `PHASE ${state.phase} CLEARED! +${phaseBonus} bonus — Next prescription incoming!`
+        : 'KOOPA PRESCRIPTION CLEARED! Dr. Bowser has been cured!',
     };
   }
 
@@ -412,15 +575,19 @@ export function lockAndAdvanceCapsule(
       score: state.score + addedScore,
       lastChain: resolved.chains,
       status: 'lost',
-      banner: 'Bottle overflow! Dr. Bowser laughs — try again!',
+      banner: state.isEndless
+        ? `Bottle overflow on Phase ${state.phase}! Game Over!`
+        : 'Bottle overflow! Dr. Bowser laughs — try again!',
     };
   }
 
   let banner = state.banner;
-  if (resolved.chains >= 2) {
-    banner = `${resolved.chains}x CHAIN COMBO! -${dmg} HP to Dr. Bowser!`;
+  if (resolved.chains >= 2 && resolved.virusesCleared > 0) {
+    banner = `${resolved.chains}x CHAIN COMBO! -${dmg} HP! ${virusesRemaining} monsters left!`;
   } else if (resolved.virusesCleared > 0) {
     banner = `Eliminated ${resolved.virusesCleared} Virus! ${virusesRemaining} left!`;
+  } else if (resolved.chains >= 2) {
+    banner = `${resolved.chains}x CHAIN! +${addedScore} pts — Destroy all ${virusesRemaining} viruses to defeat Dr. Bowser!`;
   }
 
   return {

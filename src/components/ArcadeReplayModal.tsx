@@ -1,6 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Cake, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
 import { playUiTick } from '../game/audio';
+import { DrBowserRecord, loadDrBowserRecord } from '../game/drBowserEngine';
+import {
+  ALL_RHYTHM_TRACK_IDS,
+  getRhythmTrackMeta,
+  RhythmTrackId,
+} from '../game/ilVentoDoro';
 
 export type ArcadeGameId =
   | 'HORSE_RACE'
@@ -11,7 +17,7 @@ export type ArcadeGameId =
   | 'BIRTHDAY_BAKERY';
 
 interface ArcadeReplayModalProps {
-  onLaunchMinigame: (id: ArcadeGameId) => void;
+  onLaunchMinigame: (id: ArcadeGameId, trackId?: RhythmTrackId) => void;
   onClose: () => void;
 }
 
@@ -49,9 +55,9 @@ const ARCADE_LIST: Array<{
   },
   {
     id: 'PIANO_RHYTHM',
-    title: 'Guitar Hero · 3:45 Piano Drop',
+    title: 'Guitar Hero · Rhythm Vault',
     genre: 'Rhythm Note Highway',
-    desc: 'Shred 4-lane rhythms to Il Vento d’Oro or Dance With Steel Ball Run.',
+    desc: 'Shred 4-lane rhythms to Il Vento d’Oro, Dance With Steel Ball Run, or Persona 3 Reload: It’s Going Down Now!',
     accent: '#f59e0b',
     icon: Music,
   },
@@ -66,8 +72,8 @@ const ARCADE_LIST: Array<{
   {
     id: 'DR_BOWSER_PUZZLE',
     title: 'Dr. Bowser Pill Clash',
-    genre: 'Falling Capsule Puzzle',
-    desc: 'Match 4 colored capsules inside the medical bottle to clear all malpractice viruses.',
+    genre: 'Endless Falling Capsule Arcade',
+    desc: 'Wipe out every monster in the bottle to clear each phase! Endless progressive phases until overflow — saves your max phase.',
     accent: '#38bdf8',
     icon: Pill,
   },
@@ -77,6 +83,8 @@ export function ArcadeReplayModal({
   onLaunchMinigame,
   onClose,
 }: ArcadeReplayModalProps) {
+  const [bowserRecord] = useState<DrBowserRecord>(() => loadDrBowserRecord());
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -105,7 +113,7 @@ export function ArcadeReplayModal({
             </div>
             <div>
               <p className="font-mono text-[11px] uppercase tracking-widest text-[#f59e0b]">
-                Free Play Corner · Replay Any Time
+                Post-Clear Bonus · Replay Any Time
               </p>
               <h2
                 id="arcade-replay-title"
@@ -154,20 +162,65 @@ export function ArcadeReplayModal({
                   <p className="text-xs text-[#cbd5e1] leading-relaxed">
                     {item.desc}
                   </p>
+                  {item.id === 'DR_BOWSER_PUZZLE' && (
+                    <div
+                      data-testid="arcade-bowser-record"
+                      className="mt-2 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 bg-[#141720] border border-[#38bdf8]/60 font-mono text-[11px] text-[#38bdf8]"
+                    >
+                      <span className="font-bold">
+                        {bowserRecord.maxPhase > 0
+                          ? `MAX PHASE: LV. ${bowserRecord.maxPhase}`
+                          : 'MAX PHASE: NOT PLAYED'}
+                      </span>
+                      {bowserRecord.bestScore > 0 && (
+                        <span className="text-[#fde047]">
+                          · BEST SCORE: {bowserRecord.bestScore}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  data-testid={`arcade-play-${item.id}`}
-                  onClick={() => {
-                    playUiTick();
-                    onLaunchMinigame(item.id);
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#1e2433] hover:bg-[#e11d48] border border-[#f59e0b]/70 text-[#f8f6f0] font-display text-lg font-bold uppercase tracking-wider transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-[#fde047]" />
-                  <span>Play Minigame</span>
-                </button>
+                {item.id === 'PIANO_RHYTHM' ? (
+                  <div className="flex flex-col gap-1.5">
+                    {ALL_RHYTHM_TRACK_IDS.map((trackId) => {
+                      const track = getRhythmTrackMeta(trackId);
+                      return (
+                        <button
+                          key={trackId}
+                          type="button"
+                          data-testid={`arcade-play-rhythm-${trackId}`}
+                          onClick={() => {
+                            playUiTick();
+                            onLaunchMinigame('PIANO_RHYTHM', trackId);
+                          }}
+                          className="inline-flex items-center justify-between gap-2 px-3 py-2 bg-[#1e2433] hover:bg-[#e11d48] border border-[#f59e0b]/70 text-[#f8f6f0] transition-colors cursor-pointer text-left"
+                        >
+                          <span className="inline-flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wider">
+                            <Music className="w-3.5 h-3.5 text-[#fde047] shrink-0" />
+                            <span>{track.title}</span>
+                          </span>
+                          <span className="font-mono text-[10px] uppercase text-[#fde047] shrink-0">
+                            {track.bpm} BPM
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid={`arcade-play-${item.id}`}
+                    onClick={() => {
+                      playUiTick();
+                      onLaunchMinigame(item.id);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#1e2433] hover:bg-[#e11d48] border border-[#f59e0b]/70 text-[#f8f6f0] font-display text-lg font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#fde047]" />
+                    <span>Play Minigame</span>
+                  </button>
+                )}
               </div>
             );
           })}

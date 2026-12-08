@@ -239,8 +239,8 @@ export function TitleScreen({
               <p>
                 <strong className="text-[#f8f6f0]">2. Classic RE Case &amp; Minigames:</strong>{' '}
                 Press <span className="text-[#4ade80]">[I] or [B]</span> for your
-                RE bag, and replay any minigame anytime in the{' '}
-                <span className="text-[#38bdf8]">Arcade</span>!
+                RE bag, and clear any ending to unlock replayable minigames &amp;
+                bonus rhythm tracks in the <span className="text-[#38bdf8]">Arcade</span>!
               </p>
               <p>
                 <strong className="text-[#f8f6f0]">3. 20th Scrapbook &amp; Fic Note:</strong>{' '}

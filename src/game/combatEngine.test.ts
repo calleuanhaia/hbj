@@ -92,12 +92,17 @@ import {
   RETRO_CHARACTERS,
 } from './retroCharacters';
 import {
+  advanceDrBowserEndlessPhase,
   createDrBowserState,
   createEmptyDrGrid,
+  DR_BOWSER_RECORD_STORAGE_KEY,
+  getDrBowserTickMs,
   hardDropCapsule,
+  loadDrBowserRecord,
   moveCapsule,
   resolveMatchesAndCascade,
   rotateCapsule,
+  saveDrBowserRecord,
 } from './drBowserEngine';
 
 test('Stand Arrow Lottery draws 1 Stand from the 6 drawable Stands including normal Gold Experience', () => {
@@ -951,6 +956,94 @@ test('Fighter Stand Select unlocks 6 Classic Stands on normal clear and all 12 S
   assert.ok(all12Slots.some((s) => s.stand.id === 'the_world_sbr' && s.unlocked));
 });
 
+test('Dr. Bowser cannot be defeated until ALL viruses are destroyed and endless Arcade scales phases and saves max phase', () => {
+  // Even if many pills clear via chains, surviving viruses keep Dr. Bowser alive (> 0 HP)
+  const grid = createEmptyDrGrid();
+  grid[13][0] = { kind: 'virus', color: 'blue' }; // 1 virus left untouched
+  // Stack 12 red pills across rows 11-13 in cols 2..5 so dropping completes a multi-pill clear without touching the blue virus
+  for (let c = 2; c <= 4; c += 1) {
+    grid[13][c] = { kind: 'pill', color: 'red', link: 'single' };
+    grid[12][c] = { kind: 'pill', color: 'yellow', link: 'single' };
+  }
+  const endlessStart = createDrBowserState(() => 0.1, { phase: 1, isEndless: true });
+  const nonLethalState = {
+    ...endlessStart,
+    grid,
+    virusesRemaining: 1,
+    bowserHp: 30,
+    bowserMaxHp: 180,
+    active: {
+      row: 1,
+      col: 5,
+      orientation: 1 as const,
+      colorA: 'red' as const,
+      colorB: 'red' as const,
+    },
+  };
+  const afterPillOnlyClear = hardDropCapsule(nonLethalState, () => 0.1);
+  assert.equal(afterPillOnlyClear.virusesRemaining, 1);
+  assert.ok(afterPillOnlyClear.bowserHp > 0);
+  assert.equal(afterPillOnlyClear.status, 'playing');
 
+  // Now clear the final virus -> Dr. Bowser drops to 0 HP and Phase 1 clears with endless bonus
+  const oneVirusGrid = createEmptyDrGrid();
+  oneVirusGrid[13][3] = { kind: 'virus', color: 'blue' };
+  oneVirusGrid[12][3] = { kind: 'pill', color: 'blue', link: 'single' };
+  oneVirusGrid[11][3] = { kind: 'pill', color: 'blue', link: 'single' };
+  const phaseCleared = hardDropCapsule(
+    {
+      ...afterPillOnlyClear,
+      grid: oneVirusGrid,
+      active: {
+        row: 1,
+        col: 3,
+        orientation: 1 as const,
+        colorA: 'blue' as const,
+        colorB: 'blue' as const,
+      },
+    },
+    () => 0.2
+  );
+  assert.equal(phaseCleared.status, 'victory');
+  assert.equal(phaseCleared.bowserHp, 0);
+  assert.equal(phaseCleared.virusesRemaining, 0);
+  assert.ok(phaseCleared.score > afterPillOnlyClear.score);
 
+  // Advancing to Phase 2 and Phase 3 escalates viruses and drop speed while preserving score
+  const phase2 = advanceDrBowserEndlessPhase(phaseCleared, () => 0.37);
+  assert.equal(phase2.phase, 2);
+  assert.equal(phase2.isEndless, true);
+  assert.equal(phase2.score, phaseCleared.score);
+  assert.ok(phase2.initialViruses > endlessStart.initialViruses);
+  assert.ok(getDrBowserTickMs(3) < getDrBowserTickMs(2));
+  assert.ok(getDrBowserTickMs(2) < getDrBowserTickMs(1));
 
+  // Mock window.localStorage to verify max phase & best score never downgrade
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    assert.deepEqual(loadDrBowserRecord(), { maxPhase: 0, bestScore: 0 });
+    const r1 = saveDrBowserRecord(4, 3200);
+    assert.equal(r1.isNewMaxPhase, true);
+    assert.deepEqual(r1.record, { maxPhase: 4, bestScore: 3200 });
+
+    const r2 = saveDrBowserRecord(2, 1500);
+    assert.equal(r2.isNewMaxPhase, false);
+    assert.deepEqual(loadDrBowserRecord(), { maxPhase: 4, bestScore: 3200 });
+    assert.ok(store.has(DR_BOWSER_RECORD_STORAGE_KEY));
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});

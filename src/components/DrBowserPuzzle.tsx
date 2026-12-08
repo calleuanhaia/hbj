@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ChevronRight,
   Flame,
+  LogOut,
   Pill,
   RotateCw,
   Skull,
   Sparkles,
+  Trophy,
 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import {
@@ -19,20 +21,25 @@ import {
   playUiTick,
 } from '../game/audio';
 import {
+  advanceDrBowserEndlessPhase,
   createDrBowserState,
   DR_COLS,
-  DR_ROWS,
+  DrBowserRecord,
   DrBowserState,
   getCapsuleSegments,
+  getDrBowserTickMs,
   hardDropCapsule,
+  loadDrBowserRecord,
   moveCapsule,
   PillColor,
   rotateCapsule,
+  saveDrBowserRecord,
   stepDrBowserTick,
 } from '../game/drBowserEngine';
 
 interface DrBowserPuzzleProps {
   isBlocked?: boolean;
+  isArcadeMode?: boolean;
   onVictory: () => void;
 }
 
@@ -59,11 +66,65 @@ const COLOR_STYLES: Record<
 
 export function DrBowserPuzzle({
   isBlocked = false,
+  isArcadeMode = false,
   onVictory,
 }: DrBowserPuzzleProps) {
-  const [game, setGame] = useState<DrBowserState>(() => createDrBowserState());
+  const [game, setGame] = useState<DrBowserState>(() =>
+    createDrBowserState(Math.random, { phase: 1, isEndless: isArcadeMode })
+  );
+  const [record, setRecord] = useState<DrBowserRecord>(() => loadDrBowserRecord());
+  const [beatMaxPhaseInRun, setBeatMaxPhaseInRun] = useState(false);
 
-  // Gravity drop loop
+  // Sync endless mode flag if prop flips on route changes
+  useEffect(() => {
+    setGame((prev) => {
+      if (prev.isEndless === isArcadeMode) return prev;
+      return createDrBowserState(Math.random, { phase: 1, isEndless: isArcadeMode });
+    });
+    setBeatMaxPhaseInRun(false);
+  }, [isArcadeMode]);
+
+  // Persist max phase and best score in Arcade Mode whenever phase or score advances
+  useEffect(() => {
+    if (!isArcadeMode) return;
+    const saved = saveDrBowserRecord(game.phase, game.score);
+    setRecord(saved.record);
+    if (saved.isNewMaxPhase) {
+      setBeatMaxPhaseInRun(true);
+    }
+  }, [isArcadeMode, game.phase, game.score]);
+
+  const handleAdvanceEndlessPhase = useCallback(() => {
+    playUiTick();
+    setGame((prev) => {
+      if (!prev.isEndless || prev.status !== 'victory') return prev;
+      return advanceDrBowserEndlessPhase(prev);
+    });
+  }, []);
+
+  // Auto-advance to the next endless phase briefly after clearing a stage in Arcade Mode
+  useEffect(() => {
+    if (isBlocked || !isArcadeMode || game.status !== 'victory') return;
+    const saved = saveDrBowserRecord(game.phase + 1, game.score);
+    setRecord(saved.record);
+    if (saved.isNewMaxPhase) {
+      setBeatMaxPhaseInRun(true);
+    }
+    const timer = window.setTimeout(() => {
+      handleAdvanceEndlessPhase();
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [
+    isBlocked,
+    isArcadeMode,
+    game.status,
+    game.phase,
+    game.score,
+    handleAdvanceEndlessPhase,
+  ]);
+
+  // Gravity drop loop (scales speed per phase in endless Arcade)
+  const tickMs = isArcadeMode ? getDrBowserTickMs(game.phase) : 560;
   useEffect(() => {
     if (isBlocked || game.status !== 'playing') return;
     const timer = window.setInterval(() => {
@@ -80,9 +141,9 @@ export function DrBowserPuzzle({
         }
         return next;
       });
-    }, 560);
+    }, tickMs);
     return () => window.clearInterval(timer);
-  }, [isBlocked, game.status]);
+  }, [isBlocked, game.status, tickMs]);
 
   // Keyboard controls
   useEffect(() => {
@@ -114,6 +175,8 @@ export function DrBowserPuzzle({
           if (next.status === 'victory') {
             playAllOutAttack();
             playLevelUp();
+          } else if (next.status === 'lost') {
+            playEnemyHit();
           }
           return next;
         });
@@ -130,21 +193,43 @@ export function DrBowserPuzzle({
       <div className="w-full max-w-5xl bg-[#111624] border-2 border-[#f8f6f0] shadow-[10px_10px_0px_#e11d48] overflow-hidden">
         {/* Classic Dr. Bowser Arcade Title Bar */}
         <div className="px-4 py-3 bg-[#171d2f] border-b-2 border-[#334155] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <Pill className="w-5 h-5 text-[#facc15]" />
             <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-wider text-[#f8f6f0]">
               DR. BOWSER
             </h1>
             <span className="font-mono text-xs px-2 py-0.5 bg-[#7f1d1d] border border-[#ef4444] text-[#fecaca] uppercase">
-              Malpractice Pill Showdown
+              {isArcadeMode ? `Endless Arcade · Phase ${game.phase}` : 'Malpractice Pill Showdown'}
             </span>
           </div>
 
-          <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
+          <div className="flex items-center gap-3 sm:gap-4 font-mono text-xs tabular-nums flex-wrap">
+            {isArcadeMode && (
+              <span
+                data-testid="dr-bowser-best-phase"
+                className="inline-flex items-center gap-1 text-[#4ade80] font-bold"
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>BEST PHASE: {record.maxPhase}</span>
+              </span>
+            )}
             <span className="text-[#facc15] font-bold">
               VIRUSES LEFT: {game.virusesRemaining} / {game.initialViruses}
             </span>
             <span className="text-[#38bdf8] font-bold">SCORE: {game.score}</span>
+            {isArcadeMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  playUiTick();
+                  onVictory();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1e293b] hover:bg-[#334155] border border-[#475569] text-[#cbd5e1] text-[11px] uppercase cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" />
+                <span>Exit</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -269,44 +354,131 @@ export function DrBowserPuzzle({
 
             {/* Controls Pad or End State */}
             {game.status === 'victory' ? (
-              <div className="bg-[#052e16] border-2 border-[#22c55e] p-4 space-y-3">
-                <div className="flex items-center gap-2 text-[#4ade80]">
-                  <Sparkles className="w-5 h-5" />
-                  <h2 className="font-display text-2xl font-black uppercase">
-                    Dr. Bowser Defeated!
-                  </h2>
+              isArcadeMode ? (
+                <div className="bg-[#052e16] border-2 border-[#22c55e] p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-[#4ade80]">
+                    <Sparkles className="w-5 h-5" />
+                    <h2 className="font-display text-2xl font-black uppercase">
+                      Phase {game.phase} Cleared!
+                    </h2>
+                  </div>
+                  <p className="font-mono text-xs text-[#dcfce7]">
+                    All {game.initialViruses} monsters wiped out! Dr. Bowser returns stronger in Phase{' '}
+                    {game.phase + 1} ({Math.min(42, 6 + game.phase * 3)} viruses)...
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAdvanceEndlessPhase}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#22c55e] hover:bg-[#16a34a] text-[#052e16] font-display text-xl font-black uppercase tracking-wider border-2 border-[#f8f6f0] cursor-pointer"
+                  >
+                    <span>Next: Phase {game.phase + 1}</span>
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
                 </div>
-                <p className="font-mono text-xs text-[#dcfce7]">
-                  Bowser’s fake hospital is cleared! The portal out of ??????’s Hospital is unlocked!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playLevelUp();
-                    onVictory();
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#22c55e] hover:bg-[#16a34a] text-[#052e16] font-display text-xl font-black uppercase tracking-wider border-2 border-[#f8f6f0] cursor-pointer"
-                >
-                  <span>Exit to Basecamp</span>
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </div>
+              ) : (
+                <div className="bg-[#052e16] border-2 border-[#22c55e] p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-[#4ade80]">
+                    <Sparkles className="w-5 h-5" />
+                    <h2 className="font-display text-2xl font-black uppercase">
+                      Dr. Bowser Defeated!
+                    </h2>
+                  </div>
+                  <p className="font-mono text-xs text-[#dcfce7]">
+                    Bowser’s fake hospital is cleared! The portal out of ??????’s Hospital is unlocked!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playLevelUp();
+                      onVictory();
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#22c55e] hover:bg-[#16a34a] text-[#052e16] font-display text-xl font-black uppercase tracking-wider border-2 border-[#f8f6f0] cursor-pointer"
+                  >
+                    <span>Exit to Basecamp</span>
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+              )
             ) : game.status === 'lost' ? (
-              <div className="bg-[#450a0a] border-2 border-[#ef4444] p-4 space-y-3">
-                <p className="font-display text-xl font-black uppercase text-[#fca5a5]">
-                  Bottle Overflowed!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    playUiTick();
-                    setGame(createDrBowserState());
-                  }}
-                  className="w-full px-5 py-2.5 bg-[#ef4444] hover:bg-[#dc2626] text-[#f8f6f0] font-display text-lg font-bold uppercase border-2 border-[#f8f6f0] cursor-pointer"
+              isArcadeMode ? (
+                <div
+                  data-testid="dr-bowser-arcade-gameover"
+                  className="bg-[#450a0a] border-2 border-[#ef4444] p-4 space-y-3"
                 >
-                  Retry Dr. Bowser
-                </button>
-              </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-display text-xl font-black uppercase text-[#fca5a5]">
+                      Bottle Overflowed!
+                    </p>
+                    {beatMaxPhaseInRun && (
+                      <span className="font-mono text-[10px] px-2 py-0.5 bg-[#f59e0b] text-[#0e1016] font-black uppercase">
+                        NEW MAX PHASE!
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 bg-[#0b0e14]/80 border border-[#7f1d1d] p-2.5 font-mono text-xs">
+                    <div>
+                      <p className="text-[#94a3b8] text-[10px] uppercase">Phase Reached</p>
+                      <p className="text-[#f8f6f0] font-bold text-base">Phase {game.phase}</p>
+                    </div>
+                    <div>
+                      <p className="text-[#94a3b8] text-[10px] uppercase">Saved Max Phase</p>
+                      <p className="text-[#4ade80] font-bold text-base">Phase {record.maxPhase}</p>
+                    </div>
+                    <div>
+                      <p className="text-[#94a3b8] text-[10px] uppercase">Run Score</p>
+                      <p className="text-[#38bdf8] font-bold">{game.score}</p>
+                    </div>
+                    <div>
+                      <p className="text-[#94a3b8] text-[10px] uppercase">Best Score</p>
+                      <p className="text-[#fde047] font-bold">{record.bestScore}</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiTick();
+                        setBeatMaxPhaseInRun(false);
+                        setGame(
+                          createDrBowserState(Math.random, {
+                            phase: 1,
+                            isEndless: true,
+                          })
+                        );
+                      }}
+                      className="w-full px-4 py-2.5 bg-[#ef4444] hover:bg-[#dc2626] text-[#f8f6f0] font-display text-lg font-bold uppercase border-2 border-[#f8f6f0] cursor-pointer"
+                    >
+                      Play Again
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playUiTick();
+                        onVictory();
+                      }}
+                      className="w-full px-4 py-2.5 bg-[#1e293b] hover:bg-[#334155] text-[#f8f6f0] font-display text-lg font-bold uppercase border-2 border-[#94a3b8] cursor-pointer"
+                    >
+                      Exit to Title
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-[#450a0a] border-2 border-[#ef4444] p-4 space-y-3">
+                  <p className="font-display text-xl font-black uppercase text-[#fca5a5]">
+                    Bottle Overflowed!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playUiTick();
+                      setGame(createDrBowserState());
+                    }}
+                    className="w-full px-5 py-2.5 bg-[#ef4444] hover:bg-[#dc2626] text-[#f8f6f0] font-display text-lg font-bold uppercase border-2 border-[#f8f6f0] cursor-pointer"
+                  >
+                    Retry Dr. Bowser
+                  </button>
+                </div>
+              )
             ) : (
               <div className="bg-[#141720] border border-[#334155] p-3 space-y-2.5">
                 <div className="grid grid-cols-4 gap-2">
@@ -360,6 +532,8 @@ export function DrBowserPuzzle({
                       if (next.status === 'victory') {
                         playAllOutAttack();
                         playLevelUp();
+                      } else if (next.status === 'lost') {
+                        playEnemyHit();
                       }
                       return next;
                     });

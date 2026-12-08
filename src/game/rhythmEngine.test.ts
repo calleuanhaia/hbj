@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DANCE_SBR_DURATION_SEC } from './danceSteelBallRun';
 import {
+  ALL_RHYTHM_TRACK_IDS,
   buildIlVentoChart,
   buildTrackChart,
   getRhythmTrackMeta,
   IL_VENTO_DURATION_SEC,
 } from './ilVentoDoro';
+import { ITS_GOING_DOWN_DURATION_SEC } from './itsGoingDownNow';
 import {
   calculateAccuracyPercent,
   calculateRhythmGrade,
@@ -44,6 +46,27 @@ test('Dance With Steel Ball Run chart is synced at 130 BPM and chronologically s
     );
     assert.ok(chart[i].lane >= 0 && chart[i].lane <= 3);
     assert.ok(chart[i].timeSec < DANCE_SBR_DURATION_SEC);
+  }
+});
+
+test('Persona 3 Reload Its Going Down Now track is in Arcade catalog and strictly time-sorted', () => {
+  assert.deepEqual([...ALL_RHYTHM_TRACK_IDS], [
+    'il_vento',
+    'dance_sbr',
+    'its_going_down',
+  ]);
+  const meta = getRhythmTrackMeta('its_going_down');
+  assert.equal(meta.bpm, 168);
+  assert.equal(meta.title, "It's Going Down Now");
+  const chart = buildTrackChart('its_going_down');
+  assert.ok(chart.length >= 140, 'Its Going Down Now chart should span the full 68s track');
+  for (let i = 1; i < chart.length; i += 1) {
+    assert.ok(
+      chart[i].timeSec > chart[i - 1].timeSec,
+      'Its Going Down Now notes must strictly advance in time'
+    );
+    assert.ok(chart[i].lane >= 0 && chart[i].lane <= 3);
+    assert.ok(chart[i].timeSec < ITS_GOING_DOWN_DURATION_SEC);
   }
 });
 

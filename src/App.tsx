@@ -92,6 +92,7 @@ import {
   saveFighterRosterUnlock,
 } from './game/fighterEngine';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
+import { RhythmTrackId } from './game/ilVentoDoro';
 import {
   createInitialLockerStates,
   HOSPITAL_LOCKER_MAP,
@@ -332,7 +333,11 @@ export default function App() {
   });
   const [isArcadeOpen, setIsArcadeOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('arcade') === '1' && params.get('fighter') !== '1';
+    return (
+      params.get('arcade') === '1' &&
+      params.get('fighter') !== '1' &&
+      params.get('drbowser') !== '1'
+    );
   });
   const [arcadeReplayStage, setArcadeReplayStage] = useState<ArcadeGameId | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -342,7 +347,18 @@ export default function App() {
     ) {
       return 'FOREMAN_FIGHT';
     }
+    if (params.get('drbowser') === '1' && params.get('arcade') === '1') {
+      return 'DR_BOWSER_PUZZLE';
+    }
     return null;
+  });
+  const [arcadeTrackId, setArcadeTrackId] = useState<RhythmTrackId | undefined>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const t = params.get('track');
+    if (t === 'il_vento' || t === 'dance_sbr' || t === 'its_going_down') {
+      return t;
+    }
+    return undefined;
   });
   const [isMuted, setIsMuted] = useState(getAudioMuted());
 
@@ -387,6 +403,7 @@ export default function App() {
     setIsAlbumOpen(false);
     setIsArcadeOpen(false);
     setArcadeReplayStage(null);
+    setArcadeTrackId(undefined);
     setActiveLockerId(null);
     setLockersState(createInitialLockerStates());
     setUnlockedRetroChars([]);
@@ -951,17 +968,22 @@ export default function App() {
     []
   );
 
-  const handleLaunchArcadeMinigame = useCallback((id: ArcadeGameId) => {
-    setIsArcadeOpen(false);
-    setArcadeReplayStage(id);
-    setStage(id);
-    setShellState('playing');
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-  }, []);
+  const handleLaunchArcadeMinigame = useCallback(
+    (id: ArcadeGameId, trackId?: RhythmTrackId) => {
+      setIsArcadeOpen(false);
+      setArcadeReplayStage(id);
+      setArcadeTrackId(trackId);
+      setStage(id);
+      setShellState('playing');
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    },
+    []
+  );
 
   const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
+  const arcadeUnlocked = unlockedEndings.length > 0;
 
   if (shellState === 'title') {
     return (
@@ -979,7 +1001,7 @@ export default function App() {
             setAlbumInitialTab('album');
             setIsAlbumOpen(true);
           }}
-          onOpenArcade={() => setIsArcadeOpen(true)}
+          onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
           onStart={startNewRun}
         />
         {isFicNoteOpen && (
@@ -1301,6 +1323,7 @@ export default function App() {
       {stage === 'DR_BOWSER_PUZZLE' && (
         <DrBowserPuzzle
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
+          isArcadeMode={arcadeReplayStage === 'DR_BOWSER_PUZZLE'}
           onVictory={() => {
             if (arcadeReplayStage === 'DR_BOWSER_PUZZLE') {
               setArcadeReplayStage(null);
@@ -1367,10 +1390,15 @@ export default function App() {
         <PianoRhythmBattle
           standId={resolvedStandId}
           hasSteelBall={hasSteelBall}
+          isArcadeMode={arcadeReplayStage === 'PIANO_RHYTHM'}
+          initialTrackId={
+            arcadeReplayStage === 'PIANO_RHYTHM' ? arcadeTrackId : undefined
+          }
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
             if (arcadeReplayStage === 'PIANO_RHYTHM') {
               setArcadeReplayStage(null);
+              setArcadeTrackId(undefined);
               setShellState('title');
               return;
             }
@@ -1576,6 +1604,7 @@ export default function App() {
             setIsAlbumOpen(false);
             setIsArcadeOpen(false);
             setArcadeReplayStage(null);
+            setArcadeTrackId(undefined);
             setActiveLockerId(null);
             setEvolutionCutscene(null);
             setShellState('title');
