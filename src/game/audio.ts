@@ -384,6 +384,7 @@ export function preloadStandCries(standId: StandId): void {
   if (assets.single) loadStandClip(assets.single);
   if (assets.rush) loadStandClip(assets.rush);
   if (assets.finisher) loadStandClip(assets.finisher);
+  if (assets.name) loadStandClip(assets.name);
 }
 
 function playMagicianFireSynth(kind: StandCryClipKind): void {
@@ -635,6 +636,23 @@ export function finishStandCry(
     return true;
   }
   return false;
+}
+
+export function playStandNameCry(standId: StandId): boolean {
+  if (typeof window === 'undefined' || isMuted) return false;
+  const bankKey = resolveStandCryBankKey(standId);
+  if (!bankKey) return false;
+  const assets = getStandCryAssets(bankKey);
+  if (assets.type !== 'audio_files' || !assets.name) {
+    return false;
+  }
+  preloadStandCries(standId);
+  clearRushIdleTimer();
+  stopActiveRushCry();
+  stopActiveSingleCry();
+  cryTracker = createStandCryTracker();
+  activeCryStopFn = playDecodedOrElClip(assets.name, false, 0.9);
+  return true;
 }
 
 export function stopStandCry(): void {

@@ -15,17 +15,23 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
+  Copy,
   Crown,
+  Download,
   Edit3,
   Eraser,
   GripHorizontal,
   Heart,
   ImagePlus,
+  Minus,
   Move,
+  Palette,
   PenTool,
   Plus,
   RotateCcw,
   RotateCw,
+  Smile,
   Sparkles,
   Star,
   Sticker as StickerIcon,
@@ -33,6 +39,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Upload,
   X,
 } from 'lucide-react';
 import { GAME_ASSETS } from './AssetImage';
@@ -53,17 +60,29 @@ import {
   clampNormalizedPoint,
   clampNormalizedPosition,
   compressRealPhotoFile,
+  computePageFlipAngleDeg,
+  computePageFlipDurationMs,
   computePageTurnProgress,
+  computePointerRotationDeg,
+  CopiedAlbumPageSnapshot,
   createAlbumPhotoRecord,
+  createCopiedAlbumPageSnapshot,
   getEmptyPageDecor,
   getNextAlbumZIndex,
+  getPhotoPageIndex,
   getResolvedPhotoPosition,
   hasAnyPageContent,
+  normalizeEmojiStickerText,
+  normalizeFullRotationDeg,
+  parseAlbumExportBundle,
+  pasteAlbumPageSnapshot,
   PHOTOBOOTH_PRESETS,
   PhotoboothPreset,
   renderPhotoboothPolaroidImage,
+  serializeAlbumExportBundle,
   shouldCommitPageTurn,
 } from '../game/albumStorage';
+import { CameraCapturePanel } from './CameraCapturePanel';
 import {
   playCorpseCollect,
   playHeal,
@@ -73,7 +92,7 @@ import {
   playUiTick,
 } from '../game/audio';
 
-export type ScrapbookToolMode = 'move' | 'note' | 'draw' | 'sticker';
+export type ScrapbookToolMode = 'move' | 'note' | 'draw' | 'erase' | 'sticker';
 
 interface BirthdayAlbumModalProps {
   photos: AlbumPhoto[];
@@ -97,6 +116,7 @@ interface BirthdayAlbumModalProps {
         | 'pageX'
         | 'pageY'
         | 'zIndex'
+        | 'pageIndex'
       >
     >
   ) => void;
@@ -115,7 +135,10 @@ interface BirthdayAlbumModalProps {
     pageIndex: number,
     noteId: string,
     patch: Partial<
-      Pick<AlbumPageNote, 'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'zIndex'>
+      Pick<
+        AlbumPageNote,
+        'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'rotationDeg' | 'zIndex'
+      >
     >
   ) => void;
   onDeleteNote: (pageIndex: number, noteId: string) => void;
@@ -123,10 +146,14 @@ interface BirthdayAlbumModalProps {
   onUndoStroke: (pageIndex: number) => void;
   onClearStrokes: (pageIndex: number) => void;
   onSetPaperStyle: (pageIndex: number, paperStyle: AlbumPaperStyle) => void;
+  onPastePage: (snapshot: CopiedAlbumPageSnapshot, targetPageIndex: number) => void;
+  onImportBundle: (bundle: { pages: AlbumPagesMap; photos: AlbumPhoto[] }) => void;
   onAddSticker: (
     pageIndex: number,
     input: {
       stickerId: AlbumSheetStickerId;
+      emoji?: string;
+      scale?: number;
       xPct?: number;
       yPct?: number;
     }
@@ -134,17 +161,23 @@ interface BirthdayAlbumModalProps {
   onUpdateSticker: (
     pageIndex: number,
     stickerRecordId: string,
-    patch: Partial<Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'zIndex'>>
+    patch: Partial<
+      Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'scale' | 'zIndex'>
+    >
   ) => void;
   onDeleteSticker: (pageIndex: number, stickerRecordId: string) => void;
   onClose: () => void;
 }
 
 interface ActiveFlipState {
+  token: number;
   direction: 'next' | 'prev';
   progress: number;
   targetSpread: number;
   isDragging: boolean;
+  phase: 'drag' | 'prepare' | 'animating';
+  durationMs: number;
+  commitTurn: boolean;
 }
 
 const FRAME_CLASSES: Record<AlbumFrameTheme, { card: string; text: string; sub: string }> = {
@@ -196,7 +229,7 @@ const STICKER_BADGE: Record<AlbumSticker, string> = {
 };
 
 const SHEET_STICKER_CATALOG: ReadonlyArray<{
-  id: AlbumSheetStickerId;
+  id: Exclude<AlbumSheetStickerId, 'emoji'>;
   label: string;
   badge: string;
   bg: string;
@@ -214,7 +247,7 @@ const SHEET_STICKER_CATALOG: ReadonlyArray<{
   {
     id: 'joestar_star',
     label: 'Joestar Star',
-    badge: '★ JOESTAR',
+    badge: 'JOESTAR',
     bg: '#4c1d95',
     fg: '#fde047',
     border: '#f59e0b',
@@ -318,6 +351,27 @@ const PAPER_STYLE_META: Record<
   },
 };
 
+const EMOJI_STICKER_PRESETS: ReadonlyArray<string> = [
+  '🎂',
+  '💖',
+  '✨',
+  '👑',
+  '🦋',
+  '🌟',
+  '🍓',
+  '🎀',
+  '🎉',
+  '🔥',
+  '🩺',
+  '💊',
+  '📸',
+  '🫶',
+  '🐱',
+  '🎵',
+  '💀',
+  '🌺',
+];
+
 const DOODLE_COLORS: ReadonlyArray<{ hex: string; label: string }> = [
   { hex: '#11131a', label: 'Ink Black' },
   { hex: '#e11d48', label: 'Crimson' },
@@ -331,6 +385,12 @@ const DOODLE_WIDTHS: ReadonlyArray<{ size: number; label: string }> = [
   { size: 2.5, label: 'Fine' },
   { size: 5, label: 'Pen' },
   { size: 9, label: 'Marker' },
+];
+
+const ERASER_WIDTHS: ReadonlyArray<{ size: number; label: string }> = [
+  { size: 10, label: 'Small' },
+  { size: 18, label: 'Medium' },
+  { size: 30, label: 'Wide' },
 ];
 
 const STICKY_COLORS: ReadonlyArray<{ hex: string; label: string }> = [
@@ -364,6 +424,8 @@ export function BirthdayAlbumModal({
   onUndoStroke,
   onClearStrokes,
   onSetPaperStyle,
+  onPastePage,
+  onImportBundle,
   onAddSticker,
   onUpdateSticker,
   onDeleteSticker,
@@ -373,10 +435,17 @@ export function BirthdayAlbumModal({
   const [spreadIdx, setSpreadIdx] = useState(0);
   const [blankBookOpened, setBlankBookOpened] = useState(false);
   const [minSpreadCount, setMinSpreadCount] = useState(1);
+  const [copiedPage, setCopiedPage] = useState<CopiedAlbumPageSnapshot | null>(null);
+  const [exportStatus, setExportStatus] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
-  // 3D Page-Flip drag & animation state
+  // 3D Page-Flip drag & CSS transition state
   const bookStageRef = useRef<HTMLDivElement | null>(null);
   const flipRafRef = useRef<number | null>(null);
+  const flipTimerRef = useRef<number | null>(null);
+  const flipTokenRef = useRef<number>(0);
   const [flipState, setFlipState] = useState<ActiveFlipState | null>(null);
 
   // Scrapbook freeform tools
@@ -384,10 +453,13 @@ export function BirthdayAlbumModal({
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [drawColor, setDrawColor] = useState<string>('#e11d48');
   const [drawWidth, setDrawWidth] = useState<number>(5);
+  const [eraserWidth, setEraserWidth] = useState<number>(18);
   const [noteVariant, setNoteVariant] = useState<AlbumNoteVariant>('sticky');
   const [noteColor, setNoteColor] = useState<string>('#fef08a');
   const [selectedStickerId, setSelectedStickerId] =
-    useState<AlbumSheetStickerId>('joestar_star');
+    useState<AlbumSheetStickerId>('emoji');
+  const [selectedEmoji, setSelectedEmoji] = useState<string>('🦋');
+  const [customEmojiInput, setCustomEmojiInput] = useState<string>('');
   const [editingNoteKey, setEditingNoteKey] = useState<string | null>(null);
 
   // Polaroid inline meta edit state
@@ -412,6 +484,7 @@ export function BirthdayAlbumModal({
   const [cameraFlash, setCameraFlash] = useState(false);
   const [boothStatus, setBoothStatus] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const importBundleInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPreset: PhotoboothPreset = useMemo(
     () => PHOTOBOOTH_PRESETS.find((p) => p.id === selectedPresetId) ?? PHOTOBOOTH_PRESETS[0],
@@ -436,10 +509,18 @@ export function BirthdayAlbumModal({
     return Math.floor(highestPage / 2) + 1;
   }, [albumPages]);
 
+  const maxPhotoSpread = useMemo(() => {
+    if (photos.length === 0) return 1;
+    let highestPhotoPage = 0;
+    photos.forEach((p, idx) => {
+      highestPhotoPage = Math.max(highestPhotoPage, getPhotoPageIndex(p, idx));
+    });
+    return Math.floor(highestPhotoPage / 2) + 1;
+  }, [photos]);
+
   const totalSpreads = Math.max(
-    1,
     minSpreadCount,
-    Math.ceil(photos.length / PHOTOS_PER_SPREAD),
+    maxPhotoSpread,
     maxDecorSpread
   );
   const safeSpread = Math.min(spreadIdx, totalSpreads - 1);
@@ -448,17 +529,21 @@ export function BirthdayAlbumModal({
 
   const getSpreadSlices = useCallback(
     (sIdx: number) => {
-      const slice = photos.slice(
-        sIdx * PHOTOS_PER_SPREAD,
-        sIdx * PHOTOS_PER_SPREAD + PHOTOS_PER_SPREAD
+      const lIdx = sIdx * 2;
+      const rIdx = sIdx * 2 + 1;
+      const leftPhotos = photos.filter(
+        (photo, idx) => getPhotoPageIndex(photo, idx) === lIdx
+      );
+      const rightPhotos = photos.filter(
+        (photo, idx) => getPhotoPageIndex(photo, idx) === rIdx
       );
       return {
-        leftPhotos: slice.slice(0, 2),
-        rightPhotos: slice.slice(2, 4),
-        leftIdx: sIdx * 2,
-        rightIdx: sIdx * 2 + 1,
-        leftDecor: albumPages[sIdx * 2] ?? getEmptyPageDecor(sIdx * 2),
-        rightDecor: albumPages[sIdx * 2 + 1] ?? getEmptyPageDecor(sIdx * 2 + 1),
+        leftPhotos,
+        rightPhotos,
+        leftIdx: lIdx,
+        rightIdx: rIdx,
+        leftDecor: albumPages[lIdx] ?? getEmptyPageDecor(lIdx),
+        rightDecor: albumPages[rIdx] ?? getEmptyPageDecor(rIdx),
       };
     },
     [photos, albumPages]
@@ -483,6 +568,9 @@ export function BirthdayAlbumModal({
       if (flipRafRef.current !== null) {
         window.cancelAnimationFrame(flipRafRef.current);
       }
+      if (flipTimerRef.current !== null) {
+        window.clearTimeout(flipTimerRef.current);
+      }
     };
   }, []);
 
@@ -506,6 +594,29 @@ export function BirthdayAlbumModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, editingNoteKey, editingId]);
 
+  const finalizeFlip = useCallback(
+    (token: number, targetSpread: number, commitTurn: boolean) => {
+      if (flipTokenRef.current !== token) return;
+      flipTokenRef.current += 1;
+      if (flipRafRef.current !== null) {
+        window.cancelAnimationFrame(flipRafRef.current);
+        flipRafRef.current = null;
+      }
+      if (flipTimerRef.current !== null) {
+        window.clearTimeout(flipTimerRef.current);
+        flipTimerRef.current = null;
+      }
+      setFlipState(null);
+      if (commitTurn) {
+        setMinSpreadCount((prev) => Math.max(prev, targetSpread + 1));
+        setSpreadIdx(Math.max(0, targetSpread));
+        setEditingNoteKey(null);
+        setEditingId(null);
+      }
+    },
+    []
+  );
+
   const animatePageTurn = useCallback(
     (
       direction: 'next' | 'prev',
@@ -515,53 +626,60 @@ export function BirthdayAlbumModal({
     ) => {
       if (flipRafRef.current !== null) {
         window.cancelAnimationFrame(flipRafRef.current);
+        flipRafRef.current = null;
+      }
+      if (flipTimerRef.current !== null) {
+        window.clearTimeout(flipTimerRef.current);
+        flipTimerRef.current = null;
       }
 
       const endProgress = commitTurn ? 1 : 0;
-      const distance = Math.abs(endProgress - startProgress);
-      const durationMs = Math.max(120, Math.round(distance * 360));
-      const startTime = performance.now();
+      const token = flipTokenRef.current + 1;
+      flipTokenRef.current = token;
 
       if (commitTurn) {
         playPageFlipSfx();
       }
 
-      const step = (now: number) => {
-        const rawT = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - Math.pow(1 - rawT, 3);
-        const currentProgress = startProgress + (endProgress - startProgress) * eased;
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        if (rawT < 1) {
-          setFlipState({
-            direction,
-            progress: currentProgress,
-            targetSpread,
-            isDragging: false,
-          });
-          flipRafRef.current = window.requestAnimationFrame(step);
-        } else {
-          flipRafRef.current = null;
-          setFlipState(null);
-          if (commitTurn) {
-            if (targetSpread + 1 > minSpreadCount) {
-              setMinSpreadCount(targetSpread + 1);
-            }
-            setSpreadIdx(Math.max(0, targetSpread));
-            setEditingNoteKey(null);
-            setEditingId(null);
-          }
-        }
-      };
+      if (prefersReducedMotion) {
+        finalizeFlip(token, targetSpread, commitTurn);
+        return;
+      }
+
+      const durationMs = computePageFlipDurationMs(startProgress, endProgress);
 
       setFlipState({
+        token,
         direction,
         progress: startProgress,
         targetSpread,
         isDragging: false,
+        phase: 'prepare',
+        durationMs,
+        commitTurn,
       });
-      flipRafRef.current = window.requestAnimationFrame(step);
+
+      flipRafRef.current = window.requestAnimationFrame(() => {
+        flipRafRef.current = window.requestAnimationFrame(() => {
+          flipRafRef.current = null;
+          setFlipState((prev) =>
+            prev && prev.token === token
+              ? { ...prev, progress: endProgress, phase: 'animating' }
+              : prev
+          );
+        });
+      });
+
+      flipTimerRef.current = window.setTimeout(() => {
+        finalizeFlip(token, targetSpread, commitTurn);
+      }, durationMs + 90);
     },
-    [minSpreadCount]
+    [finalizeFlip]
   );
 
   const handleTurnButton = useCallback(
@@ -570,7 +688,7 @@ export function BirthdayAlbumModal({
       if (direction === 'prev' && safeSpread === 0) return;
       const targetSpread =
         direction === 'next' ? safeSpread + 1 : Math.max(0, safeSpread - 1);
-      animatePageTurn(direction, targetSpread, 0.02, true);
+      animatePageTurn(direction, targetSpread, 0, true);
     },
     [flipState, safeSpread, animatePageTurn]
   );
@@ -589,7 +707,13 @@ export function BirthdayAlbumModal({
         window.cancelAnimationFrame(flipRafRef.current);
         flipRafRef.current = null;
       }
+      if (flipTimerRef.current !== null) {
+        window.clearTimeout(flipTimerRef.current);
+        flipTimerRef.current = null;
+      }
 
+      const token = flipTokenRef.current + 1;
+      flipTokenRef.current = token;
       const targetSpread =
         direction === 'next' ? safeSpread + 1 : Math.max(0, safeSpread - 1);
       const stageRect = stage.getBoundingClientRect();
@@ -602,10 +726,14 @@ export function BirthdayAlbumModal({
       let latestProgress = 0.03;
 
       setFlipState({
+        token,
         direction,
         progress: latestProgress,
         targetSpread,
         isDragging: true,
+        phase: 'drag',
+        durationMs: 0,
+        commitTurn: false,
       });
 
       const handleWindowMove = (ev: PointerEvent) => {
@@ -622,10 +750,14 @@ export function BirthdayAlbumModal({
           computePageTurnProgress(dx, pageSpanPx, direction)
         );
         setFlipState({
+          token,
           direction,
           progress: latestProgress,
           targetSpread,
           isDragging: true,
+          phase: 'drag',
+          durationMs: 0,
+          commitTurn: false,
         });
       };
 
@@ -667,6 +799,7 @@ export function BirthdayAlbumModal({
       createAlbumPhotoRecord({
         sourceType: 'real_photo',
         imageDataUrl: url,
+        pageIndex: activePageIndex,
         title:
           uploadPreviews.length > 1
             ? `${uploadTitle.trim() || 'Real Memory'} #${idx + 1}`
@@ -681,7 +814,26 @@ export function BirthdayAlbumModal({
     onAddPhotos(records);
     playLevelUp();
     setUploadPreviews([]);
-    setSpreadIdx(0);
+    setSpreadIdx(Math.floor(activePageIndex / 2));
+    setTab('album');
+  };
+
+  const handlePinDirectCameraPhoto = (dataUrl: string) => {
+    const record = createAlbumPhotoRecord({
+      sourceType: 'real_photo',
+      imageDataUrl: dataUrl,
+      pageIndex: activePageIndex,
+      title: uploadTitle.trim() || 'Camera Polaroid',
+      caption: uploadCaption.trim() || 'Captured right inside Julia’s 20th Album!',
+      dateLabel: uploadDate.trim() || '20th Birthday',
+      frameTheme: uploadFrame,
+      sticker: uploadSticker,
+      favorite: false,
+    });
+    onAddPhotos([record]);
+    setCameraFlash(true);
+    window.setTimeout(() => setCameraFlash(false), 450);
+    setSpreadIdx(Math.floor(activePageIndex / 2));
     setTab('album');
   };
 
@@ -704,6 +856,7 @@ export function BirthdayAlbumModal({
       const record = createAlbumPhotoRecord({
         sourceType: 'game_polaroid',
         imageDataUrl: dataUrl,
+        pageIndex: activePageIndex,
         title: selectedPreset.defaultTitle,
         caption: boothCaption.trim() || selectedPreset.defaultCaption,
         dateLabel: 'In-Game Photo Booth',
@@ -714,7 +867,7 @@ export function BirthdayAlbumModal({
       onAddPhotos([record]);
       playCorpseCollect();
       setCameraFlash(true);
-      setBoothStatus(`Saved "${record.title}" to Page 1 of your Album!`);
+      setBoothStatus(`Saved "${record.title}" to Page ${activePageIndex + 1} of your Album!`);
       window.setTimeout(() => setCameraFlash(false), 450);
     };
 
@@ -756,18 +909,117 @@ export function BirthdayAlbumModal({
     [onAddNote, noteVariant, noteColor]
   );
 
+  const applyNoteColor = useCallback(
+    (hex: string) => {
+      setNoteColor(hex);
+      if (editingNoteKey) {
+        const sep = editingNoteKey.indexOf(':');
+        if (sep > 0) {
+          const pIdx = Number(editingNoteKey.slice(0, sep));
+          const noteId = editingNoteKey.slice(sep + 1);
+          if (Number.isInteger(pIdx) && noteId) {
+            onUpdateNote(pIdx, noteId, { color: hex });
+          }
+        }
+      }
+    },
+    [editingNoteKey, onUpdateNote]
+  );
+
   const handlePlaceStickerAt = useCallback(
-    (pageIndex: number, xPct: number, yPct: number) => {
+    (
+      pageIndex: number,
+      xPct: number,
+      yPct: number,
+      override?: { stickerId: AlbumSheetStickerId; emoji?: string }
+    ) => {
       setActivePageIndex(pageIndex);
+      const nextStickerId = override?.stickerId ?? selectedStickerId;
+      const nextEmoji = override?.emoji ?? selectedEmoji;
       onAddSticker(pageIndex, {
-        stickerId: selectedStickerId,
+        stickerId: nextStickerId,
+        ...(nextStickerId === 'emoji' ? { emoji: nextEmoji } : {}),
         xPct,
         yPct,
       });
       playStickerPopSfx();
     },
-    [onAddSticker, selectedStickerId]
+    [onAddSticker, selectedStickerId, selectedEmoji]
   );
+
+  const handleCopyPage = useCallback(
+    (pageIndex: number) => {
+      setActivePageIndex(pageIndex);
+      setCopiedPage(createCopiedAlbumPageSnapshot(albumPages, photos, pageIndex));
+      playUiTick();
+    },
+    [albumPages, photos]
+  );
+
+  const handlePasteToPage = useCallback(
+    (targetPageIndex: number) => {
+      if (!copiedPage) return;
+      setActivePageIndex(targetPageIndex);
+      onPastePage(copiedPage, targetPageIndex);
+      playStickerPopSfx();
+    },
+    [copiedPage, onPastePage]
+  );
+
+  const handleExportAlbum = useCallback(() => {
+    try {
+      const json = serializeAlbumExportBundle(albumPages, photos);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const filename = `julia-20th-album-${dateStr}.json`;
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      playLevelUp();
+      setExportStatus({
+        kind: 'success',
+        message: `Exported "${filename}"! Send this file in chat so your pages can be locked into the game permanently.`,
+      });
+    } catch {
+      setExportStatus({
+        kind: 'error',
+        message: 'Could not export the album file.',
+      });
+    }
+  }, [albumPages, photos]);
+
+  const handleImportAlbumFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseAlbumExportBundle(text);
+      onImportBundle(parsed);
+      setBlankBookOpened(true);
+      setSpreadIdx(0);
+      setTab('album');
+      playLevelUp();
+      const pageCount = Object.keys(parsed.pages).length;
+      setExportStatus({
+        kind: 'success',
+        message: `Loaded ${pageCount} decorated page(s) and ${parsed.photos.length} photo(s) from "${file.name}".`,
+      });
+    } catch (err) {
+      setExportStatus({
+        kind: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Invalid exported album JSON file.',
+      });
+    }
+  };
 
   const activeDecor =
     activePageIndex === rightPageIndex
@@ -807,9 +1059,7 @@ export function BirthdayAlbumModal({
       : currentSlice.rightDecor;
 
   const flipAngleDeg = flipState
-    ? flipState.direction === 'next'
-      ? -flipState.progress * 180
-      : flipState.progress * 180
+    ? computePageFlipAngleDeg(flipState.direction, flipState.progress)
     : 0;
   const flipShadowOpacity = flipState
     ? Math.sin(flipState.progress * Math.PI) * 0.45
@@ -831,7 +1081,7 @@ export function BirthdayAlbumModal({
         />
       )}
 
-      <div className="relative my-auto w-full max-w-6xl bg-[#2b191d] border-4 border-[#f59e0b] shadow-[0_24px_60px_rgba(0,0,0,0.85),8px_8px_0px_#e11d48] p-2.5 sm:p-3.5">
+      <div className="relative my-auto w-full max-w-[1340px] bg-[#2b191d] border-4 border-[#f59e0b] shadow-[0_24px_60px_rgba(0,0,0,0.85),8px_8px_0px_#e11d48] p-2.5 sm:p-3.5">
         {/* Leather Scrapbook Top Spine */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#f59e0b]/40 pb-2.5 mb-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -882,7 +1132,7 @@ export function BirthdayAlbumModal({
                 }`}
               >
                 <ImagePlus className="w-3.5 h-3.5" />
-                <span>Add Photos</span>
+                <span>Add / Camera</span>
               </button>
               <button
                 type="button"
@@ -902,6 +1152,38 @@ export function BirthdayAlbumModal({
               </button>
             </div>
 
+            <input
+              ref={importBundleInputRef}
+              type="file"
+              accept=".json,application/json"
+              data-testid="import-album-file-input"
+              onChange={handleImportAlbumFile}
+              className="hidden"
+            />
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="export-album-btn"
+                title="Download a .json file with all your pages, drawings, notes, stickers & photos"
+                onClick={handleExportAlbum}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 bg-[#140d11] hover:bg-[#1e293b] border border-[#22c55e]/70 font-mono text-[11px] sm:text-xs font-bold uppercase text-[#bbf7d0] cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+              <button
+                type="button"
+                data-testid="import-album-btn"
+                title="Load a saved .json album backup"
+                onClick={() => importBundleInputRef.current?.click()}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-2 bg-[#140d11] hover:bg-[#1e293b] border border-[#f59e0b]/60 font-mono text-[11px] sm:text-xs font-bold uppercase text-[#fde047] cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {
@@ -916,6 +1198,28 @@ export function BirthdayAlbumModal({
             </button>
           </div>
         </div>
+
+        {exportStatus && (
+          <div
+            role="status"
+            data-testid="album-export-status"
+            className={`mb-2.5 px-3 py-2 border flex items-center justify-between gap-2 font-mono text-xs ${
+              exportStatus.kind === 'success'
+                ? 'bg-[#052e16] border-[#22c55e] text-[#bbf7d0]'
+                : 'bg-[#450a0a] border-[#e11d48] text-[#fecdd3]'
+            }`}
+          >
+            <span>{exportStatus.message}</span>
+            <button
+              type="button"
+              aria-label="Dismiss status message"
+              onClick={() => setExportStatus(null)}
+              className="p-0.5 hover:text-white cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* TAB 1: OPEN TWO-PAGE SCRAPBOOK SPREAD */}
         {tab === 'album' && (
@@ -974,7 +1278,7 @@ export function BirthdayAlbumModal({
                 {/* Scrapbook Interactive Toolbar */}
                 <div
                   data-testid="album-scrapbook-toolbar"
-                  className="bg-[#140d11] border border-[#f59e0b]/50 p-2 sm:px-3 flex flex-wrap items-center justify-between gap-2 text-[#f8f6f0]"
+                  className="relative z-30 bg-[#140d11] border border-[#f59e0b]/50 p-2 sm:px-3 flex flex-wrap items-center justify-between gap-2 text-[#f8f6f0]"
                 >
                   {/* Primary Tool Switcher */}
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1032,6 +1336,24 @@ export function BirthdayAlbumModal({
 
                     <button
                       type="button"
+                      data-testid="scrap-tool-erase"
+                      onClick={() => {
+                        playUiTick();
+                        setScrapTool('erase');
+                        setEditingNoteKey(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase border cursor-pointer transition-colors ${
+                        scrapTool === 'erase'
+                          ? 'bg-[#f8f6f0] text-[#11131a] border-[#f59e0b]'
+                          : 'bg-[#1f131a] text-[#cbd5e1] border-[#475569] hover:text-white'
+                      }`}
+                    >
+                      <Eraser className="w-3.5 h-3.5" />
+                      <span>Eraser</span>
+                    </button>
+
+                    <button
+                      type="button"
                       data-testid="scrap-tool-sticker"
                       onClick={() => {
                         playUiTick();
@@ -1054,8 +1376,20 @@ export function BirthdayAlbumModal({
                     {scrapTool === 'move' && (
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-[11px] text-[#cbd5e1]">
-                          Drag items inside sheet · Drag corners to flip pages
+                          Drag or spin items 360° · Drag corners to flip pages
                         </span>
+                        <button
+                          type="button"
+                          data-testid="quick-add-camera-btn"
+                          onClick={() => {
+                            playUiTick();
+                            setTab('upload');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#e11d48] hover:bg-[#be123c] border border-white/70 font-mono text-[11px] font-bold uppercase text-white cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3" />
+                          <span>Photo / Cam (P.{activePageIndex + 1})</span>
+                        </button>
                         <button
                           type="button"
                           data-testid="quick-add-note-btn"
@@ -1064,6 +1398,31 @@ export function BirthdayAlbumModal({
                         >
                           <Plus className="w-3 h-3" />
                           <span>Note (P.{activePageIndex + 1})</span>
+                        </button>
+                      </div>
+                    )}
+                    {copiedPage && (
+                      <div
+                        data-testid="copied-page-banner"
+                        className="flex items-center gap-1.5 bg-[#1f131a] border border-[#22c55e]/60 px-2 py-1 font-mono text-[10px] uppercase text-[#bbf7d0]"
+                      >
+                        <span>Copied P.{copiedPage.sourcePageIndex + 1}</span>
+                        <button
+                          type="button"
+                          data-testid="toolbar-paste-active-btn"
+                          onClick={() => handlePasteToPage(activePageIndex)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#15803d] hover:bg-[#16a34a] text-white font-bold cursor-pointer"
+                        >
+                          <ClipboardPaste className="w-3 h-3" />
+                          <span>Paste to P.{activePageIndex + 1}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Clear copied page"
+                          onClick={() => setCopiedPage(null)}
+                          className="p-0.5 text-[#94a3b8] hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
                         </button>
                       </div>
                     )}
@@ -1076,7 +1435,7 @@ export function BirthdayAlbumModal({
                             data-testid="note-variant-sticky"
                             onClick={() => {
                               setNoteVariant('sticky');
-                              setNoteColor(STICKY_COLORS[0].hex);
+                              applyNoteColor(STICKY_COLORS[0].hex);
                             }}
                             className={`inline-flex items-center gap-1 px-2 py-1 font-mono text-[11px] font-bold uppercase cursor-pointer ${
                               noteVariant === 'sticky'
@@ -1092,7 +1451,7 @@ export function BirthdayAlbumModal({
                             data-testid="note-variant-handwriting"
                             onClick={() => {
                               setNoteVariant('handwriting');
-                              setNoteColor(INK_NOTE_COLORS[0].hex);
+                              applyNoteColor(INK_NOTE_COLORS[0].hex);
                             }}
                             className={`inline-flex items-center gap-1 px-2 py-1 font-mono text-[11px] font-bold uppercase cursor-pointer ${
                               noteVariant === 'handwriting'
@@ -1113,9 +1472,9 @@ export function BirthdayAlbumModal({
                                 type="button"
                                 aria-label={sw.label}
                                 title={sw.label}
-                                onClick={() => setNoteColor(sw.hex)}
+                                onClick={() => applyNoteColor(sw.hex)}
                                 className={`w-5 h-5 border cursor-pointer transition-transform ${
-                                  noteColor === sw.hex
+                                  noteColor.toLowerCase() === sw.hex.toLowerCase()
                                     ? 'border-white scale-110 ring-1 ring-[#f59e0b]'
                                     : 'border-[#475569]'
                                 }`}
@@ -1123,6 +1482,20 @@ export function BirthdayAlbumModal({
                               />
                             )
                           )}
+                          <label
+                            title="Pick any custom note color"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#1f131a] border border-[#64748b] hover:border-[#f59e0b] font-mono text-[10px] uppercase text-[#f8f6f0] cursor-pointer"
+                          >
+                            <Palette className="w-3 h-3 text-[#fde047]" />
+                            <input
+                              type="color"
+                              data-testid="note-color-picker"
+                              aria-label="Choose custom note color"
+                              value={noteColor}
+                              onChange={(e) => applyNoteColor(e.target.value)}
+                              className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                            />
+                          </label>
                         </div>
 
                         <button
@@ -1149,13 +1522,27 @@ export function BirthdayAlbumModal({
                               title={sw.label}
                               onClick={() => setDrawColor(sw.hex)}
                               className={`w-5 h-5 border cursor-pointer transition-transform ${
-                                drawColor === sw.hex
+                                drawColor.toLowerCase() === sw.hex.toLowerCase()
                                   ? 'border-white scale-115 ring-1 ring-[#f59e0b]'
                                   : 'border-[#64748b]'
                               }`}
                               style={{ backgroundColor: sw.hex }}
                             />
                           ))}
+                          <label
+                            title="Pick any custom ink color"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#1f131a] border border-[#64748b] hover:border-[#f59e0b] font-mono text-[10px] uppercase text-[#f8f6f0] cursor-pointer"
+                          >
+                            <Palette className="w-3 h-3 text-[#fde047]" />
+                            <input
+                              type="color"
+                              data-testid="draw-color-picker"
+                              aria-label="Choose custom ink color"
+                              value={drawColor}
+                              onChange={(e) => setDrawColor(e.target.value)}
+                              className="w-4 h-4 p-0 border-0 bg-transparent cursor-pointer"
+                            />
+                          </label>
                         </div>
 
                         <div className="flex items-center border border-[#475569] bg-[#1f131a]">
@@ -1199,59 +1586,205 @@ export function BirthdayAlbumModal({
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1f131a] disabled:opacity-40 border border-[#e11d48]/70 font-mono text-[11px] font-bold uppercase text-[#fda4af] cursor-pointer"
                         >
-                          <Eraser className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" />
                           <span>Clear Ink</span>
                         </button>
                       </div>
                     )}
 
-                    {scrapTool === 'sticker' && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {SHEET_STICKER_CATALOG.map((stk) => (
-                          <button
-                            key={stk.id}
-                            type="button"
-                            data-testid={`sticker-pick-${stk.id}`}
-                            onClick={() => {
-                              playUiTick();
-                              setSelectedStickerId(stk.id);
-                            }}
-                            className={`px-2 py-1 font-mono text-[10px] font-bold uppercase border cursor-pointer transition-transform ${
-                              selectedStickerId === stk.id
-                                ? 'scale-105 ring-2 ring-[#fde047]'
-                                : 'opacity-80 hover:opacity-100'
-                            }`}
-                            style={{
-                              backgroundColor: stk.bg,
-                              color: stk.fg,
-                              borderColor: stk.border,
-                            }}
-                          >
-                            {stk.label}
-                          </button>
-                        ))}
+                    {scrapTool === 'erase' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] text-[#cbd5e1]">
+                          Drag over doodles to erase cleanly:
+                        </span>
+
+                        <div className="flex items-center border border-[#475569] bg-[#1f131a]">
+                          {ERASER_WIDTHS.map((ew) => (
+                            <button
+                              key={ew.size}
+                              type="button"
+                              data-testid={`eraser-size-${ew.label.toLowerCase()}`}
+                              onClick={() => setEraserWidth(ew.size)}
+                              className={`px-2 py-1 font-mono text-[11px] uppercase cursor-pointer ${
+                                eraserWidth === ew.size
+                                  ? 'bg-[#f8f6f0] text-[#11131a] font-bold'
+                                  : 'text-[#cbd5e1]'
+                              }`}
+                            >
+                              {ew.label}
+                            </button>
+                          ))}
+                        </div>
+
                         <button
                           type="button"
-                          data-testid="quick-add-sticker-btn"
-                          onClick={() =>
-                            handlePlaceStickerAt(activePageIndex, 28, 32)
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#14b8a6] text-[#042f2e] font-mono text-[11px] font-bold uppercase border border-white cursor-pointer"
+                          data-testid="undo-doodle-btn"
+                          disabled={activeStrokeCount === 0}
+                          onClick={() => {
+                            playUiTick();
+                            onUndoStroke(activePageIndex);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1f131a] disabled:opacity-40 border border-[#64748b] font-mono text-[11px] font-bold uppercase text-[#f8f6f0] cursor-pointer"
                         >
-                          <Plus className="w-3 h-3" />
-                          <span>Stamp P.{activePageIndex + 1}</span>
+                          <Undo2 className="w-3.5 h-3.5" />
+                          <span>Undo (P.{activePageIndex + 1})</span>
                         </button>
+
+                        <button
+                          type="button"
+                          data-testid="clear-doodle-btn"
+                          disabled={activeStrokeCount === 0}
+                          onClick={() => {
+                            playUiTick();
+                            onClearStrokes(activePageIndex);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1f131a] disabled:opacity-40 border border-[#e11d48]/70 font-mono text-[11px] font-bold uppercase text-[#fda4af] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear All Ink</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {scrapTool === 'sticker' && (
+                      <div className="flex flex-col gap-1.5 w-full lg:w-auto">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#99f6e4]">
+                            <Smile className="w-3 h-3" />
+                            <span>Emojis:</span>
+                          </span>
+                          {EMOJI_STICKER_PRESETS.map((em, idx) => (
+                            <button
+                              key={em}
+                              type="button"
+                              data-testid={`emoji-pick-${idx}`}
+                              aria-label={`Select emoji sticker ${em}`}
+                              onClick={() => {
+                                playUiTick();
+                                setSelectedStickerId('emoji');
+                                setSelectedEmoji(em);
+                              }}
+                              className={`w-7 h-7 inline-flex items-center justify-center rounded-md text-base cursor-pointer transition-transform ${
+                                selectedStickerId === 'emoji' && selectedEmoji === em
+                                  ? 'bg-[#f8f6f0] ring-2 ring-[#fde047] scale-110'
+                                  : 'bg-[#1f131a] hover:bg-[#2d1c26] border border-[#475569]'
+                              }`}
+                            >
+                              {em}
+                            </button>
+                          ))}
+
+                          <div className="flex items-center gap-1 bg-[#1f131a] border border-[#475569] px-1.5 py-0.5">
+                            <input
+                              type="text"
+                              value={customEmojiInput}
+                              onChange={(e) => setCustomEmojiInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && customEmojiInput.trim()) {
+                                  e.preventDefault();
+                                  const clean = normalizeEmojiStickerText(customEmojiInput);
+                                  const count = activeDecor.stickers?.length ?? 0;
+                                  setSelectedStickerId('emoji');
+                                  setSelectedEmoji(clean);
+                                  setCustomEmojiInput('');
+                                  handlePlaceStickerAt(
+                                    activePageIndex,
+                                    22 + (count % 4) * 14,
+                                    24 + ((count * 2) % 4) * 12,
+                                    {
+                                      stickerId: 'emoji',
+                                      emoji: clean,
+                                    }
+                                  );
+                                }
+                              }}
+                              placeholder="Any emoji..."
+                              aria-label="Type or paste custom emoji sticker"
+                              data-testid="custom-emoji-input"
+                              maxLength={12}
+                              className="w-20 bg-transparent text-xs text-[#f8f6f0] placeholder:text-[#94a3b8] focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              data-testid="custom-emoji-stamp-btn"
+                              disabled={!customEmojiInput.trim()}
+                              onClick={() => {
+                                const clean = normalizeEmojiStickerText(customEmojiInput);
+                                const count = activeDecor.stickers?.length ?? 0;
+                                setSelectedStickerId('emoji');
+                                setSelectedEmoji(clean);
+                                setCustomEmojiInput('');
+                                handlePlaceStickerAt(
+                                  activePageIndex,
+                                  22 + (count % 4) * 14,
+                                  24 + ((count * 2) % 4) * 12,
+                                  {
+                                    stickerId: 'emoji',
+                                    emoji: clean,
+                                  }
+                                );
+                              }}
+                              className="px-1.5 py-0.5 bg-[#14b8a6] disabled:opacity-40 text-[#042f2e] font-mono text-[10px] font-bold uppercase cursor-pointer"
+                            >
+                              Use
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {SHEET_STICKER_CATALOG.map((stk) => (
+                            <button
+                              key={stk.id}
+                              type="button"
+                              data-testid={`sticker-pick-${stk.id}`}
+                              onClick={() => {
+                                playUiTick();
+                                setSelectedStickerId(stk.id);
+                              }}
+                              className={`px-2 py-0.5 rounded-lg font-mono text-[10px] font-bold uppercase border-2 cursor-pointer transition-transform ${
+                                selectedStickerId === stk.id
+                                  ? 'scale-105 ring-2 ring-[#fde047]'
+                                  : 'opacity-85 hover:opacity-100'
+                              }`}
+                              style={{
+                                backgroundColor: stk.bg,
+                                color: stk.fg,
+                                borderColor: '#ffffff',
+                              }}
+                            >
+                              {stk.label}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            data-testid="quick-add-sticker-btn"
+                            onClick={() => {
+                              const count = activeDecor.stickers?.length ?? 0;
+                              handlePlaceStickerAt(
+                                activePageIndex,
+                                20 + (count % 4) * 14,
+                                26 + ((count * 2) % 4) * 12
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#14b8a6] text-[#042f2e] font-mono text-[11px] font-bold uppercase border border-white cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>
+                              Stamp {selectedStickerId === 'emoji' ? selectedEmoji : ''} (P.
+                              {activePageIndex + 1})
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Open Two-Page Cream Linen Scrapbook with Real 3D Page Turning Stage */}
+                {/* Open Two-Page Cream Linen Scrapbook with CSS 3D Page Turning Stage */}
                 <div
                   ref={bookStageRef}
                   data-testid="album-book-stage"
-                  className="relative border-2 border-[#94886c] bg-[#e9dec7] text-[#11131a] shadow-[inset_0_0_24px_rgba(92,72,38,0.16),0_12px_28px_rgba(0,0,0,0.45)] overflow-hidden"
-                  style={{ perspective: '2200px' }}
+                  className="album-book-stage relative border-2 border-[#94886c] bg-[#e9dec7] text-[#11131a] shadow-[inset_0_0_24px_rgba(92,72,38,0.16),0_12px_28px_rgba(0,0,0,0.45)] overflow-visible"
                 >
                   {/* Realistic Layered Page Stack Edge Bars */}
                   <div
@@ -1293,6 +1826,7 @@ export function BirthdayAlbumModal({
                       scrapTool={scrapTool}
                       drawColor={drawColor}
                       drawWidth={drawWidth}
+                      eraserWidth={eraserWidth}
                       editingPhotoId={editingId}
                       editTitle={editTitle}
                       editCaption={editCaption}
@@ -1316,6 +1850,10 @@ export function BirthdayAlbumModal({
                       onDeleteNote={onDeleteNote}
                       onAddStroke={onAddStroke}
                       onSetPaperStyle={onSetPaperStyle}
+                      isCopiedSource={copiedPage?.sourcePageIndex === baseLeftIdx}
+                      canPaste={copiedPage !== null}
+                      onCopyPage={() => handleCopyPage(baseLeftIdx)}
+                      onPastePage={() => handlePasteToPage(baseLeftIdx)}
                       onPlaceStickerAt={handlePlaceStickerAt}
                       onUpdateSticker={onUpdateSticker}
                       onDeleteSticker={onDeleteSticker}
@@ -1336,6 +1874,7 @@ export function BirthdayAlbumModal({
                       scrapTool={scrapTool}
                       drawColor={drawColor}
                       drawWidth={drawWidth}
+                      eraserWidth={eraserWidth}
                       editingPhotoId={editingId}
                       editTitle={editTitle}
                       editCaption={editCaption}
@@ -1359,6 +1898,10 @@ export function BirthdayAlbumModal({
                       onDeleteNote={onDeleteNote}
                       onAddStroke={onAddStroke}
                       onSetPaperStyle={onSetPaperStyle}
+                      isCopiedSource={copiedPage?.sourcePageIndex === baseRightIdx}
+                      canPaste={copiedPage !== null}
+                      onCopyPage={() => handleCopyPage(baseRightIdx)}
+                      onPastePage={() => handlePasteToPage(baseRightIdx)}
                       onPlaceStickerAt={handlePlaceStickerAt}
                       onUpdateSticker={onUpdateSticker}
                       onDeleteSticker={onDeleteSticker}
@@ -1373,41 +1916,65 @@ export function BirthdayAlbumModal({
                   {flipState && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-[50]"
+                      className={`album-flip-cast-shadow pointer-events-none absolute inset-0 z-[50] ${
+                        flipState.phase === 'animating'
+                          ? 'album-flip-cast-shadow--animated'
+                          : ''
+                      }`}
                       style={{
+                        ['--flip-duration' as string]: `${flipState.durationMs}ms`,
+                        opacity:
+                          flipState.phase === 'drag'
+                            ? Math.max(0.08, flipShadowOpacity * 2)
+                            : undefined,
                         background:
                           flipState.direction === 'next'
-                            ? `linear-gradient(90deg, rgba(15,10,5,${flipShadowOpacity * 0.45}) 0%, rgba(15,10,5,${flipShadowOpacity}) 48%, rgba(15,10,5,0) 68%)`
-                            : `linear-gradient(270deg, rgba(15,10,5,${flipShadowOpacity * 0.45}) 0%, rgba(15,10,5,${flipShadowOpacity}) 48%, rgba(15,10,5,0) 68%)`,
+                            ? 'linear-gradient(90deg, rgba(15,10,5,0.22) 0%, rgba(15,10,5,0.44) 48%, rgba(15,10,5,0) 70%)'
+                            : 'linear-gradient(270deg, rgba(15,10,5,0.22) 0%, rgba(15,10,5,0.44) 48%, rgba(15,10,5,0) 70%)',
                       }}
                     />
                   )}
 
-                  {/* Interactive 3D Double-Sided Turning Leaf (Desktop Two-Page Spine Pivot) */}
+                  {/* Interactive CSS 3D Double-Sided Turning Leaf (Desktop Two-Page Spine Pivot) */}
                   {flipState && targetSlice && (
                     <div
                       data-testid="turning-page-leaf"
                       aria-hidden="true"
-                      className={`hidden lg:block pointer-events-none absolute top-0 bottom-0 z-[60] w-1/2 ${
+                      onTransitionEnd={(e) => {
+                        if (
+                          e.target === e.currentTarget &&
+                          e.propertyName === 'transform' &&
+                          flipState.phase === 'animating'
+                        ) {
+                          finalizeFlip(
+                            flipState.token,
+                            flipState.targetSpread,
+                            flipState.commitTurn
+                          );
+                        }
+                      }}
+                      className={`album-flip-leaf ${
+                        flipState.phase === 'animating'
+                          ? 'album-flip-leaf--animated'
+                          : ''
+                      } hidden lg:block pointer-events-none absolute top-0 bottom-0 z-[60] w-1/2 ${
                         flipState.direction === 'next' ? 'left-1/2' : 'left-0'
                       }`}
                       style={{
-                        transformStyle: 'preserve-3d',
                         transformOrigin:
                           flipState.direction === 'next'
                             ? 'left center'
                             : 'right center',
                         transform: `rotateY(${flipAngleDeg}deg)`,
+                        transitionDuration:
+                          flipState.phase === 'animating'
+                            ? `${flipState.durationMs}ms`
+                            : '0ms',
+                        ['--flip-duration' as string]: `${flipState.durationMs}ms`,
                       }}
                     >
                       {/* Front Face of Turning Leaf */}
-                      <div
-                        className="absolute inset-0 overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
-                        style={{
-                          backfaceVisibility: 'hidden',
-                          WebkitBackfaceVisibility: 'hidden',
-                        }}
-                      >
+                      <div className="album-flip-face absolute inset-0 overflow-hidden ring-1 ring-inset ring-[#b8ab8b]/80 shadow-[0_18px_38px_rgba(24,14,6,0.42)]">
                         <ScrapbookPageSheet
                           isStaticPreview
                           pageIndex={
@@ -1440,6 +2007,7 @@ export function BirthdayAlbumModal({
                           scrapTool="move"
                           drawColor={drawColor}
                           drawWidth={drawWidth}
+                          eraserWidth={eraserWidth}
                           editingPhotoId={null}
                           editTitle=""
                           editCaption=""
@@ -1466,27 +2034,38 @@ export function BirthdayAlbumModal({
                           onDeleteSticker={() => {}}
                           onOpenUpload={() => {}}
                         />
-                        {/* Paper Curl Specular Fold Highlight */}
+                        {/* Book Spine Crease Shadow */}
                         <div
-                          className="pointer-events-none absolute inset-0"
+                          className={`pointer-events-none absolute inset-y-0 w-10 ${
+                            flipState.direction === 'next'
+                              ? 'left-0 bg-gradient-to-r from-[#2c1d0c]/25 via-[#2c1d0c]/8 to-transparent'
+                              : 'right-0 bg-gradient-to-l from-[#2c1d0c]/25 via-[#2c1d0c]/8 to-transparent'
+                          }`}
+                        />
+                        {/* Animated Paper Curl Specular Highlight */}
+                        <div
+                          className={`album-flip-leaf-gloss pointer-events-none absolute inset-0 ${
+                            flipState.phase === 'animating'
+                              ? flipState.direction === 'next'
+                                ? 'album-flip-leaf-gloss--next'
+                                : 'album-flip-leaf-gloss--prev'
+                              : ''
+                          }`}
                           style={{
                             background:
                               flipState.direction === 'next'
-                                ? `linear-gradient(90deg, rgba(0,0,0,${flipState.progress * 0.16}) 0%, rgba(255,255,255,${Math.sin(flipState.progress * Math.PI) * 0.35}) 58%, rgba(0,0,0,${Math.sin(flipState.progress * Math.PI) * 0.25}) 100%)`
-                                : `linear-gradient(270deg, rgba(0,0,0,${flipState.progress * 0.16}) 0%, rgba(255,255,255,${Math.sin(flipState.progress * Math.PI) * 0.35}) 58%, rgba(0,0,0,${Math.sin(flipState.progress * Math.PI) * 0.25}) 100%)`,
+                                ? 'linear-gradient(90deg, rgba(0,0,0,0.04) 0%, rgba(255,255,255,0.34) 48%, rgba(0,0,0,0.16) 100%)'
+                                : 'linear-gradient(270deg, rgba(0,0,0,0.04) 0%, rgba(255,255,255,0.34) 48%, rgba(0,0,0,0.16) 100%)',
+                            opacity:
+                              flipState.phase === 'drag'
+                                ? Math.sin(flipState.progress * Math.PI) * 0.9
+                                : undefined,
                           }}
                         />
                       </div>
 
                       {/* Back Face of Turning Leaf (Reveals New Opposite Page Past 90deg) */}
-                      <div
-                        className="absolute inset-0 overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.42)]"
-                        style={{
-                          backfaceVisibility: 'hidden',
-                          WebkitBackfaceVisibility: 'hidden',
-                          transform: 'rotateY(180deg)',
-                        }}
-                      >
+                      <div className="album-flip-face--back absolute inset-0 overflow-hidden ring-1 ring-inset ring-[#b8ab8b]/80 shadow-[0_18px_38px_rgba(24,14,6,0.42)]">
                         <ScrapbookPageSheet
                           isStaticPreview
                           pageIndex={
@@ -1519,6 +2098,7 @@ export function BirthdayAlbumModal({
                           scrapTool="move"
                           drawColor={drawColor}
                           drawWidth={drawWidth}
+                          eraserWidth={eraserWidth}
                           editingPhotoId={null}
                           editTitle=""
                           editCaption=""
@@ -1545,24 +2125,46 @@ export function BirthdayAlbumModal({
                           onDeleteSticker={() => {}}
                           onOpenUpload={() => {}}
                         />
+                        {/* Book Spine Crease Shadow on Back Face */}
                         <div
-                          className="pointer-events-none absolute inset-0"
+                          className={`pointer-events-none absolute inset-y-0 w-10 ${
+                            flipState.direction === 'next'
+                              ? 'right-0 bg-gradient-to-l from-[#2c1d0c]/25 via-[#2c1d0c]/8 to-transparent'
+                              : 'left-0 bg-gradient-to-r from-[#2c1d0c]/25 via-[#2c1d0c]/8 to-transparent'
+                          }`}
+                        />
+                        <div
+                          className={`album-flip-leaf-gloss pointer-events-none absolute inset-0 ${
+                            flipState.phase === 'animating'
+                              ? flipState.direction === 'next'
+                                ? 'album-flip-leaf-gloss--next'
+                                : 'album-flip-leaf-gloss--prev'
+                              : ''
+                          }`}
                           style={{
                             background:
                               flipState.direction === 'next'
-                                ? `linear-gradient(270deg, rgba(0,0,0,${(1 - flipState.progress) * 0.22}) 0%, rgba(255,255,255,${Math.sin(flipState.progress * Math.PI) * 0.3}) 55%, rgba(0,0,0,0.06) 100%)`
-                                : `linear-gradient(90deg, rgba(0,0,0,${(1 - flipState.progress) * 0.22}) 0%, rgba(255,255,255,${Math.sin(flipState.progress * Math.PI) * 0.3}) 55%, rgba(0,0,0,0.06) 100%)`,
+                                ? 'linear-gradient(270deg, rgba(0,0,0,0.04) 0%, rgba(255,255,255,0.3) 48%, rgba(0,0,0,0.14) 100%)'
+                                : 'linear-gradient(90deg, rgba(0,0,0,0.04) 0%, rgba(255,255,255,0.3) 48%, rgba(0,0,0,0.14) 100%)',
+                            opacity:
+                              flipState.phase === 'drag'
+                                ? Math.sin(flipState.progress * Math.PI) * 0.85
+                                : undefined,
                           }}
                         />
                       </div>
                     </div>
                   )}
 
-                  {/* Mobile / Compact 3D Turning Page Card Sweep */}
+                  {/* Mobile / Compact CSS 3D Turning Page Lift */}
                   {flipState && (
                     <div
                       aria-hidden="true"
-                      className="lg:hidden pointer-events-none absolute inset-0 z-[60]"
+                      className={`album-flip-leaf ${
+                        flipState.phase === 'animating'
+                          ? 'album-flip-leaf--animated'
+                          : ''
+                      } lg:hidden pointer-events-none absolute inset-0 z-[60] border border-[#b8ab8b] shadow-[0_18px_36px_rgba(0,0,0,0.45)]`}
                       style={{
                         transformOrigin:
                           flipState.direction === 'next'
@@ -1570,13 +2172,17 @@ export function BirthdayAlbumModal({
                             : 'right center',
                         transform: `rotateY(${
                           flipState.direction === 'next'
-                            ? -flipState.progress * 105
-                            : flipState.progress * 105
+                            ? -flipState.progress * 102
+                            : flipState.progress * 102
                         }deg)`,
-                        opacity: Math.max(0.15, 1 - flipState.progress * 0.7),
+                        opacity: Math.max(0.08, 1 - flipState.progress * 0.82),
+                        transitionProperty: 'transform, opacity',
+                        transitionDuration:
+                          flipState.phase === 'animating'
+                            ? `${flipState.durationMs}ms`
+                            : '0ms',
                         background:
-                          'linear-gradient(135deg, rgba(250,245,232,0.92), rgba(226,214,185,0.96))',
-                        boxShadow: '0 16px 34px rgba(0,0,0,0.45)',
+                          'linear-gradient(135deg, rgba(250,245,232,0.96), rgba(226,214,185,0.98))',
                       }}
                     />
                   )}
@@ -1644,7 +2250,7 @@ export function BirthdayAlbumModal({
                 </div>
 
                 {/* Page Flip Navigation */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="relative z-30 flex flex-wrap items-center justify-between gap-3 pt-1">
                   <button
                     type="button"
                     data-testid="prev-spread-btn"
@@ -1670,7 +2276,7 @@ export function BirthdayAlbumModal({
                         if (flipState) return;
                         const nextTotal = totalSpreads + 1;
                         setMinSpreadCount(nextTotal);
-                        animatePageTurn('next', nextTotal - 1, 0.02, true);
+                        animatePageTurn('next', nextTotal - 1, 0, true);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#140d11] hover:bg-[#2a1721] border border-[#f59e0b]/40 font-mono text-[11px] font-bold uppercase text-[#fde047] cursor-pointer"
                     >
@@ -1697,18 +2303,26 @@ export function BirthdayAlbumModal({
           </div>
         )}
 
-        {/* TAB 2: ADD REAL-LIFE PHOTOS FROM DEVICE */}
+        {/* TAB 2: ADD REAL-LIFE PHOTOS FROM DEVICE OR LIVE CAMERA */}
         {tab === 'upload' && (
           <div className="bg-[#f4ede0] text-[#11131a] border-2 border-[#b6aa8a] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-6 space-y-4">
               <h3 className="font-display text-3xl font-extrabold uppercase text-[#11131a]">
-                Add Real-Life Photos
+                Take or Add Real Photos
               </h3>
               <p className="text-sm text-[#475569] leading-relaxed">
-                Pick one or multiple photos from your phone or computer. They
-                get automatically compressed cleanly for your Polaroid Scrapbook
-                and saved right inside the album!
+                Snap a fresh Polaroid straight from your camera or pick photos
+                from your device. Each photo drops neatly framed as a compact
+                Polaroid onto <strong>Page {activePageIndex + 1}</strong>!
               </p>
+
+              <CameraCapturePanel
+                targetPageIndex={activePageIndex}
+                onAddPreviewUrl={(url) =>
+                  setUploadPreviews((prev) => [...prev, url])
+                }
+                onPinDirectToAlbum={handlePinDirectCameraPhoto}
+              />
 
               <input
                 ref={fileInputRef}
@@ -1724,9 +2338,9 @@ export function BirthdayAlbumModal({
                 type="button"
                 data-testid="pick-real-photos-btn"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full py-6 border-2 border-dashed border-[#b91c1c] bg-[#fffaf0] hover:bg-[#fef2f2] flex flex-col items-center justify-center gap-2 text-[#991b1b] cursor-pointer transition-colors"
+                className="w-full py-5 border-2 border-dashed border-[#b91c1c] bg-[#fffaf0] hover:bg-[#fef2f2] flex flex-col items-center justify-center gap-1.5 text-[#991b1b] cursor-pointer transition-colors"
               >
-                <ImagePlus className="w-8 h-8" />
+                <ImagePlus className="w-7 h-7" />
                 <span className="font-display text-xl font-bold uppercase">
                   {isProcessingUpload
                     ? 'Optimizing Photos...'
@@ -2002,6 +2616,7 @@ function ScrapbookPageSheet({
   scrapTool,
   drawColor,
   drawWidth,
+  eraserWidth,
   editingPhotoId,
   editTitle,
   editCaption,
@@ -2023,6 +2638,10 @@ function ScrapbookPageSheet({
   onDeleteNote,
   onAddStroke,
   onSetPaperStyle,
+  isCopiedSource = false,
+  canPaste = false,
+  onCopyPage,
+  onPastePage,
   onPlaceStickerAt,
   onUpdateSticker,
   onDeleteSticker,
@@ -2039,6 +2658,7 @@ function ScrapbookPageSheet({
   scrapTool: ScrapbookToolMode;
   drawColor: string;
   drawWidth: number;
+  eraserWidth: number;
   editingPhotoId: string | null;
   editTitle: string;
   editCaption: string;
@@ -2060,6 +2680,10 @@ function ScrapbookPageSheet({
   onDeleteNote: BirthdayAlbumModalProps['onDeleteNote'];
   onAddStroke: BirthdayAlbumModalProps['onAddStroke'];
   onSetPaperStyle: BirthdayAlbumModalProps['onSetPaperStyle'];
+  isCopiedSource?: boolean;
+  canPaste?: boolean;
+  onCopyPage?: () => void;
+  onPastePage?: () => void;
   onPlaceStickerAt: (pageIndex: number, xPct: number, yPct: number) => void;
   onUpdateSticker: BirthdayAlbumModalProps['onUpdateSticker'];
   onDeleteSticker: BirthdayAlbumModalProps['onDeleteSticker'];
@@ -2089,6 +2713,7 @@ function ScrapbookPageSheet({
   const paperTheme =
     PAPER_STYLE_META[paperStyleKey] ?? PAPER_STYLE_META.dot_cream;
   const pageStickers = decor.stickers ?? [];
+  const isDrawingOrErasing = scrapTool === 'draw' || scrapTool === 'erase';
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -2115,8 +2740,10 @@ function ScrapbookPageSheet({
     for (const stroke of strokesToDraw) {
       if (stroke.points.length === 0) continue;
       ctx.save();
-      ctx.strokeStyle = stroke.color;
-      ctx.fillStyle = stroke.color;
+      ctx.globalCompositeOperation =
+        stroke.mode === 'erase' ? 'destination-out' : 'source-over';
+      ctx.strokeStyle = stroke.mode === 'erase' ? 'rgba(0,0,0,1)' : stroke.color;
+      ctx.fillStyle = stroke.mode === 'erase' ? 'rgba(0,0,0,1)' : stroke.color;
       ctx.lineWidth = stroke.width;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -2160,7 +2787,7 @@ function ScrapbookPageSheet({
   };
 
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (isStaticPreview || scrapTool !== 'draw') return;
+    if (isStaticPreview || !isDrawingOrErasing) return;
     e.preventDefault();
     e.stopPropagation();
     onActivatePage();
@@ -2172,8 +2799,9 @@ function ScrapbookPageSheet({
     const firstPt = getRelativePoint(e.clientX, e.clientY);
     const stroke: AlbumDoodleStroke = {
       id: `stroke_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      color: drawColor,
-      width: drawWidth,
+      mode: scrapTool === 'erase' ? 'erase' : 'draw',
+      color: scrapTool === 'erase' ? '#000000' : drawColor,
+      width: scrapTool === 'erase' ? eraserWidth : drawWidth,
       points: [firstPt],
     };
     activeStrokeRef.current = stroke;
@@ -2181,7 +2809,7 @@ function ScrapbookPageSheet({
   };
 
   const handleCanvasPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (isStaticPreview || scrapTool !== 'draw' || !activeStrokeRef.current) return;
+    if (isStaticPreview || !isDrawingOrErasing || !activeStrokeRef.current) return;
     e.preventDefault();
     const nextPt = getRelativePoint(e.clientX, e.clientY);
     const pts = activeStrokeRef.current.points;
@@ -2231,7 +2859,7 @@ function ScrapbookPageSheet({
       const clamped = clampNormalizedPosition(rawX, rawY, 64, 76);
       onCreateNoteAt(pageIndex, clamped.xPct, clamped.yPct);
     } else if (scrapTool === 'sticker') {
-      const clamped = clampNormalizedPosition(rawX, rawY, 80, 84);
+      const clamped = clampNormalizedPosition(rawX, rawY, 82, 86);
       onPlaceStickerAt(pageIndex, clamped.xPct, clamped.yPct);
     }
   };
@@ -2253,24 +2881,58 @@ function ScrapbookPageSheet({
           {headerTitle}
         </span>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!isStaticPreview && (
-            <select
-              aria-label={`Page ${pageIndex + 1} paper style`}
-              data-testid={`paper-style-select-${pageIndex}`}
-              value={paperStyleKey}
-              onChange={(e) => {
-                playUiTick();
-                onSetPaperStyle(pageIndex, e.target.value as AlbumPaperStyle);
-              }}
-              className="bg-[#fffcf5] border border-[#c9bea3] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#475569] cursor-pointer"
-            >
-              {(Object.keys(PAPER_STYLE_META) as AlbumPaperStyle[]).map((styleKey) => (
-                <option key={styleKey} value={styleKey}>
-                  {PAPER_STYLE_META[styleKey].label}
-                </option>
-              ))}
-            </select>
+            <>
+              <button
+                type="button"
+                data-testid={`copy-page-btn-${pageIndex}`}
+                aria-label={`Copy Page ${pageIndex + 1}`}
+                title="Copy this page (paper style, notes, doodles, stickers & photos)"
+                onClick={() => onCopyPage?.()}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 border text-[10px] font-bold uppercase cursor-pointer transition-colors ${
+                  isCopiedSource
+                    ? 'bg-[#dcfce7] border-[#16a34a] text-[#15803d]'
+                    : 'bg-[#fffcf5] border-[#c9bea3] hover:border-[#991b1b] text-[#475569] hover:text-[#991b1b]'
+                }`}
+              >
+                {isCopiedSource ? (
+                  <Check className="w-3 h-3" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>{isCopiedSource ? 'Copied' : 'Copy'}</span>
+              </button>
+              {canPaste && (
+                <button
+                  type="button"
+                  data-testid={`paste-page-btn-${pageIndex}`}
+                  aria-label={`Paste into Page ${pageIndex + 1}`}
+                  title="Paste copied page onto this sheet"
+                  onClick={() => onPastePage?.()}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#141720] hover:bg-[#1e293b] border border-[#f59e0b] text-[10px] font-bold uppercase text-[#fde047] cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3 h-3" />
+                  <span>Paste</span>
+                </button>
+              )}
+              <select
+                aria-label={`Page ${pageIndex + 1} paper style`}
+                data-testid={`paper-style-select-${pageIndex}`}
+                value={paperStyleKey}
+                onChange={(e) => {
+                  playUiTick();
+                  onSetPaperStyle(pageIndex, e.target.value as AlbumPaperStyle);
+                }}
+                className="bg-[#fffcf5] border border-[#c9bea3] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#475569] cursor-pointer"
+              >
+                {(Object.keys(PAPER_STYLE_META) as AlbumPaperStyle[]).map((styleKey) => (
+                  <option key={styleKey} value={styleKey}>
+                    {PAPER_STYLE_META[styleKey].label}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
           <span className="tabular-nums font-bold">Page {pageIndex + 1}</span>
         </div>
@@ -2284,7 +2946,7 @@ function ScrapbookPageSheet({
         }
         data-paper-style={paperStyleKey}
         onPointerDown={handleSheetBackgroundClick}
-        className={`relative w-full h-[380px] sm:h-[400px] overflow-hidden border border-[#d6cfc2]/80 select-none ${
+        className={`relative w-full h-[430px] sm:h-[490px] lg:h-[525px] overflow-hidden border border-[#d6cfc2]/80 select-none ${
           scrapTool === 'note'
             ? 'cursor-text'
             : scrapTool === 'sticker'
@@ -2293,18 +2955,22 @@ function ScrapbookPageSheet({
         }`}
         style={paperTheme.style}
       >
+
         {isEmptySheet && !isStaticPreview && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-5 text-center gap-3 z-[5]">
-            <p className="font-mono text-xs text-[#64748b] max-w-[240px]">
-              Empty sheet — drop photos, stamp stickers, write notes, doodle, or drag corners to flip pages!
+            <p className="font-mono text-xs text-[#64748b] max-w-[260px]">
+              Empty sheet — drop or snap Polaroid photos, stamp emoji stickers, write notes, doodle, or drag corners to flip pages!
             </p>
             <button
               type="button"
-              onClick={onOpenUpload}
+              onClick={() => {
+                onActivatePage();
+                onOpenUpload();
+              }}
               className="pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#141720] text-[#f8f6f0] font-mono text-xs font-bold uppercase cursor-pointer"
             >
-              <ImagePlus className="w-3.5 h-3.5" />
-              <span>Add Photo Here</span>
+              <Camera className="w-3.5 h-3.5" />
+              <span>Take / Add Photo Here</span>
             </button>
           </div>
         )}
@@ -2326,7 +2992,7 @@ function ScrapbookPageSheet({
               isDragging={draggingPhotoPos?.id === photo.id}
               canDrag={
                 !isStaticPreview &&
-                scrapTool !== 'draw' &&
+                !isDrawingOrErasing &&
                 editingPhotoId !== photo.id
               }
               sheetRef={sheetRef}
@@ -2348,6 +3014,11 @@ function ScrapbookPageSheet({
             >
               <PolaroidCard
                 photo={photo}
+                canRotate={
+                  !isStaticPreview &&
+                  !isDrawingOrErasing &&
+                  editingPhotoId !== photo.id
+                }
                 isEditing={!isStaticPreview && editingPhotoId === photo.id}
                 editTitle={editTitle}
                 editCaption={editCaption}
@@ -2355,6 +3026,12 @@ function ScrapbookPageSheet({
                 onChangeTitle={onChangeTitle}
                 onChangeCaption={onChangeCaption}
                 onChangeDate={onChangeDate}
+                onRotateCommit={(deg) =>
+                  onUpdatePhoto(photo.id, {
+                    rotationDeg: deg,
+                    zIndex: getNextAlbumZIndex(allPhotos),
+                  })
+                }
                 onRotateDelta={(delta) =>
                   onUpdatePhoto(photo.id, {
                     rotationDeg: photo.rotationDeg + delta,
@@ -2382,7 +3059,7 @@ function ScrapbookPageSheet({
           );
         })}
 
-        {/* Positioned Draggable Decorative Stickers */}
+        {/* Positioned Draggable Decorative & Emoji Stickers */}
         {pageStickers.map((stk) => {
           const pos =
             draggingStickerPos?.id === stk.id
@@ -2396,7 +3073,7 @@ function ScrapbookPageSheet({
               sticker={stk}
               xPct={pos.xPct}
               yPct={pos.yPct}
-              canDrag={!isStaticPreview && scrapTool !== 'draw'}
+              canDrag={!isStaticPreview && !isDrawingOrErasing}
               sheetRef={sheetRef}
               onActivatePage={onActivatePage}
               onDragMove={(xPct, yPct) =>
@@ -2414,6 +3091,26 @@ function ScrapbookPageSheet({
                   zIndex: maxZ + 1,
                 });
               }}
+              onScaleDelta={(delta) =>
+                onUpdateSticker(pageIndex, stk.id, {
+                  scale: (stk.scale ?? 1) + delta,
+                })
+              }
+              onRotateCommit={(deg) => {
+                const maxZ = pageStickers.reduce(
+                  (m, s) => Math.max(m, s.zIndex ?? 28),
+                  28
+                );
+                onUpdateSticker(pageIndex, stk.id, {
+                  rotationDeg: deg,
+                  zIndex: maxZ + 1,
+                });
+              }}
+              onRotateDelta={(delta) =>
+                onUpdateSticker(pageIndex, stk.id, {
+                  rotationDeg: stk.rotationDeg + delta,
+                })
+              }
               onDelete={() => {
                 playUiTick();
                 onDeleteSticker(pageIndex, stk.id);
@@ -2439,7 +3136,7 @@ function ScrapbookPageSheet({
               xPct={pos.xPct}
               yPct={pos.yPct}
               isEditing={isNoteEditing}
-              canDrag={!isStaticPreview && scrapTool !== 'draw'}
+              canDrag={!isStaticPreview && !isDrawingOrErasing}
               sheetRef={sheetRef}
               onActivatePage={onActivatePage}
               onStartEdit={() => {
@@ -2459,6 +3156,16 @@ function ScrapbookPageSheet({
                 onUpdateNote(pageIndex, note.id, {
                   xPct,
                   yPct,
+                  zIndex: maxZ + 1,
+                });
+              }}
+              onRotateCommit={(deg) => {
+                const maxZ = decor.notes.reduce(
+                  (m, n) => Math.max(m, n.zIndex ?? 20),
+                  20
+                );
+                onUpdateNote(pageIndex, note.id, {
+                  rotationDeg: deg,
                   zIndex: maxZ + 1,
                 });
               }}
@@ -2483,7 +3190,7 @@ function ScrapbookPageSheet({
           );
         })}
 
-        {/* Freehand Doodle Canvas Overlay (Strictly Bounded Inside Sheet) */}
+        {/* Freehand Doodle & Eraser Canvas Overlay (Strictly Bounded Inside Sheet) */}
         <canvas
           ref={canvasRef}
           data-testid={
@@ -2494,8 +3201,10 @@ function ScrapbookPageSheet({
           onPointerUp={finalizeStroke}
           onPointerCancel={finalizeStroke}
           className={`absolute inset-0 w-full h-full z-[45] ${
-            !isStaticPreview && scrapTool === 'draw'
-              ? 'pointer-events-auto cursor-crosshair touch-none'
+            !isStaticPreview && isDrawingOrErasing
+              ? scrapTool === 'erase'
+                ? 'pointer-events-auto cursor-cell touch-none'
+                : 'pointer-events-auto cursor-crosshair touch-none'
               : 'pointer-events-none'
           }`}
         />
@@ -2632,9 +3341,9 @@ function DraggablePhotoSlot({
       data-scrap-item="photo"
       data-testid={`album-photo-slot-${photo.id}`}
       onPointerDown={handlePointerDown}
-      className={`absolute w-[41%] min-w-[118px] max-w-[186px] pt-2 touch-none ${
+      className={`group absolute w-[28%] min-w-[104px] max-w-[144px] pt-2 touch-none ${
         canDrag ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${isDragging ? 'drop-shadow-[0_12px_20px_rgba(0,0,0,0.35)] scale-[1.02]' : ''}`}
+      } ${isDragging ? 'drop-shadow-[0_12px_20px_rgba(0,0,0,0.35)] scale-[1.03]' : ''}`}
       style={{
         left: `${clampedPos.xPct}%`,
         top: `${clampedPos.yPct}%`,
@@ -2644,6 +3353,53 @@ function DraggablePhotoSlot({
       {children}
     </div>
   );
+}
+
+function beginFreeRotateDrag(
+  e: ReactPointerEvent<HTMLElement>,
+  itemEl: HTMLElement | null,
+  initialDeg: number,
+  onLiveDeg: (deg: number | null) => void,
+  onCommitDeg: (deg: number) => void
+) {
+  if (e.button !== 0 || !itemEl) return;
+  e.preventDefault();
+  e.stopPropagation();
+
+  const rect = itemEl.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const startPointerDeg = computePointerRotationDeg(
+    centerX,
+    centerY,
+    e.clientX,
+    e.clientY
+  );
+  const offset = initialDeg - startPointerDeg;
+  let latestDeg = initialDeg;
+
+  const handleMove = (ev: PointerEvent) => {
+    const pointerDeg = computePointerRotationDeg(
+      centerX,
+      centerY,
+      ev.clientX,
+      ev.clientY
+    );
+    latestDeg = normalizeFullRotationDeg(pointerDeg + offset);
+    onLiveDeg(latestDeg);
+  };
+
+  const handleUp = () => {
+    window.removeEventListener('pointermove', handleMove);
+    window.removeEventListener('pointerup', handleUp);
+    window.removeEventListener('pointercancel', handleUp);
+    onLiveDeg(null);
+    onCommitDeg(latestDeg);
+  };
+
+  window.addEventListener('pointermove', handleMove);
+  window.addEventListener('pointerup', handleUp);
+  window.addEventListener('pointercancel', handleUp);
 }
 
 function PageStickerItem({
@@ -2656,6 +3412,9 @@ function PageStickerItem({
   onActivatePage,
   onDragMove,
   onDragEnd,
+  onScaleDelta,
+  onRotateCommit,
+  onRotateDelta,
   onDelete,
 }: {
   pageIndex: number;
@@ -2667,17 +3426,24 @@ function PageStickerItem({
   onActivatePage: () => void;
   onDragMove: (xPct: number, yPct: number) => void;
   onDragEnd: (xPct: number, yPct: number) => void;
+  onScaleDelta: (delta: number) => void;
+  onRotateCommit: (deg: number) => void;
+  onRotateDelta: (delta: number) => void;
   onDelete: () => void;
 }) {
   const stkRef = useRef<HTMLDivElement | null>(null);
+  const [liveRotDeg, setLiveRotDeg] = useState<number | null>(null);
+  const isEmojiSticker = sticker.stickerId === 'emoji';
   const spec =
     SHEET_STICKER_CATALOG.find((s) => s.id === sticker.stickerId) ??
     SHEET_STICKER_CATALOG[0];
+  const scale = sticker.scale ?? 1;
+  const displayRotation = liveRotDeg ?? sticker.rotationDeg;
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!canDrag || e.button !== 0) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button')) return;
+    if (target?.closest('button, [data-rotate-handle="true"]')) return;
 
     const sheet = sheetRef.current;
     const el = stkRef.current;
@@ -2692,11 +3458,11 @@ function PageStickerItem({
     const maxX =
       sheetRect.width > 0
         ? Math.max(0, ((sheetRect.width - elRect.width - 4) / sheetRect.width) * 100)
-        : 80;
+        : 84;
     const maxY =
       sheetRect.height > 0
         ? Math.max(0, ((sheetRect.height - elRect.height - 4) / sheetRect.height) * 100)
-        : 84;
+        : 88;
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -2729,41 +3495,133 @@ function PageStickerItem({
     <div
       ref={stkRef}
       data-scrap-item="sticker"
+      data-sticker-kind={isEmojiSticker ? 'emoji' : sticker.stickerId}
       data-testid={`album-sticker-${pageIndex}-${sticker.id}`}
       onPointerDown={handlePointerDown}
-      className={`group absolute inline-flex items-center gap-1.5 px-2.5 py-1.5 border-2 shadow-[2px_3px_0px_rgba(0,0,0,0.28)] font-display text-sm font-extrabold uppercase tracking-wider touch-none ${
-        canDrag ? 'cursor-grab active:cursor-grabbing' : ''
-      }`}
+      className={`group absolute touch-none select-none ${
+        liveRotDeg === null ? 'transition-transform duration-150' : ''
+      } ${canDrag ? 'cursor-grab active:cursor-grabbing hover:scale-105' : ''}`}
       style={{
         left: `${xPct}%`,
         top: `${yPct}%`,
-        zIndex: sticker.zIndex,
-        backgroundColor: spec.bg,
-        color: spec.fg,
-        borderColor: spec.border,
-        transform: `rotate(${sticker.rotationDeg}deg)`,
+        zIndex: liveRotDeg !== null ? 44 : sticker.zIndex,
+        transformOrigin: 'center center',
+        transform: `rotate(${displayRotation}deg) scale(${scale})`,
       }}
     >
-      {sticker.stickerId === 'cake_20' && <Cake className="w-3.5 h-3.5 shrink-0" />}
-      {sticker.stickerId === 'joestar_star' && (
-        <Star className="w-3.5 h-3.5 fill-current shrink-0" />
-      )}
-      {sticker.stickerId === 'golden_crown' && (
-        <Crown className="w-3.5 h-3.5 shrink-0" />
-      )}
-      {sticker.stickerId === 'phantom_mask' && (
-        <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
-      )}
-      <span>{spec.badge}</span>
-      {canDrag && (
-        <button
-          type="button"
-          aria-label={`Remove ${spec.label} sticker`}
-          onClick={onDelete}
-          className="ml-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 hover:scale-110 transition-opacity cursor-pointer"
+      {isEmojiSticker ? (
+        <div
+          className="relative inline-flex items-center justify-center p-1"
+          style={{
+            filter:
+              'drop-shadow(2px 0 0 #ffffff) drop-shadow(-2px 0 0 #ffffff) drop-shadow(0 2px 0 #ffffff) drop-shadow(0 -2px 0 #ffffff) drop-shadow(1.5px 1.5px 0 #ffffff) drop-shadow(-1.5px -1.5px 0 #ffffff) drop-shadow(1.5px -1.5px 0 #ffffff) drop-shadow(-1.5px 1.5px 0 #ffffff) drop-shadow(0 4px 8px rgba(15,23,42,0.34))',
+          }}
         >
-          <X className="w-3 h-3" />
-        </button>
+          <span
+            className="text-[40px] leading-none block pointer-events-none"
+            aria-label={`Emoji sticker ${sticker.emoji || '✨'}`}
+          >
+            {sticker.emoji || '✨'}
+          </span>
+        </div>
+      ) : (
+        <div
+          className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-[3px] border-white font-display text-sm font-extrabold uppercase tracking-wider overflow-hidden"
+          style={{
+            backgroundColor: spec.bg,
+            color: spec.fg,
+            boxShadow: `0 0 0 1.5px ${spec.border}, 0 5px 12px rgba(0,0,0,0.28)`,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(135deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.06) 48%, transparent 52%)',
+            }}
+          />
+          {sticker.stickerId === 'cake_20' && <Cake className="w-3.5 h-3.5 shrink-0" />}
+          {sticker.stickerId === 'joestar_star' && (
+            <Star className="w-3.5 h-3.5 fill-current shrink-0" />
+          )}
+          {sticker.stickerId === 'golden_crown' && (
+            <Crown className="w-3.5 h-3.5 shrink-0" />
+          )}
+          {sticker.stickerId === 'phantom_mask' && (
+            <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
+          )}
+          <span className="relative">{spec.badge}</span>
+        </div>
+      )}
+
+      {canDrag && (
+        <div className="absolute -top-6 left-1/2 -translate-x-1/2 flex items-center gap-0.5 bg-[#140d11]/95 border border-[#f59e0b]/70 px-1 py-0.5 rounded shadow-md opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity z-20">
+          <button
+            type="button"
+            aria-label="Shrink sticker"
+            onClick={() => {
+              playUiTick();
+              onScaleDelta(-0.15);
+            }}
+            className="p-0.5 text-[#f8f6f0] hover:text-[#fde047] cursor-pointer"
+          >
+            <Minus className="w-2.5 h-2.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Enlarge sticker"
+            onClick={() => {
+              playUiTick();
+              onScaleDelta(0.15);
+            }}
+            className="p-0.5 text-[#f8f6f0] hover:text-[#fde047] cursor-pointer"
+          >
+            <Plus className="w-2.5 h-2.5" />
+          </button>
+          <button
+            type="button"
+            data-rotate-handle="true"
+            data-testid={`rotate-sticker-${pageIndex}-${sticker.id}`}
+            aria-label={`Drag to rotate ${isEmojiSticker ? sticker.emoji || 'emoji' : spec.label} sticker 360 degrees`}
+            title="Drag to spin 360° or click to step rotate"
+            onPointerDown={(e) => {
+              onActivatePage();
+              beginFreeRotateDrag(
+                e,
+                stkRef.current,
+                sticker.rotationDeg,
+                setLiveRotDeg,
+                (finalDeg) => {
+                  onRotateCommit(finalDeg);
+                  playUiTick();
+                }
+              );
+            }}
+            onClick={(e) => {
+              if (e.detail > 0) return;
+              playUiTick();
+              onRotateDelta(15);
+            }}
+            className="p-0.5 text-[#fde047] hover:text-white cursor-grab active:cursor-grabbing"
+          >
+            <RotateCw className="w-2.5 h-2.5" />
+          </button>
+          <button
+            type="button"
+            aria-label={`Remove ${isEmojiSticker ? sticker.emoji || 'emoji' : spec.label} sticker`}
+            onClick={onDelete}
+            className="p-0.5 text-[#fda4af] hover:text-[#e11d48] cursor-pointer"
+          >
+            <X className="w-2.5 h-2.5" />
+          </button>
+        </div>
+      )}
+
+      {liveRotDeg !== null && (
+        <span className="pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 bg-[#140d11] text-[#fde047] font-mono text-[9px] font-bold rounded border border-[#f59e0b]/70 whitespace-nowrap z-30">
+          {Math.round(liveRotDeg)}°
+        </span>
       )}
     </div>
   );
@@ -2782,6 +3640,7 @@ function PageNoteItem({
   onFinishEdit,
   onDragMove,
   onDragEnd,
+  onRotateCommit,
   onChangeText,
   onToggleVariant,
   onDelete,
@@ -2798,17 +3657,22 @@ function PageNoteItem({
   onFinishEdit: () => void;
   onDragMove: (xPct: number, yPct: number) => void;
   onDragEnd: (xPct: number, yPct: number) => void;
+  onRotateCommit: (deg: number) => void;
   onChangeText: (text: string) => void;
   onToggleVariant: () => void;
   onDelete: () => void;
 }) {
   const noteRef = useRef<HTMLDivElement | null>(null);
   const movedRef = useRef(false);
+  const [liveRotDeg, setLiveRotDeg] = useState<number | null>(null);
+  const displayRotation = liveRotDeg ?? note.rotationDeg;
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!canDrag || e.button !== 0) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, textarea, input')) return;
+    if (target?.closest('button, textarea, input, [data-rotate-handle="true"]')) {
+      return;
+    }
 
     const sheet = sheetRef.current;
     const noteEl = noteRef.current;
@@ -2855,7 +3719,11 @@ function PageNoteItem({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
-      if (movedRef.current) {
+      if (
+        movedRef.current ||
+        Math.abs(latest.xPct - startXPct) > 0.2 ||
+        Math.abs(latest.yPct - startYPct) > 0.2
+      ) {
         onDragEnd(latest.xPct, latest.yPct);
       } else {
         onStartEdit();
@@ -2883,15 +3751,18 @@ function PageNoteItem({
       style={{
         left: `${xPct}%`,
         top: `${yPct}%`,
-        zIndex: isEditing ? 43 : note.zIndex,
+        zIndex: isEditing || liveRotDeg !== null ? 43 : note.zIndex,
         backgroundColor: isSticky ? note.color : 'rgba(255, 252, 244, 0.72)',
-        transform: `rotate(${note.rotationDeg}deg)`,
+        transformOrigin: 'center center',
+        transform: `rotate(${displayRotation}deg)`,
       }}
     >
       {/* Note Header Bar */}
       <div
         className={`flex items-center justify-between gap-1 mb-1 ${
-          isEditing ? 'opacity-100' : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100'
+          isEditing || liveRotDeg !== null
+            ? 'opacity-100'
+            : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100'
         } transition-opacity`}
       >
         <span className="inline-flex items-center gap-0.5 font-mono text-[9px] uppercase tracking-wider text-[#475569]">
@@ -2899,6 +3770,31 @@ function PageNoteItem({
           <span>Drag</span>
         </span>
         <div className="flex items-center gap-1">
+          {canDrag && (
+            <button
+              type="button"
+              data-rotate-handle="true"
+              data-testid={`rotate-note-${pageIndex}-${note.id}`}
+              aria-label="Drag to rotate note 360 degrees"
+              title="Drag to spin note 360°"
+              onPointerDown={(e) => {
+                onActivatePage();
+                beginFreeRotateDrag(
+                  e,
+                  noteRef.current,
+                  note.rotationDeg,
+                  setLiveRotDeg,
+                  (finalDeg) => {
+                    onRotateCommit(finalDeg);
+                    playUiTick();
+                  }
+                );
+              }}
+              className="p-0.5 bg-[#140d11] border border-[#f59e0b]/80 text-[#fde047] hover:text-white cursor-grab active:cursor-grabbing"
+            >
+              <RotateCw className="w-3 h-3" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Toggle note style"
@@ -2960,12 +3856,19 @@ function PageNoteItem({
           {note.text.trim() ? note.text : 'Tap to write note...'}
         </p>
       )}
+
+      {liveRotDeg !== null && (
+        <span className="pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 bg-[#140d11] text-[#fde047] font-mono text-[9px] font-bold rounded border border-[#f59e0b]/70 whitespace-nowrap z-30">
+          {Math.round(liveRotDeg)}°
+        </span>
+      )}
     </div>
   );
 }
 
 function PolaroidCard({
   photo,
+  canRotate,
   isEditing,
   editTitle,
   editCaption,
@@ -2973,6 +3876,7 @@ function PolaroidCard({
   onChangeTitle,
   onChangeCaption,
   onChangeDate,
+  onRotateCommit,
   onRotateDelta,
   onChangeFrame,
   onChangeTape,
@@ -2983,6 +3887,7 @@ function PolaroidCard({
   onDelete,
 }: {
   photo: AlbumPhoto;
+  canRotate: boolean;
   isEditing: boolean;
   editTitle: string;
   editCaption: string;
@@ -2990,6 +3895,7 @@ function PolaroidCard({
   onChangeTitle: (v: string) => void;
   onChangeCaption: (v: string) => void;
   onChangeDate: (v: string) => void;
+  onRotateCommit: (deg: number) => void;
   onRotateDelta: (delta: number) => void;
   onChangeFrame: (frameTheme: AlbumFrameTheme) => void;
   onChangeTape: (tapeColor: AlbumTapeColor) => void;
@@ -2999,21 +3905,62 @@ function PolaroidCard({
   onToggleFav: () => void;
   onDelete: () => void;
 }) {
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [liveRotDeg, setLiveRotDeg] = useState<number | null>(null);
   const theme = FRAME_CLASSES[photo.frameTheme] ?? FRAME_CLASSES.classic_cream;
   const tapeCls = TAPE_CLASSES[photo.tapeColor ?? 'gold'] ?? TAPE_CLASSES.gold;
+  const displayRotation = liveRotDeg ?? photo.rotationDeg;
 
   return (
     <article
-      className={`relative p-2 pb-2.5 border-2 shadow-md transition-transform ${theme.card}`}
-      style={{ transform: `rotate(${photo.rotationDeg}deg)` }}
+      ref={cardRef}
+      data-testid={`polaroid-card-${photo.id}`}
+      className={`relative p-1.5 pb-3.5 border shadow-[0_6px_14px_rgba(15,23,42,0.28)] ${
+        liveRotDeg === null ? 'transition-transform' : ''
+      } ${theme.card}`}
+      style={{
+        transformOrigin: 'center center',
+        transform: `rotate(${displayRotation}deg)`,
+      }}
     >
       {/* Top Washi Tape Accent */}
       <div
         aria-hidden="true"
-        className={`absolute -top-2 left-1/2 -translate-x-1/2 w-12 h-3.5 border ${tapeCls}`}
+        className={`absolute -top-2 left-1/2 -translate-x-1/2 w-9 h-2.5 border ${tapeCls}`}
       />
 
-      <div className="relative aspect-square bg-[#0e1016] overflow-hidden border border-black/15">
+      {/* 360-Degree Free-Rotate Corner Handle */}
+      {canRotate && (
+        <button
+          type="button"
+          data-rotate-handle="true"
+          data-testid={`rotate-photo-${photo.id}`}
+          aria-label={`Drag to rotate ${photo.title} 360 degrees`}
+          title="Drag to spin photo 360°"
+          onPointerDown={(e) => {
+            beginFreeRotateDrag(
+              e,
+              cardRef.current,
+              photo.rotationDeg,
+              setLiveRotDeg,
+              (finalDeg) => {
+                onRotateCommit(finalDeg);
+                playUiTick();
+              }
+            );
+          }}
+          className={`absolute -top-2.5 -right-2.5 z-20 w-5 h-5 rounded-full bg-[#140d11] border border-[#fde047] text-[#fde047] hover:text-white flex items-center justify-center shadow cursor-grab active:cursor-grabbing transition-opacity ${
+            liveRotDeg !== null
+              ? 'opacity-100 scale-110'
+              : 'opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
+          }`}
+        >
+          <RotateCw className="w-2.5 h-2.5" />
+        </button>
+      )}
+
+      {/* Classic Square Polaroid Instant-Film Photo Window */}
+      <div className="relative aspect-square bg-[#0e1016] overflow-hidden border border-black/25 shadow-[inset_0_1px_5px_rgba(0,0,0,0.45)]">
         <img
           src={photo.imageDataUrl}
           alt={photo.title}
@@ -3021,40 +3968,40 @@ function PolaroidCard({
           className="w-full h-full object-cover pointer-events-none"
         />
         {photo.sticker !== 'none' && (
-          <span className="absolute bottom-1 right-1 px-1.5 py-0.5 bg-[#0e1016]/90 border border-[#f59e0b] font-mono text-[9px] font-bold text-[#fde047]">
+          <span className="absolute bottom-1 right-1 px-1 py-0.5 bg-[#0e1016]/90 border border-[#f59e0b] font-mono text-[8px] font-bold text-[#fde047]">
             {STICKER_BADGE[photo.sticker]}
           </span>
         )}
       </div>
 
       {isEditing ? (
-        <div className="mt-2 space-y-1.5 text-[11px]">
+        <div className="mt-1.5 space-y-1 text-[10px]">
           <input
             type="text"
             value={editTitle}
             onChange={(e) => onChangeTitle(e.target.value)}
-            className="w-full px-1.5 py-1 bg-white text-[#11131a] border border-[#94a3b8]"
+            className="w-full px-1 py-0.5 bg-white text-[#11131a] border border-[#94a3b8]"
           />
           <textarea
             rows={2}
             value={editCaption}
             onChange={(e) => onChangeCaption(e.target.value)}
-            className="w-full px-1.5 py-1 bg-white text-[#11131a] border border-[#94a3b8] resize-none"
+            className="w-full px-1 py-0.5 bg-white text-[#11131a] border border-[#94a3b8] resize-none"
           />
           <input
             type="text"
             value={editDate}
             onChange={(e) => onChangeDate(e.target.value)}
-            className="w-full px-1.5 py-1 bg-white text-[#11131a] border border-[#94a3b8]"
+            className="w-full px-1 py-0.5 bg-white text-[#11131a] border border-[#94a3b8]"
           />
 
           {/* Tilt, Frame & Washi Tape Quick Controls */}
           <div className="flex items-center justify-between gap-1 bg-black/10 p-1">
             <button
               type="button"
-              aria-label="Tilt photo left"
-              onClick={() => onRotateDelta(-3.5)}
-              className="p-1 bg-white text-[#11131a] border border-[#94a3b8] cursor-pointer"
+              aria-label="Rotate photo counter-clockwise"
+              onClick={() => onRotateDelta(-15)}
+              className="p-0.5 bg-white text-[#11131a] border border-[#94a3b8] cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
             </button>
@@ -3066,8 +4013,8 @@ function PolaroidCard({
                     type="button"
                     aria-label={`Washi tape ${tc}`}
                     onClick={() => onChangeTape(tc)}
-                    className={`w-3.5 h-3.5 border border-[#11131a] cursor-pointer ${TAPE_CLASSES[tc]} ${
-                      (photo.tapeColor ?? 'gold') === tc ? 'ring-2 ring-[#f59e0b]' : ''
+                    className={`w-3 h-3 border border-[#11131a] cursor-pointer ${TAPE_CLASSES[tc]} ${
+                      (photo.tapeColor ?? 'gold') === tc ? 'ring-1 ring-[#f59e0b]' : ''
                     }`}
                   />
                 )
@@ -3075,9 +4022,9 @@ function PolaroidCard({
             </div>
             <button
               type="button"
-              aria-label="Tilt photo right"
-              onClick={() => onRotateDelta(3.5)}
-              className="p-1 bg-white text-[#11131a] border border-[#94a3b8] cursor-pointer"
+              aria-label="Rotate photo clockwise"
+              onClick={() => onRotateDelta(15)}
+              className="p-0.5 bg-white text-[#11131a] border border-[#94a3b8] cursor-pointer"
             >
               <RotateCw className="w-3 h-3" />
             </button>
@@ -3087,9 +4034,9 @@ function PolaroidCard({
             aria-label="Photo frame theme"
             value={photo.frameTheme}
             onChange={(e) => onChangeFrame(e.target.value as AlbumFrameTheme)}
-            className="w-full px-1.5 py-1 bg-white text-[#11131a] border border-[#94a3b8]"
+            className="w-full px-1 py-0.5 bg-white text-[#11131a] border border-[#94a3b8]"
           >
-            <option value="classic_cream">Cream Frame</option>
+            <option value="classic_cream">Cream Polaroid</option>
             <option value="persona_crimson">Phantom Crimson</option>
             <option value="jojo_gold">Stand Gold</option>
             <option value="sbr_turquoise">SBR Turquoise</option>
@@ -3099,23 +4046,23 @@ function PolaroidCard({
             <button
               type="button"
               onClick={onSaveEdit}
-              className="flex-1 py-1 bg-[#22c55e] text-[#052e16] font-mono font-bold uppercase cursor-pointer"
+              className="flex-1 py-0.5 bg-[#22c55e] text-[#052e16] font-mono font-bold uppercase cursor-pointer"
             >
               Save
             </button>
             <button
               type="button"
               onClick={onCancelEdit}
-              className="flex-1 py-1 bg-[#334155] text-white font-mono uppercase cursor-pointer"
+              className="flex-1 py-0.5 bg-[#334155] text-white font-mono uppercase cursor-pointer"
             >
               Cancel
             </button>
           </div>
         </div>
       ) : (
-        <div className="mt-2 space-y-0.5">
+        <div className="mt-1.5 space-y-0.5">
           <div className="flex items-start justify-between gap-1">
-            <h4 className={`font-display text-sm sm:text-base font-bold leading-tight line-clamp-1 ${theme.text}`}>
+            <h4 className={`font-display text-xs font-bold leading-tight line-clamp-1 ${theme.text}`}>
               {photo.title}
             </h4>
             <div className="flex items-center gap-0.5 shrink-0">
@@ -3126,9 +4073,9 @@ function PolaroidCard({
                 className="p-0.5 cursor-pointer hover:scale-110 transition-transform"
               >
                 {photo.favorite ? (
-                  <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
+                  <Star className="w-3 h-3 fill-[#f59e0b] text-[#f59e0b]" />
                 ) : (
-                  <Heart className={`w-3.5 h-3.5 ${theme.sub}`} />
+                  <Heart className={`w-3 h-3 ${theme.sub}`} />
                 )}
               </button>
               <button
@@ -3137,7 +4084,7 @@ function PolaroidCard({
                 onClick={onStartEdit}
                 className="p-0.5 cursor-pointer"
               >
-                <Edit3 className={`w-3.5 h-3.5 ${theme.sub}`} />
+                <Edit3 className={`w-3 h-3 ${theme.sub}`} />
               </button>
               <button
                 type="button"
@@ -3145,19 +4092,25 @@ function PolaroidCard({
                 onClick={onDelete}
                 className="p-0.5 cursor-pointer hover:text-[#e11d48]"
               >
-                <Trash2 className={`w-3.5 h-3.5 ${theme.sub}`} />
+                <Trash2 className={`w-3 h-3 ${theme.sub}`} />
               </button>
             </div>
           </div>
           {photo.caption && (
-            <p className={`text-[11px] leading-snug line-clamp-2 ${theme.sub}`}>
+            <p className={`text-[10px] leading-tight line-clamp-1 ${theme.sub}`}>
               {photo.caption}
             </p>
           )}
-          <p className={`font-mono text-[9px] uppercase tracking-wider truncate ${theme.sub}`}>
-            {photo.sourceType === 'real_photo' ? 'Real Photo' : 'Photo Booth'} · {photo.dateLabel}
+          <p className={`font-mono text-[8px] uppercase tracking-wider truncate ${theme.sub}`}>
+            {photo.dateLabel}
           </p>
         </div>
+      )}
+
+      {liveRotDeg !== null && (
+        <span className="pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 bg-[#140d11] text-[#fde047] font-mono text-[9px] font-bold rounded border border-[#f59e0b]/70 whitespace-nowrap z-30">
+          {Math.round(liveRotDeg)}°
+        </span>
       )}
     </article>
   );

@@ -1,6 +1,6 @@
 {
   "name": "Larpersona: The Phantom Birthday Diagnosis",
   "description": "A Persona-inspired meme RPG and birthday gift for Julia, featuring House M.D., JoJo, and Final Fantasy parodies leading to a heartwarming birthday finale.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

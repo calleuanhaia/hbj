@@ -97,6 +97,11 @@ test('stand cry asset table points to extracted audio clips or synth fire', () =
   assert.equal(sp.single, 'assets/stand_cries/star_platinum_single.mp3');
   assert.equal(sp.rush, 'assets/stand_cries/star_platinum_rush.mp3');
   assert.equal(sp.finisher, 'assets/stand_cries/star_platinum_finisher.mp3');
+  assert.equal(sp.name, undefined);
+
+  const sf = getStandCryAssets('sticky_fingers');
+  assert.equal(sf.type, 'audio_files');
+  assert.equal(sf.name, 'assets/stand_cries/sticky_fingers_name.mp3');
 
   const mr = getStandCryAssets('magicians_red');
   assert.equal(mr.type, 'synth_fire');

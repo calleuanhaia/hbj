@@ -15,6 +15,7 @@ export interface StandCryClipFiles {
   single?: string;
   rush?: string;
   finisher?: string;
+  name?: string;
 }
 
 export const RUSH_CONTINUATION_WINDOW_MS = 460;
@@ -54,6 +55,9 @@ export function getStandCryAssets(
     single: `assets/stand_cries/${bankKey}_single.mp3`,
     rush: `assets/stand_cries/${bankKey}_rush.mp3`,
     finisher: `assets/stand_cries/${bankKey}_finisher.mp3`,
+    ...(bankKey === 'sticky_fingers'
+      ? { name: 'assets/stand_cries/sticky_fingers_name.mp3' }
+      : {}),
   };
 }
 

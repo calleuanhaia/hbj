@@ -42,10 +42,12 @@ import {
   AlbumSheetStickerId,
   appendAlbumPageStroke,
   clearAlbumPageStrokes,
+  CopiedAlbumPageSnapshot,
   deleteAlbumPageNote,
   deleteAlbumPageSticker,
   loadAlbumPages,
   loadAlbumPhotos,
+  pasteAlbumPageSnapshot,
   saveAlbumPages,
   saveAlbumPhotos,
   setAlbumPagePaperStyle,
@@ -55,6 +57,7 @@ import {
   updateAlbumPageSticker,
   updateAlbumPhotoMeta,
 } from './game/albumStorage';
+import { mergeBuiltinAlbumDefaults } from './game/albumBuiltinDefaults';
 import {
   getAudioMuted,
   playAllOutAttack,
@@ -316,8 +319,12 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('ficnote') === '1';
   });
-  const [albumPhotos, setAlbumPhotos] = useState<AlbumPhoto[]>([]);
-  const [albumPages, setAlbumPages] = useState<AlbumPagesMap>({});
+  const [albumPhotos, setAlbumPhotos] = useState<AlbumPhoto[]>(
+    () => mergeBuiltinAlbumDefaults({}, []).photos
+  );
+  const [albumPages, setAlbumPages] = useState<AlbumPagesMap>(
+    () => mergeBuiltinAlbumDefaults({}, []).pages
+  );
   const [albumInitialTab, setAlbumInitialTab] = useState<'album' | 'upload' | 'booth'>('album');
   const [isAlbumOpen, setIsAlbumOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -343,8 +350,9 @@ export default function App() {
     let active = true;
     Promise.all([loadAlbumPhotos(), loadAlbumPages()]).then(([loadedPhotos, loadedPages]) => {
       if (!active) return;
-      setAlbumPhotos(loadedPhotos);
-      setAlbumPages(loadedPages);
+      const merged = mergeBuiltinAlbumDefaults(loadedPages, loadedPhotos);
+      setAlbumPhotos(merged.photos);
+      setAlbumPages(merged.pages);
     });
     return () => {
       active = false;
@@ -747,6 +755,7 @@ export default function App() {
           | 'pageX'
           | 'pageY'
           | 'zIndex'
+          | 'pageIndex'
         >
       >
     ) => {
@@ -798,7 +807,10 @@ export default function App() {
       pageIndex: number,
       noteId: string,
       patch: Partial<
-        Pick<AlbumPageNote, 'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'zIndex'>
+        Pick<
+          AlbumPageNote,
+          'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'rotationDeg' | 'zIndex'
+        >
       >
     ) => {
       setAlbumPages((prev) => {
@@ -856,11 +868,39 @@ export default function App() {
     []
   );
 
+  const handlePasteAlbumPage = useCallback(
+    (snapshot: CopiedAlbumPageSnapshot, targetPageIndex: number) => {
+      const result = pasteAlbumPageSnapshot(
+        albumPages,
+        albumPhotos,
+        snapshot,
+        targetPageIndex
+      );
+      setAlbumPages(result.pages);
+      setAlbumPhotos(result.photos);
+      void saveAlbumPages(result.pages);
+      void saveAlbumPhotos(result.photos);
+    },
+    [albumPages, albumPhotos]
+  );
+
+  const handleImportAlbumBundle = useCallback(
+    (bundle: { pages: AlbumPagesMap; photos: AlbumPhoto[] }) => {
+      setAlbumPages(bundle.pages);
+      setAlbumPhotos(bundle.photos);
+      void saveAlbumPages(bundle.pages);
+      void saveAlbumPhotos(bundle.photos);
+    },
+    []
+  );
+
   const handleAddAlbumSticker = useCallback(
     (
       pageIndex: number,
       input: {
         stickerId: AlbumSheetStickerId;
+        emoji?: string;
+        scale?: number;
         xPct?: number;
         yPct?: number;
       }
@@ -887,7 +927,9 @@ export default function App() {
     (
       pageIndex: number,
       stickerRecordId: string,
-      patch: Partial<Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'zIndex'>>
+      patch: Partial<
+        Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'scale' | 'zIndex'>
+      >
     ) => {
       setAlbumPages((prev) => {
         const next = updateAlbumPageSticker(prev, pageIndex, stickerRecordId, patch);
@@ -964,6 +1006,8 @@ export default function App() {
             onUndoStroke={handleUndoAlbumStroke}
             onClearStrokes={handleClearAlbumStrokes}
             onSetPaperStyle={handleSetAlbumPaperStyle}
+            onPastePage={handlePasteAlbumPage}
+            onImportBundle={handleImportAlbumBundle}
             onAddSticker={handleAddAlbumSticker}
             onUpdateSticker={handleUpdateAlbumSticker}
             onDeleteSticker={handleDeleteAlbumSticker}
@@ -1510,6 +1554,8 @@ export default function App() {
           onUndoStroke={handleUndoAlbumStroke}
           onClearStrokes={handleClearAlbumStrokes}
           onSetPaperStyle={handleSetAlbumPaperStyle}
+          onPastePage={handlePasteAlbumPage}
+          onImportBundle={handleImportAlbumBundle}
           onAddSticker={handleAddAlbumSticker}
           onUpdateSticker={handleUpdateAlbumSticker}
           onDeleteSticker={handleDeleteAlbumSticker}

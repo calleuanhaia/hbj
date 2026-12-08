@@ -17,6 +17,7 @@ import {
   playHeal,
   playLevelUp,
   playSlash,
+  playStandNameCry,
   playUiTick,
   playWeaknessHit,
   preloadStandCries,
@@ -283,6 +284,7 @@ export function WallBreachStage({
 
       if (e.key === ' ' || e.key === 'Enter') {
         if (e.repeat && state.mechanic === 'click_rush') return;
+        if (e.repeat && state.mechanic === 'zipper_drag' && !state.zipperPlaced) return;
         e.preventDefault();
         if (state.mechanic === 'click_rush') {
           setState((prev) => {
@@ -329,12 +331,14 @@ export function WallBreachStage({
         } else if (state.mechanic === 'trex_transform') {
           handleTrexAction(60, 48);
         } else if (state.mechanic === 'zipper_drag') {
+          if (!state.zipperPlaced) {
+            playStandNameCry(state.standId);
+            setState((prev) =>
+              prev.zipperPlaced ? prev : placeStickyZipper(prev, 50, 20)
+            );
+            return;
+          }
           setState((prev) => {
-            if (!prev.zipperPlaced) {
-              triggerStandCryHit(prev.standId);
-              playSlash();
-              return placeStickyZipper(prev, 50, 20);
-            }
             const next = updateZipperDrag(prev, prev.zipperProgress + 20);
             if (next.completed && !prev.completed) {
               finishStandCry(prev.standId, true);
@@ -397,6 +401,8 @@ export function WallBreachStage({
     isBlocked,
     state.completed,
     state.mechanic,
+    state.standId,
+    state.zipperPlaced,
     onComplete,
     triggerShake,
     handleTriggerMagician,
@@ -473,8 +479,7 @@ export function WallBreachStage({
 
     if (state.mechanic === 'zipper_drag') {
       if (!state.zipperPlaced) {
-        triggerStandCryHit(state.standId);
-        playSlash();
+        playStandNameCry(state.standId);
         setState((prev) => placeStickyZipper(prev, 50, 22));
       } else {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -1520,12 +1525,14 @@ export function WallBreachStage({
                 data-testid="zipper-step-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  if (!state.zipperPlaced) {
+                    playStandNameCry(state.standId);
+                    setState((prev) =>
+                      prev.zipperPlaced ? prev : placeStickyZipper(prev, 50, 20)
+                    );
+                    return;
+                  }
                   setState((prev) => {
-                    if (!prev.zipperPlaced) {
-                      triggerStandCryHit(prev.standId);
-                      playSlash();
-                      return placeStickyZipper(prev, 50, 20);
-                    }
                     const next = updateZipperDrag(prev, prev.zipperProgress + 25);
                     if (next.completed && !prev.completed) {
                       finishStandCry(prev.standId, true);

@@ -30,6 +30,7 @@ export interface AlbumPhoto {
   pageY?: number;
   zIndex?: number;
   tapeColor?: AlbumTapeColor;
+  pageIndex?: number;
 }
 
 export type AlbumNoteVariant = 'sticky' | 'handwriting';
@@ -54,6 +55,7 @@ export interface AlbumDoodleStroke {
   id: string;
   color: string;
   width: number;
+  mode?: 'draw' | 'erase';
   points: AlbumDoodlePoint[];
 }
 
@@ -72,11 +74,14 @@ export type AlbumSheetStickerId =
   | 'steel_ball'
   | 'golden_crown'
   | 'house_cane'
-  | 'washi_strip';
+  | 'washi_strip'
+  | 'emoji';
 
 export interface AlbumPageSticker {
   id: string;
   stickerId: AlbumSheetStickerId;
+  emoji?: string;
+  scale?: number;
   xPct: number;
   yPct: number;
   rotationDeg: number;
@@ -270,6 +275,36 @@ export function sortAlbumPhotos(photos: AlbumPhoto[]): AlbumPhoto[] {
   });
 }
 
+export const CAMERA_TIMER_PRESETS = [0, 3, 5, 10] as const;
+
+export function clampCameraTimerSeconds(seconds: number): number {
+  if (!Number.isFinite(seconds)) return 0;
+  return Math.min(30, Math.max(0, Math.round(seconds)));
+}
+
+export function normalizeFullRotationDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  let wrapped = ((deg + 180) % 360 + 360) % 360 - 180;
+  if (Object.is(wrapped, -0) || Math.abs(wrapped) < 0.05) wrapped = 0;
+  if (wrapped === -180) wrapped = 180;
+  return Number(wrapped.toFixed(1));
+}
+
+export function computePointerRotationDeg(
+  centerX: number,
+  centerY: number,
+  pointerX: number,
+  pointerY: number,
+  handleOffsetDeg = 90
+): number {
+  const dx = pointerX - centerX;
+  const dy = pointerY - centerY;
+  if (Math.hypot(dx, dy) < 1) return 0;
+  const rad = Math.atan2(dy, dx);
+  const rawDeg = (rad * 180) / Math.PI + handleOffsetDeg;
+  return normalizeFullRotationDeg(rawDeg);
+}
+
 export function updateAlbumPhotoMeta(
   photos: AlbumPhoto[],
   photoId: string,
@@ -287,6 +322,7 @@ export function updateAlbumPhotoMeta(
       | 'pageX'
       | 'pageY'
       | 'zIndex'
+      | 'pageIndex'
     >
   >
 ): AlbumPhoto[] {
@@ -294,16 +330,14 @@ export function updateAlbumPhotoMeta(
     if (p.id !== photoId) return p;
     const next = { ...p, ...patch };
     if (patch.rotationDeg !== undefined) {
-      next.rotationDeg = Number(
-        Math.min(18, Math.max(-18, patch.rotationDeg)).toFixed(1)
-      );
+      next.rotationDeg = normalizeFullRotationDeg(patch.rotationDeg);
     }
     if (patch.pageX !== undefined || patch.pageY !== undefined) {
       const clamped = clampNormalizedPosition(
         next.pageX ?? 4,
         next.pageY ?? 5,
-        66,
-        68
+        74,
+        74
       );
       next.pageX = clamped.xPct;
       next.pageY = clamped.yPct;
@@ -337,6 +371,23 @@ export function shouldCommitPageTurn(
     return true;
   }
   return false;
+}
+
+export function computePageFlipAngleDeg(
+  direction: 'next' | 'prev',
+  progress: number
+): number {
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  const angle = direction === 'next' ? -clamped * 180 : clamped * 180;
+  return Number(angle.toFixed(2));
+}
+
+export function computePageFlipDurationMs(
+  startProgress: number,
+  endProgress: number
+): number {
+  const distance = Math.abs(endProgress - startProgress);
+  return Math.max(220, Math.min(720, Math.round(distance * 640)));
 }
 
 export function getEmptyPageDecor(pageIndex: number): AlbumPageDecor {
@@ -401,7 +452,10 @@ export function updateAlbumPageNote(
   pageIndex: number,
   noteId: string,
   patch: Partial<
-    Pick<AlbumPageNote, 'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'zIndex'>
+    Pick<
+      AlbumPageNote,
+      'text' | 'xPct' | 'yPct' | 'color' | 'variant' | 'rotationDeg' | 'zIndex'
+    >
   >
 ): AlbumPagesMap {
   const existing = pages[pageIndex];
@@ -418,6 +472,9 @@ export function updateAlbumPageNote(
           const clamped = clampNormalizedPosition(next.xPct, next.yPct, 74, 82);
           next.xPct = clamped.xPct;
           next.yPct = clamped.yPct;
+        }
+        if (patch.rotationDeg !== undefined) {
+          next.rotationDeg = normalizeFullRotationDeg(patch.rotationDeg);
         }
         return next;
       }),
@@ -457,7 +514,8 @@ export function appendAlbumPageStroke(
         ...existing.strokes,
         {
           ...stroke,
-          width: Math.min(18, Math.max(1.5, stroke.width || 4)),
+          mode: stroke.mode === 'erase' ? 'erase' : 'draw',
+          width: Math.min(36, Math.max(1.5, stroke.width || 4)),
           points: cleanPoints,
         },
       ],
@@ -510,12 +568,45 @@ export function setAlbumPagePaperStyle(
   };
 }
 
+export function normalizeEmojiStickerText(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '✨';
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    try {
+      const SegmenterCtor = (
+        Intl as unknown as {
+          Segmenter: new (
+            locale?: string,
+            options?: { granularity: 'grapheme' }
+          ) => { segment: (input: string) => Iterable<{ segment: string }> };
+        }
+      ).Segmenter;
+      const seg = new SegmenterCtor(undefined, { granularity: 'grapheme' });
+      for (const item of seg.segment(trimmed)) {
+        if (item.segment.trim()) {
+          return item.segment.slice(0, 12);
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return Array.from(trimmed).slice(0, 2).join('') || '✨';
+}
+
+export function clampStickerScale(scale?: number): number {
+  const safe = typeof scale === 'number' && Number.isFinite(scale) ? scale : 1;
+  return Number(Math.min(1.85, Math.max(0.65, safe)).toFixed(2));
+}
+
 export function addAlbumPageSticker(
   pages: AlbumPagesMap,
   pageIndex: number,
   input: {
     id?: string;
     stickerId: AlbumSheetStickerId;
+    emoji?: string;
+    scale?: number;
     xPct?: number;
     yPct?: number;
     rotationDeg?: number;
@@ -526,8 +617,8 @@ export function addAlbumPageSticker(
   const clamped = clampNormalizedPosition(
     input.xPct ?? 24,
     input.yPct ?? 24,
-    80,
-    84
+    82,
+    86
   );
   const maxZ = currentStickers.reduce((m, s) => Math.max(m, s.zIndex ?? 28), 28);
   const seed = currentStickers.length;
@@ -536,6 +627,10 @@ export function addAlbumPageSticker(
       input.id ??
       `stk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     stickerId: input.stickerId,
+    ...(input.stickerId === 'emoji'
+      ? { emoji: normalizeEmojiStickerText(input.emoji ?? '✨') }
+      : {}),
+    scale: clampStickerScale(input.scale),
     xPct: clamped.xPct,
     yPct: clamped.yPct,
     rotationDeg:
@@ -560,7 +655,7 @@ export function updateAlbumPageSticker(
   pageIndex: number,
   stickerRecordId: string,
   patch: Partial<
-    Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'zIndex'>
+    Pick<AlbumPageSticker, 'xPct' | 'yPct' | 'rotationDeg' | 'scale' | 'zIndex'>
   >
 ): AlbumPagesMap {
   const existing = pages[pageIndex];
@@ -574,9 +669,15 @@ export function updateAlbumPageSticker(
         if (s.id !== stickerRecordId) return s;
         const next = { ...s, ...patch };
         if (patch.xPct !== undefined || patch.yPct !== undefined) {
-          const clamped = clampNormalizedPosition(next.xPct, next.yPct, 82, 86);
+          const clamped = clampNormalizedPosition(next.xPct, next.yPct, 84, 88);
           next.xPct = clamped.xPct;
           next.yPct = clamped.yPct;
+        }
+        if (patch.scale !== undefined) {
+          next.scale = clampStickerScale(patch.scale);
+        }
+        if (patch.rotationDeg !== undefined) {
+          next.rotationDeg = normalizeFullRotationDeg(patch.rotationDeg);
         }
         return next;
       }),
@@ -608,6 +709,212 @@ export function hasAnyPageContent(pages: AlbumPagesMap): boolean {
       (page.stickers?.length ?? 0) > 0 ||
       (page.paperStyle !== undefined && page.paperStyle !== 'dot_cream')
   );
+}
+
+export function getPhotoPageIndex(photo: AlbumPhoto, arrayIndex: number): number {
+  if (
+    typeof photo.pageIndex === 'number' &&
+    Number.isInteger(photo.pageIndex) &&
+    photo.pageIndex >= 0
+  ) {
+    return photo.pageIndex;
+  }
+  return Math.floor(Math.max(0, arrayIndex) / 2);
+}
+
+export interface CopiedAlbumPageSnapshot {
+  sourcePageIndex: number;
+  decor: AlbumPageDecor;
+  photos: AlbumPhoto[];
+}
+
+function cloneDecorForPage(
+  sourceDecor: AlbumPageDecor,
+  targetPageIndex: number,
+  uidPrefix: string
+): AlbumPageDecor {
+  return {
+    pageIndex: targetPageIndex,
+    paperStyle: sourceDecor.paperStyle ?? 'dot_cream',
+    notes: sourceDecor.notes.map((n, idx) => ({
+      ...n,
+      id: `${uidPrefix}_note_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    })),
+    strokes: sourceDecor.strokes.map((s, idx) => ({
+      ...s,
+      id: `${uidPrefix}_stk_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      points: s.points.map((pt) => ({ ...pt })),
+    })),
+    stickers: (sourceDecor.stickers ?? []).map((st, idx) => ({
+      ...st,
+      id: `${uidPrefix}_em_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    })),
+  };
+}
+
+export function createCopiedAlbumPageSnapshot(
+  pages: AlbumPagesMap,
+  photos: AlbumPhoto[],
+  sourcePageIndex: number
+): CopiedAlbumPageSnapshot {
+  const safeIndex = Math.max(0, Math.floor(sourcePageIndex));
+  const rawDecor = pages[safeIndex] ?? getEmptyPageDecor(safeIndex);
+  const pagePhotos = photos
+    .filter((photo, idx) => getPhotoPageIndex(photo, idx) === safeIndex)
+    .map((photo) => ({ ...photo, pageIndex: safeIndex }));
+
+  return {
+    sourcePageIndex: safeIndex,
+    decor: cloneDecorForPage(rawDecor, safeIndex, `copy_${Date.now()}`),
+    photos: pagePhotos,
+  };
+}
+
+export function pasteAlbumPageSnapshot(
+  pages: AlbumPagesMap,
+  photos: AlbumPhoto[],
+  snapshot: CopiedAlbumPageSnapshot,
+  targetPageIndex: number
+): { pages: AlbumPagesMap; photos: AlbumPhoto[] } {
+  const safeTarget = Math.max(0, Math.floor(targetPageIndex));
+  const stamp = `paste_${Date.now()}`;
+
+  const clonedDecor = cloneDecorForPage(snapshot.decor, safeTarget, stamp);
+  const nextPages: AlbumPagesMap = {
+    ...pages,
+    [safeTarget]: clonedDecor,
+  };
+
+  // Pin resolved pageIndex on kept photos so removing target page photos never shifts legacy slots
+  const keptPhotos: AlbumPhoto[] = [];
+  photos.forEach((photo, idx) => {
+    const resolvedIdx = getPhotoPageIndex(photo, idx);
+    if (resolvedIdx !== safeTarget) {
+      keptPhotos.push({ ...photo, pageIndex: resolvedIdx });
+    }
+  });
+
+  const pastedPhotos: AlbumPhoto[] = snapshot.photos.map((photo, idx) => ({
+    ...photo,
+    id: `${stamp}_photo_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+    pageIndex: safeTarget,
+  }));
+
+  return {
+    pages: nextPages,
+    photos: [...keptPhotos, ...pastedPhotos],
+  };
+}
+
+export interface AlbumExportBundle {
+  version: 1;
+  exportedAt: string;
+  photos: AlbumPhoto[];
+  pages: AlbumPagesMap;
+}
+
+function isDecorWorthExporting(decor?: AlbumPageDecor): boolean {
+  if (!decor) return false;
+  return (
+    decor.notes.length > 0 ||
+    decor.strokes.length > 0 ||
+    (decor.stickers?.length ?? 0) > 0 ||
+    (decor.paperStyle !== undefined && decor.paperStyle !== 'dot_cream')
+  );
+}
+
+export function createAlbumExportBundle(
+  pages: AlbumPagesMap,
+  photos: AlbumPhoto[]
+): AlbumExportBundle {
+  const cleanPages: AlbumPagesMap = {};
+  const sortedIndices = Object.keys(pages)
+    .map(Number)
+    .filter((idx) => Number.isInteger(idx) && idx >= 0)
+    .sort((a, b) => a - b);
+
+  for (const idx of sortedIndices) {
+    const decor = pages[idx];
+    if (!isDecorWorthExporting(decor)) continue;
+    cleanPages[idx] = {
+      pageIndex: idx,
+      paperStyle: decor.paperStyle ?? 'dot_cream',
+      notes: decor.notes.map((n) => ({ ...n })),
+      strokes: decor.strokes.map((s) => ({
+        ...s,
+        points: s.points.map((pt) => ({ ...pt })),
+      })),
+      stickers: (decor.stickers ?? []).map((st) => ({ ...st })),
+    };
+  }
+
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    photos: photos.map((p) => ({ ...p })),
+    pages: cleanPages,
+  };
+}
+
+export function serializeAlbumExportBundle(
+  pages: AlbumPagesMap,
+  photos: AlbumPhoto[]
+): string {
+  return JSON.stringify(createAlbumExportBundle(pages, photos), null, 2);
+}
+
+export function parseAlbumExportBundle(rawJson: string): {
+  pages: AlbumPagesMap;
+  photos: AlbumPhoto[];
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('Invalid JSON file.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Invalid album export bundle.');
+  }
+
+  const candidate = parsed as Partial<AlbumExportBundle>;
+  if (!Array.isArray(candidate.photos) && (!candidate.pages || typeof candidate.pages !== 'object')) {
+    throw new Error('File does not contain album pages or photos.');
+  }
+
+  const parsedPages: AlbumPagesMap = {};
+  if (candidate.pages && typeof candidate.pages === 'object') {
+    for (const [k, rawPage] of Object.entries(candidate.pages)) {
+      const idx = Number(k);
+      if (!Number.isInteger(idx) || idx < 0 || !rawPage || typeof rawPage !== 'object') {
+        continue;
+      }
+      const p = rawPage as Partial<AlbumPageDecor>;
+      parsedPages[idx] = {
+        pageIndex: idx,
+        paperStyle: p.paperStyle ?? 'dot_cream',
+        notes: Array.isArray(p.notes) ? p.notes : [],
+        strokes: Array.isArray(p.strokes) ? p.strokes : [],
+        stickers: Array.isArray(p.stickers) ? p.stickers : [],
+      };
+    }
+  }
+
+  const parsedPhotos: AlbumPhoto[] = Array.isArray(candidate.photos)
+    ? candidate.photos.filter(
+        (item): item is AlbumPhoto =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof item.id === 'string' &&
+          typeof item.imageDataUrl === 'string'
+      )
+    : [];
+
+  return {
+    pages: parsedPages,
+    photos: parsedPhotos,
+  };
 }
 
 function openAlbumDb(): Promise<IDBDatabase | null> {

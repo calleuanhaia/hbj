@@ -124,8 +124,97 @@
   .animate-hit-shake,
   .animate-cut-in,
   .animate-to-be-continued,
-  .animate-fic-flash {
-    animation: none;
+  .animate-fic-flash,
+  .album-flip-leaf-gloss,
+  .album-flip-cast-shadow {
+    animation: none !important;
+  }
+
+  .album-flip-leaf--animated {
+    transition-duration: 0.01ms !important;
   }
 }
+
+@keyframes albumFlipCurlGlossNext {
+  0% {
+    opacity: 0;
+    transform: translateX(30%);
+  }
+  45% {
+    opacity: 0.9;
+    transform: translateX(0%);
+  }
+  100% {
+    opacity: 0.15;
+    transform: translateX(-35%);
+  }
+}
+
+@keyframes albumFlipCurlGlossPrev {
+  0% {
+    opacity: 0;
+    transform: translateX(-30%);
+  }
+  45% {
+    opacity: 0.9;
+    transform: translateX(0%);
+  }
+  100% {
+    opacity: 0.15;
+    transform: translateX(35%);
+  }
+}
+
+@keyframes albumFlipUnderShadow {
+  0% {
+    opacity: 0.08;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.album-book-stage {
+  perspective: 2800px;
+  perspective-origin: 50% 50%;
+  transform-style: preserve-3d;
+}
+
+.album-flip-leaf {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.album-flip-leaf--animated {
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.album-flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(0.6px);
+}
+
+.album-flip-face--back {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(180deg) translateZ(0.6px);
+}
+
+.album-flip-leaf-gloss--next {
+  animation: albumFlipCurlGlossNext var(--flip-duration, 640ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.album-flip-leaf-gloss--prev {
+  animation: albumFlipCurlGlossPrev var(--flip-duration, 640ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.album-flip-cast-shadow--animated {
+  animation: albumFlipUnderShadow var(--flip-duration, 640ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 
