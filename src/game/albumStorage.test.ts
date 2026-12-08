@@ -415,14 +415,24 @@ test('Builtin album defaults lock Page 2 and Page 3 permanently while preserving
     3
   );
   assert.equal(BUILTIN_ALBUM_BUNDLE.pages[2].stickers?.length, 4);
+  const cakeSticker = BUILTIN_ALBUM_BUNDLE.pages[2].stickers?.find((s) => s.emoji === '🎂');
+  assert.ok(cakeSticker);
+  assert.equal(cakeSticker.rotationDeg, 19.3);
+  assert.equal(cakeSticker.zIndex, 41);
+  assert.equal(BUILTIN_ALBUM_BUNDLE.photos.length, 1);
+  assert.equal(BUILTIN_ALBUM_BUNDLE.photos[0].id, 'photo_1796755033215_r8oqm');
+  assert.equal(BUILTIN_ALBUM_BUNDLE.photos[0].title, 'MEEEEE');
+  assert.equal(BUILTIN_ALBUM_BUNDLE.photos[0].pageIndex, 2);
 
-  // Fresh browser (empty storage) immediately receives built-in pages 2 & 3
+  // Fresh browser (empty storage) immediately receives built-in pages 2 & 3 and built-in photo
   const fresh = mergeBuiltinAlbumDefaults({}, []);
   assert.equal(fresh.pages[1].strokes.length, 62);
   assert.equal(fresh.pages[2].notes[0].text, 'I Hope your day is truly special and wonderful!');
   assert.equal(fresh.pages[2].stickers?.map((s) => s.emoji).join(','), '🫶,🫶,🎂,🎉');
+  assert.equal(fresh.photos.length, 1);
+  assert.equal(fresh.photos[0].id, 'photo_1796755033215_r8oqm');
 
-  // Adding extra notes/photos on Page 1 & Page 4 keeps both user additions and permanent pages
+  // Adding extra notes/photos on Page 1 & Page 4 keeps both user additions and permanent defaults
   let customPages: AlbumPagesMap = {};
   customPages = addAlbumPageNote(customPages, 0, {
     id: 'friend_note_p1',
@@ -445,8 +455,13 @@ test('Builtin album defaults lock Page 2 and Page 3 permanently while preserving
   assert.equal(merged.pages[0].notes[0].text, 'Happy 20th from friend!');
   assert.equal(merged.pages[1].strokes.length, 62);
   assert.equal(merged.pages[2].strokes.length, 124);
-  assert.equal(merged.photos.length, 1);
-  assert.equal(merged.photos[0].id, 'friend_photo_p4');
+  assert.equal(merged.photos.length, 2);
+  assert.ok(merged.photos.some((p) => p.id === 'friend_photo_p4'));
+  assert.ok(merged.photos.some((p) => p.id === 'photo_1796755033215_r8oqm'));
+
+  // Re-merging with built-in photo already present does not duplicate it
+  const reMerged = mergeBuiltinAlbumDefaults(merged.pages, merged.photos);
+  assert.equal(reMerged.photos.length, 2);
 });
 
 test('Album supports full 360-degree rotation math and persistence across photos, notes, and stickers', () => {
