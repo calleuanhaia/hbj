@@ -27,6 +27,7 @@ import {
 import { StandLotteryModal } from './components/StandLotteryModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
+import { WallBreachStage } from './components/WallBreachStage';
 import { WarioWareMedley } from './components/WarioWareMedley';
 import {
   addAlbumPageNote,
@@ -144,13 +145,17 @@ export default function App() {
       params.get('drbowser') === '1' ||
       params.get('bowsercutscene') === '1' ||
       params.get('warioware') === '1' ||
-      params.get('bakery') === '1'
+      params.get('bakery') === '1' ||
+      params.get('wall') === 'glass' ||
+      params.get('wall') === 'stone'
       ? 'playing'
       : 'title';
   });
 
   const [stage, setStage] = useState<ChapterStage>(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('wall') === 'glass') return 'GLASS_BREACH';
+    if (params.get('wall') === 'stone') return 'STONE_BREACH';
     if (params.get('finale') === '1') return 'FINALE';
     if (params.get('bakery') === '1') return 'BIRTHDAY_BAKERY';
     if (params.get('warioware') === '1') return 'WARIOWARE_MEDLEY';
@@ -1114,8 +1119,24 @@ export default function App() {
               setShellState('title');
               return;
             }
-            setStage('HOSPITAL_EXIT_CUTSCENE');
+            setStage('GLASS_BREACH');
           }}
+        />
+      )}
+
+      {stage === 'GLASS_BREACH' && (
+        <WallBreachStage
+          material="glass"
+          standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            isFicNoteOpen ||
+            isAlbumOpen ||
+            Boolean(evolutionCutscene)
+          }
+          onComplete={() => setStage('HOSPITAL_EXIT_CUTSCENE')}
         />
       )}
 
@@ -1243,8 +1264,24 @@ export default function App() {
               return;
             }
             setStats((prev) => applyStatReward(prev, { guts: 1, knowledge: 1 }));
-            setStage('WARIOWARE_MEDLEY');
+            setStage('STONE_BREACH');
           }}
+        />
+      )}
+
+      {stage === 'STONE_BREACH' && (
+        <WallBreachStage
+          material="stone"
+          standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            isFicNoteOpen ||
+            isAlbumOpen ||
+            Boolean(evolutionCutscene)
+          }
+          onComplete={() => setStage('WARIOWARE_MEDLEY')}
         />
       )}
 
