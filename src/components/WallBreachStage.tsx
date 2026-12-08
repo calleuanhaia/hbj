@@ -25,6 +25,7 @@ import {
   applyClickRushHit,
   createWallBreachState,
   extendChariotStroke,
+  finishChariotStroke,
   fireTuskNail,
   getWallMechanicMeta,
   placeStickyZipper,
@@ -528,6 +529,9 @@ export function WallBreachStage({
   };
 
   const handleWallPointerUp = () => {
+    if (isDrawing && state.mechanic === 'chariot_draw' && !state.completed) {
+      setState((prev) => finishChariotStroke(prev));
+    }
     setIsDrawing(false);
     setIsDraggingZipper(false);
   };
@@ -535,19 +539,36 @@ export function WallBreachStage({
   const isGlass = state.material === 'glass';
   const isParallel =
     state.mechanic === 'd4c_dimension' && state.d4cUniverse === 'parallel';
-  const damageRatio = Math.max(
-    0,
-    Math.min(1, 1 - state.integrity / state.maxIntegrity)
-  );
-  const integrityPct = Math.round(
-    (state.integrity / state.maxIntegrity) * 100
-  );
+  const hasWallHp = state.maxIntegrity > 0;
+  const damageRatio = hasWallHp
+    ? Math.max(0, Math.min(1, 1 - state.integrity / state.maxIntegrity))
+    : 0;
+  const integrityPct = hasWallHp
+    ? Math.round((state.integrity / state.maxIntegrity) * 100)
+    : 0;
+  const chariotPct = state.completed
+    ? 100
+    : Math.min(
+        92,
+        Math.round(
+          (state.chariotVisitedSectors.length /
+            Math.max(1, state.chariotRequiredSectors)) *
+            92
+        )
+      );
+  const d4cPct = state.completed
+    ? 100
+    : Math.min(100, Math.round((state.d4cPlayerX / state.d4cGoalX) * 100));
   const progressPct =
     state.mechanic === 'magician_heat'
       ? state.heat
       : state.mechanic === 'zipper_drag'
         ? state.zipperProgress
-        : Math.round(damageRatio * 100);
+        : state.mechanic === 'chariot_draw'
+          ? chariotPct
+          : state.mechanic === 'd4c_dimension'
+            ? d4cPct
+            : Math.round(damageRatio * 100);
 
   const wallPalette = isGlass
     ? {
@@ -627,16 +648,25 @@ export function WallBreachStage({
                 {state.mechanic === 'magician_heat'
                   ? 'Thermal Melt'
                   : state.mechanic === 'zipper_drag'
-                    ? 'Zipper Opened'
-                    : state.mechanic === 'd4c_dimension'
-                      ? 'Wall Traversal'
-                      : 'Barrier Integrity'}
+                    ? 'Passage Unzipped'
+                    : state.mechanic === 'chariot_draw'
+                      ? 'Cut Loop'
+                      : state.mechanic === 'd4c_dimension'
+                        ? 'Corridor Crossing'
+                        : 'Barrier Integrity'}
               </div>
               <div className="text-xl font-extrabold text-[#f8f6f0]">
-                {state.mechanic === 'magician_heat' ||
-                state.mechanic === 'zipper_drag'
-                  ? `${progressPct}%`
-                  : `${state.integrity} / ${state.maxIntegrity}`}
+                {state.mechanic === 'chariot_draw'
+                  ? state.completed
+                    ? 'LOOP CLOSED!'
+                    : state.chariotReadyToConnect
+                      ? 'TOUCH START ●'
+                      : `${state.chariotVisitedSectors.length} / ${state.chariotRequiredSectors} ARCS`
+                  : state.mechanic === 'magician_heat' ||
+                      state.mechanic === 'zipper_drag' ||
+                      state.mechanic === 'd4c_dimension'
+                    ? `${progressPct}%`
+                    : `${state.integrity.toLocaleString('en-US')} / ${state.maxIntegrity.toLocaleString('en-US')}`}
               </div>
             </div>
           </div>
@@ -651,20 +681,21 @@ export function WallBreachStage({
             <div
               className="h-full transition-all duration-150"
               style={{
-                width: `${
-                  state.mechanic === 'magician_heat' ||
-                  state.mechanic === 'zipper_drag'
-                    ? progressPct
-                    : integrityPct
-                }%`,
+                width: `${hasWallHp ? integrityPct : progressPct}%`,
                 backgroundColor:
                   state.mechanic === 'magician_heat'
                     ? '#f97316'
                     : state.mechanic === 'zipper_drag'
                       ? '#38bdf8'
-                      : isGlass
-                        ? '#22d3ee'
-                        : '#e11d48',
+                      : state.mechanic === 'chariot_draw'
+                        ? state.chariotReadyToConnect || state.completed
+                          ? '#22c55e'
+                          : '#cbd5e1'
+                        : state.mechanic === 'd4c_dimension'
+                          ? '#22d3ee'
+                          : isGlass
+                            ? '#22d3ee'
+                            : '#e11d48',
               }}
             />
           </div>
@@ -998,6 +1029,46 @@ export function WallBreachStage({
                         </g>
                       );
                     })}
+
+                    {/* Start Anchor Point: Draw a full loop and connect back here! */}
+                    {state.chariotOrigin && (
+                      <g>
+                        <circle
+                          cx={state.chariotOrigin.xPct}
+                          cy={state.chariotOrigin.yPct}
+                          r={state.chariotReadyToConnect ? 6.2 : 4.2}
+                          fill={
+                            state.chariotReadyToConnect
+                              ? 'rgba(34, 197, 94, 0.32)'
+                              : 'rgba(250, 204, 21, 0.25)'
+                          }
+                          stroke={
+                            state.chariotReadyToConnect ? '#4ade80' : '#fde047'
+                          }
+                          strokeWidth="1.1"
+                        />
+                        <circle
+                          cx={state.chariotOrigin.xPct}
+                          cy={state.chariotOrigin.yPct}
+                          r="2.1"
+                          fill={
+                            state.chariotReadyToConnect ? '#22c55e' : '#fde047'
+                          }
+                        />
+                        <text
+                          x={state.chariotOrigin.xPct}
+                          y={Math.max(8, state.chariotOrigin.yPct - 6)}
+                          textAnchor="middle"
+                          fontSize="3.4"
+                          fontWeight="bold"
+                          fill={
+                            state.chariotReadyToConnect ? '#86efac' : '#fef08a'
+                          }
+                        >
+                          {state.chariotReadyToConnect ? 'CONNECT!' : 'START'}
+                        </text>
+                      </g>
+                    )}
                   </svg>
                 )}
 
@@ -1140,9 +1211,10 @@ export function WallBreachStage({
                         <div
                           style={{
                             height: `${Math.max(8, state.zipperProgress * 0.76)}%`,
+                            width: `${52 + state.zipperProgress * 1.15}px`,
                             top: '12%',
                           }}
-                          className="absolute w-16 sm:w-20 bg-[#04060b] border-x-4 border-dashed border-[#facc15] shadow-[inset_0_0_24px_rgba(56,189,248,0.45)] transition-[height] duration-75"
+                          className="absolute bg-[#04060b] border-x-4 border-dashed border-[#facc15] shadow-[inset_0_0_28px_rgba(56,189,248,0.5)] transition-all duration-75"
                         />
                         {/* Unopened Seam Line below pull */}
                         <div
@@ -1152,15 +1224,6 @@ export function WallBreachStage({
                           }}
                           className="absolute w-2 bg-[#eab308]/75 border-x border-[#0f172a]"
                         />
-                        {/* Stone Snag Marker at midpoint */}
-                        {state.material === 'stone' && !state.zipperSnagCleared && (
-                          <div
-                            style={{ top: '52%' }}
-                            className="absolute px-2 py-0.5 bg-[#7f1d1d] border border-[#fbbf24] font-mono text-[10px] font-bold uppercase text-[#fde68a]"
-                          >
-                            HARD STONE SEAM
-                          </div>
-                        )}
                         {/* Giant Draggable Gold Pull Handle */}
                         <div
                           data-testid="zipper-pull-handle"

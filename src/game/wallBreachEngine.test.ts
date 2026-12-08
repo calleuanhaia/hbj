@@ -95,15 +95,43 @@ test('Magician Red melts wall when striking inside the green zone', () => {
   assert.notEqual(ticked.cursorPos, stone.cursorPos);
 });
 
-test('Silver Chariot carves and completes when drawing a full loop around center', () => {
-  let state = createWallBreachState('glass', 'silver_chariot');
-  const startAngle = 0;
-  state = startChariotStroke(state, {
-    xPct: 50 + Math.cos(startAngle) * 28,
-    yPct: 50 + Math.sin(startAngle) * 28,
-  });
+test('Silver Chariot and Sticky Fingers do not use wall HP while punch/ball/tusk walls scale big epic HP', () => {
+  const glassChariot = createWallBreachState('glass', 'silver_chariot');
+  const stoneChariot = createWallBreachState('stone', 'silver_chariot');
+  assert.equal(glassChariot.maxIntegrity, 0);
+  assert.equal(stoneChariot.maxIntegrity, 0);
 
-  for (let step = 1; step <= 24; step += 1) {
+  const stoneZipper = createWallBreachState('stone', 'sticky_fingers');
+  assert.equal(stoneZipper.maxIntegrity, 0);
+
+  const glassRush = createWallBreachState('glass', 'star_platinum');
+  const stoneRush = createWallBreachState('stone', 'star_platinum');
+  assert.ok(glassRush.maxIntegrity >= 2000);
+  assert.ok(stoneRush.maxIntegrity >= 10000);
+});
+
+test('Silver Chariot carves around the wall and completes only when connecting back to the starting point', () => {
+  let state = createWallBreachState('glass', 'silver_chariot');
+  const startPt = {
+    xPct: 50 + 28,
+    yPct: 50,
+  };
+  state = startChariotStroke(state, startPt);
+  assert.deepEqual(state.chariotOrigin, startPt);
+
+  // Drawing a partial arc does not complete
+  for (let step = 1; step <= 18; step += 1) {
+    const angle = (step / 24) * Math.PI * 2;
+    state = extendChariotStroke(state, {
+      xPct: 50 + Math.cos(angle) * 28,
+      yPct: 50 + Math.sin(angle) * 28,
+    });
+  }
+  assert.equal(state.completed, false);
+  assert.equal(state.chariotReadyToConnect, true);
+
+  // Connecting back to the start point slices open the barrier
+  for (let step = 19; step <= 24; step += 1) {
     const angle = (step / 24) * Math.PI * 2;
     state = extendChariotStroke(state, {
       xPct: 50 + Math.cos(angle) * 28,
@@ -112,7 +140,6 @@ test('Silver Chariot carves and completes when drawing a full loop around center
   }
 
   assert.equal(state.completed, true);
-  assert.equal(state.integrity, 0);
 });
 
 test('Ball Breaker and Mandom break wall via Steel Ball throws', () => {
@@ -143,7 +170,7 @@ test('Scary Monsters transforms Dr. House to T-Rex and stomps open the wall', ()
   assert.equal(state.completed, true);
 });
 
-test('Sticky Fingers throws zipper then drags to 100% open', () => {
+test('Sticky Fingers throws zipper then pulls open passage to 100%', () => {
   let state = createWallBreachState('stone', 'sticky_fingers');
   // Cannot drag before placing
   state = updateZipperDrag(state, 100);
@@ -161,7 +188,7 @@ test('Sticky Fingers throws zipper then drags to 100% open', () => {
   assert.equal(state.completed, true);
 });
 
-test('Tusk Act 1-3 consumes nail ammo, supports regrow, and breaks wall', () => {
+test('Tusk Act 1-3 consumes nail ammo, supports regrow, and breaks 8,400 HP stone wall', () => {
   let state = createWallBreachState('stone', 'tusk');
   for (let i = 0; i < 10; i += 1) {
     state = fireTuskNail(state, 10, 10, () => 0.5);
@@ -172,7 +199,7 @@ test('Tusk Act 1-3 consumes nail ammo, supports regrow, and breaks wall', () => 
   state = regrowTuskNails(state);
   assert.equal(state.nailsInClip, 10);
 
-  // Hit bullseye repeatedly to finish off stone wall
+  // Hit bullseye repeatedly to finish off remaining stone HP
   for (let i = 0; i < 6; i += 1) {
     state = fireTuskNail(
       state,

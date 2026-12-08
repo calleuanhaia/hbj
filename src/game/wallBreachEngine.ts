@@ -64,8 +64,11 @@ export interface WallBreachState {
   heatGainPerHit: number;
   heatLossPerMiss: number;
 
-  // Silver Chariot: freehand drawing & slash perimeter sectors
+  // Silver Chariot: freehand drawing from start -> connect back to start
   chariotStrokes: ChariotSlashStroke[];
+  chariotOrigin: ChariotPoint | null;
+  chariotReadyToConnect: boolean;
+  chariotConnectRadius: number;
   nextStrokeId: number;
   chariotStrokeLength: number;
   chariotRequiredLength: number;
@@ -175,12 +178,12 @@ export function getWallMechanicMeta(
       };
     case 'chariot_draw':
       return {
-        title: 'Silver Chariot · Rapier Trace',
+        title: 'Silver Chariot · Connected Rapier Cut',
         instruction:
           material === 'glass'
-            ? 'Hold and draw around the barrier perimeter with your mouse — Silver Chariot’s rapier slashes follow every stroke you draw!'
-            : 'Draw a full sweeping blade circuit around the heavy stone wall to guide Silver Chariot’s ultra-fast rapier cuts!',
-        controlHint: 'Click & Drag to Draw Around the Target Circle',
+            ? 'Hold and draw around the barrier in one continuous stroke, then connect the tip right back to the START dot to slice it open!'
+            : 'Carve one wide continuous blade circuit around the stone wall and connect back to the glowing START dot to sever the slab!',
+        controlHint: 'Draw Loop & Connect Back to START Dot',
         victoryCry: `HORA HORA HORA! ${barrierLabel.toUpperCase()} SLICED CLEAN!`,
       };
     case 'steel_ball':
@@ -208,12 +211,12 @@ export function getWallMechanicMeta(
       };
     case 'zipper_drag':
       return {
-        title: 'Sticky Fingers · Zipper Breach',
+        title: 'Sticky Fingers · Zipper Passage',
         instruction:
           material === 'glass'
-            ? 'First toss a Stand zipper onto the glass, then grab the zipper handle and drag it all the way down to unzip an exit!'
-            : 'Throw Sticky Fingers’ Stand zipper into the thick stone seam, then grab and drag the pull handle all the way down through the snag!',
-        controlHint: '1) Click to Throw Zipper -> 2) Drag Zipper Handle Down',
+            ? 'Throw a Stand zipper onto the glass and pull the handle down to unzip an open doorway!'
+            : 'Slap Sticky Fingers’ Stand zipper onto the wall, then pull the handle all the way down to unzip the passage open!',
+        controlHint: '1) Click Wall to Throw Zipper -> 2) Pull Handle to Open Passage',
         victoryCry: 'ARI ARI ARI! ARRIVEDERCI!!',
       };
     case 'tusk_nails':
@@ -265,17 +268,21 @@ export function createWallBreachState(
   const maxIntegrity =
     mechanic === 'click_rush'
       ? isGlass
-        ? 100
-        : 240
+        ? 2500
+        : 10000
       : mechanic === 'steel_ball'
         ? isGlass
-          ? 100
-          : 220
+          ? 3000
+          : 9000
         : mechanic === 'tusk_nails'
           ? isGlass
-            ? 90
-            : 210
-          : 100;
+            ? 2400
+            : 8400
+          : mechanic === 'trex_transform'
+            ? isGlass
+              ? 5000
+              : 15000
+            : 0;
 
   return {
     material,
@@ -303,12 +310,15 @@ export function createWallBreachState(
     heatLossPerMiss: isGlass ? 6 : 11,
 
     chariotStrokes: [],
+    chariotOrigin: null,
+    chariotReadyToConnect: false,
+    chariotConnectRadius: isGlass ? 13 : 10,
     nextStrokeId: 1,
     chariotStrokeLength: 0,
-    chariotRequiredLength: isGlass ? 115 : 195,
+    chariotRequiredLength: isGlass ? 95 : 155,
     chariotVisitedSectors: [],
     chariotTotalSectors: isGlass ? 8 : 12,
-    chariotRequiredSectors: isGlass ? 6 : 10,
+    chariotRequiredSectors: isGlass ? 5 : 8,
 
     steelBallThrows: 0,
     steelBallSpinCharge: 0,
@@ -373,12 +383,12 @@ export function applyClickRushHit(
     state.standId === 'tusk_act_4' ||
     state.standId === 'star_platinum' ||
     state.standId === 'the_world_sbr'
-      ? 15
-      : 13;
+      ? 480
+      : 420;
 
   const centerDist = Math.hypot(xPct - 50, yPct - 50);
-  const sweetBonus = centerDist <= 18 ? 4 : 0;
-  const damage = state.material === 'glass' ? baseDamage + 2 : baseDamage + sweetBonus;
+  const sweetBonus = centerDist <= 18 ? 190 : 0;
+  const damage = state.material === 'glass' ? baseDamage : baseDamage + sweetBonus;
   const nextIntegrity = Math.max(0, state.integrity - damage);
   const broken = nextIntegrity === 0;
 
@@ -393,11 +403,14 @@ export function applyClickRushHit(
             ? 'ZERO!'
             : 'MUDA!';
 
+  const dmgFormatted = damage.toLocaleString('en-US');
   const stampInfo = appendStamp(
     state,
     xPct,
     yPct,
-    sweetBonus > 0 && state.material === 'stone' ? `CRIT ${cryToken}` : cryToken,
+    sweetBonus > 0 && state.material === 'stone'
+      ? `CRIT ${cryToken} -${dmgFormatted}`
+      : `${cryToken} -${dmgFormatted}`,
     'punch'
   );
 
@@ -409,7 +422,7 @@ export function applyClickRushHit(
     completed: broken,
     statusBanner: broken
       ? getWallMechanicMeta('click_rush', state.material, state.standId).victoryCry
-      : `${state.stand.name} slams for ${damage} dmg! (${nextIntegrity}/${state.maxIntegrity} left)`,
+      : `${state.stand.name} slams for ${dmgFormatted} DMG! (${nextIntegrity.toLocaleString('en-US')} / ${state.maxIntegrity.toLocaleString('en-US')} left)`,
   };
 }
 
@@ -472,7 +485,7 @@ export function triggerMagicianPulse(state: WallBreachState): WallBreachState {
   };
 }
 
-// 3. Silver Chariot: Freehand sword slash drawing around the barrier
+// 3. Silver Chariot: Freehand sword slash drawing from start -> connect back to start (NO wall HP)
 export function startChariotStroke(
   state: WallBreachState,
   point: ChariotPoint
@@ -488,8 +501,14 @@ export function startChariotStroke(
   };
   return {
     ...state,
-    chariotStrokes: [...state.chariotStrokes.slice(-16), newStroke],
+    chariotStrokes: [newStroke],
+    chariotOrigin: clamped,
+    chariotReadyToConnect: false,
+    chariotStrokeLength: 0,
+    chariotVisitedSectors: [],
     nextStrokeId: state.nextStrokeId + 1,
+    statusBanner:
+      'Keep holding! Draw your sword path around the wall and connect back to the START dot!',
   };
 }
 
@@ -500,7 +519,8 @@ export function extendChariotStroke(
   if (
     state.completed ||
     state.mechanic !== 'chariot_draw' ||
-    state.chariotStrokes.length === 0
+    state.chariotStrokes.length === 0 ||
+    !state.chariotOrigin
   ) {
     return state;
   }
@@ -515,17 +535,12 @@ export function extendChariotStroke(
 
   if (segLen < 1.2) return state;
 
-  const updatedStroke: ChariotSlashStroke = {
-    ...lastStroke,
-    points: [...lastStroke.points, clamped],
-  };
-
   // Determine angular sector around wall center (50, 50)
   const dx = clamped.xPct - 50;
   const dy = clamped.yPct - 50;
   const distFromCenter = Math.hypot(dx, dy);
   let nextSectors = state.chariotVisitedSectors;
-  if (distFromCenter >= 12) {
+  if (distFromCenter >= 10) {
     const angle = (Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2);
     const sectorIdx =
       Math.floor((angle / (Math.PI * 2)) * state.chariotTotalSectors) %
@@ -536,41 +551,57 @@ export function extendChariotStroke(
   }
 
   const nextLength = state.chariotStrokeLength + segLen;
-  const lengthRatio = Math.min(1, nextLength / state.chariotRequiredLength);
-  const sectorRatio = Math.min(
-    1,
-    nextSectors.length / state.chariotRequiredSectors
-  );
-  const progress = Math.min(1, lengthRatio * 0.45 + sectorRatio * 0.55);
-  const done =
+  const readyToConnect =
     nextLength >= state.chariotRequiredLength &&
     nextSectors.length >= state.chariotRequiredSectors;
 
-  const nextIntegrity = done
-    ? 0
-    : Math.max(1, Math.round(state.maxIntegrity * (1 - progress)));
+  const distToOrigin = Math.hypot(
+    clamped.xPct - state.chariotOrigin.xPct,
+    clamped.yPct - state.chariotOrigin.yPct
+  );
+  const connected = readyToConnect && distToOrigin <= state.chariotConnectRadius;
 
-  const shouldStamp =
-    lastStroke.points.length % 7 === 0 || done;
+  const finalPoint = connected ? state.chariotOrigin : clamped;
+  const updatedStroke: ChariotSlashStroke = {
+    ...lastStroke,
+    points: [...lastStroke.points, finalPoint],
+  };
+
+  const shouldStamp = lastStroke.points.length % 7 === 0 || connected;
   const stampInfo = shouldStamp
-    ? appendStamp(state, clamped.xPct, clamped.yPct, 'HORA!', 'slash')
+    ? appendStamp(
+        state,
+        finalPoint.xPct,
+        finalPoint.yPct,
+        connected ? 'SLICE!' : 'HORA!',
+        'slash'
+      )
     : { stamps: state.stamps, nextStampId: state.nextStampId };
 
   return {
     ...state,
     ...stampInfo,
-    chariotStrokes: [
-      ...state.chariotStrokes.slice(0, -1),
-      updatedStroke,
-    ],
+    chariotStrokes: [updatedStroke],
     chariotStrokeLength: nextLength,
     chariotVisitedSectors: nextSectors,
-    integrity: nextIntegrity,
+    chariotReadyToConnect: readyToConnect,
     hitsCount: state.hitsCount + 1,
-    completed: done,
-    statusBanner: done
+    completed: connected,
+    statusBanner: connected
       ? getWallMechanicMeta('chariot_draw', state.material, state.standId).victoryCry
-      : `Rapier Arcs Carved: ${nextSectors.length}/${state.chariotRequiredSectors} ring zones! Keep drawing around the wall!`,
+      : readyToConnect
+        ? 'Loop carved! Now bring the blade back to touch the emerald START dot!'
+        : `Carving perimeter (${nextSectors.length}/${state.chariotRequiredSectors} zones)... Keep circling to connect back!`,
+  };
+}
+
+export function finishChariotStroke(state: WallBreachState): WallBreachState {
+  if (state.completed || state.mechanic !== 'chariot_draw') return state;
+  return {
+    ...state,
+    statusBanner: state.chariotReadyToConnect
+      ? 'Almost! Draw from START all the way back to the START dot without letting go!'
+      : 'Cut wasn’t connected! Hold & draw a loop around the center and touch the START dot!',
   };
 }
 
@@ -588,20 +619,21 @@ export function throwSteelBallAtWall(
     yPct - state.steelBallTarget.yPct
   );
   const bullseye = dist <= state.steelBallTarget.radiusPct;
-  const baseDmg = state.material === 'glass' ? 32 : 28;
-  const bonus = bullseye ? (state.material === 'glass' ? 18 : 22) : 0;
+  const baseDmg = state.material === 'glass' ? 950 : 1200;
+  const bonus = bullseye ? (state.material === 'glass' ? 550 : 750) : 0;
   const dmg = baseDmg + bonus;
 
   const nextIntegrity = Math.max(0, state.integrity - dmg);
   const broken = nextIntegrity === 0;
+  const dmgFormatted = dmg.toLocaleString('en-US');
   const label =
     state.standId === 'mandom'
       ? bullseye
-        ? '0:06 CRITICAL!'
-        : 'STEEL BALL!'
+        ? `0:06 CRIT -${dmgFormatted}`
+        : `STEEL BALL -${dmgFormatted}`
       : bullseye
-        ? 'GOLDEN SPIN!!'
-        : 'NYO-HO!';
+        ? `GOLDEN SPIN -${dmgFormatted}`
+        : `NYO-HO -${dmgFormatted}`;
 
   const stampInfo = appendStamp(state, xPct, yPct, label, 'spin');
 
@@ -623,8 +655,8 @@ export function throwSteelBallAtWall(
     statusBanner: broken
       ? getWallMechanicMeta('steel_ball', state.material, state.standId).victoryCry
       : bullseye
-        ? `Golden Ratio Bullseye! Steel Ball dealt ${dmg} dmg! (${nextIntegrity} HP left)`
-        : `Steel Ball ricochets for ${dmg} dmg! Aim for the glowing ring for extra Spin!`,
+        ? `Golden Ratio Bullseye! Steel Ball dealt ${dmgFormatted} DMG! (${nextIntegrity.toLocaleString('en-US')} left)`
+        : `Steel Ball ricochets for ${dmgFormatted} DMG! Aim for the glowing ring for extra Spin!`,
   };
 }
 
@@ -673,22 +705,18 @@ export function stompWallAsTrex(
     return advanceTrexMutation(state);
   }
 
+  const chompDamage = Math.round(state.maxIntegrity / state.trexChompsNeeded);
   const doneCount = Math.min(state.trexChompsNeeded, state.trexChompsDone + 1);
   const broken = doneCount >= state.trexChompsNeeded;
   const nextIntegrity = broken
     ? 0
-    : Math.max(
-        1,
-        Math.round(
-          state.maxIntegrity * (1 - doneCount / state.trexChompsNeeded)
-        )
-      );
+    : Math.max(1, state.integrity - chompDamage);
 
   const stampInfo = appendStamp(
     state,
     xPct,
     yPct,
-    broken ? 'USHAAAA!!' : 'T-REX CHOMP!',
+    `T-REX -${chompDamage.toLocaleString('en-US')}!`,
     'chomp'
   );
 
@@ -701,11 +729,11 @@ export function stompWallAsTrex(
     completed: broken,
     statusBanner: broken
       ? getWallMechanicMeta('trex_transform', state.material, state.standId).victoryCry
-      : `Colossal T-Rex House smashes the stone! (${doneCount}/${state.trexChompsNeeded} smashes)`,
+      : `Colossal T-Rex House smashes for ${chompDamage.toLocaleString('en-US')} DMG! (${doneCount}/${state.trexChompsNeeded} smashes)`,
   };
 }
 
-// 6. Sticky Fingers: Place zipper -> drag pull handle to unzip
+// 6. Sticky Fingers: Place zipper -> pull open passage (NO wall HP)
 export function placeStickyZipper(
   state: WallBreachState,
   xPct = 50,
@@ -721,7 +749,7 @@ export function placeStickyZipper(
     zipperPlaced: true,
     hitsCount: state.hitsCount + 1,
     statusBanner:
-      'Stand Zipper attached! Now grab the gold pull tab and drag it down to unzip the wall!',
+      'Stand Zipper attached! Pull the gold handle down to unzip the passage open!',
   };
 }
 
@@ -738,11 +766,8 @@ export function updateZipperDrag(
   }
 
   const clamped = Math.max(state.zipperProgress, Math.min(100, Math.round(targetProgressPct)));
-  const done = clamped >= 98;
+  const done = clamped >= 97;
   const finalProgress = done ? 100 : clamped;
-  const nextIntegrity = done
-    ? 0
-    : Math.max(1, Math.round(state.maxIntegrity * (1 - finalProgress / 100)));
 
   const stampInfo =
     done
@@ -754,11 +779,10 @@ export function updateZipperDrag(
     ...stampInfo,
     zipperProgress: finalProgress,
     zipperSnagCleared: state.zipperSnagCleared || finalProgress >= 55,
-    integrity: nextIntegrity,
     completed: done,
     statusBanner: done
       ? getWallMechanicMeta('zipper_drag', state.material, state.standId).victoryCry
-      : `Unzipping barrier... ${finalProgress}% open!`,
+      : `Unzipping passage open... ${finalProgress}%`,
   };
 }
 
@@ -783,16 +807,23 @@ export function fireTuskNail(
     yPct - state.nailTarget.yPct
   );
   const bullseye = dist <= state.nailTarget.radiusPct;
-  const dmg = bullseye ? 24 : 12;
+  const dmg = bullseye
+    ? state.material === 'glass'
+      ? 640
+      : 950
+    : state.material === 'glass'
+      ? 320
+      : 420;
   const nextIntegrity = Math.max(0, state.integrity - dmg);
   const broken = nextIntegrity === 0;
   const remainingNails = state.nailsInClip - 1;
+  const dmgFormatted = dmg.toLocaleString('en-US');
 
   const stampInfo = appendStamp(
     state,
     xPct,
     yPct,
-    bullseye ? 'SPIN CRIT!' : 'CHUMIMIN!',
+    bullseye ? `SPIN CRIT -${dmgFormatted}` : `NAIL -${dmgFormatted}`,
     'nail'
   );
 
@@ -809,10 +840,10 @@ export function fireTuskNail(
     statusBanner: broken
       ? getWallMechanicMeta('tusk_nails', state.material, state.standId).victoryCry
       : remainingNails === 0
-        ? `Hit for ${dmg}! Clip empty — REGROW NAILS to keep firing! (${nextIntegrity} HP left)`
+        ? `Hit for ${dmgFormatted} DMG! Clip empty — REGROW NAILS! (${nextIntegrity.toLocaleString('en-US')} left)`
         : bullseye
-          ? `Bullseye Nail Spiral for ${dmg} dmg! (${remainingNails} nails left)`
-          : `Nail bullet pierced for ${dmg} dmg! Hit pink Spin rings for 2×!`,
+          ? `Bullseye Nail Spiral for ${dmgFormatted} DMG! (${remainingNails} nails left)`
+          : `Nail bullet pierced for ${dmgFormatted} DMG! Hit pink Spin rings for massive crit!`,
   };
 }
 
