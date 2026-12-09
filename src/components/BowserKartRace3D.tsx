@@ -25,6 +25,8 @@ import { unlockAchievement } from '../game/achievements';
 import { AlbumPhoto, createAlbumPhotoRecord } from '../game/albumStorage';
 import {
   playCameraShutterSfx,
+  playGtaVoiceClip,
+  playKartAk47ShotSfx,
   playKartBoostSfx,
   playKartCountdownBeep,
   playKartDriftTierSfx,
@@ -37,10 +39,18 @@ import {
   playKartWallBumpSfx,
   playLevelUp,
   playUiTick,
+  preloadGtaKartVoices,
   startKartAudioEngine,
+  stopGtaKartVoices,
   stopKartAudioEngine,
+  updateGtaVoiceSpatialGain,
   updateKartAudioEngine,
 } from '../game/audio';
+import {
+  computeGtaVoiceProximity,
+  createGtaVoiceDirectorState,
+  requestGtaVoiceCue,
+} from '../game/gtaVoiceEngine';
 import { getStandDefinition } from '../game/combatEngine';
 import {
   composeKartSnapshotDataUrl,
@@ -203,7 +213,7 @@ export function BowserKartRace3D({
       totalLaps: 2,
       speedKmh: 0,
       elapsedSec: 0,
-      heldItem: hasSteelBall ? 'steel_ball_aura' : null,
+      heldItem: init.player.heldItem,
       driftTier: 0,
       boosting: false,
       racersProgress: standings,
@@ -270,6 +280,7 @@ export function BowserKartRace3D({
   });
   const useItemLatchRef = useRef(false);
   const koopaAnimTimerRef = useRef(0);
+  const gtaVoiceDirRef = useRef(createGtaVoiceDirectorState(0));
   const driftAchUnlockedRef = useRef(false);
   const winAchUnlockedRef = useRef(false);
   const rewardClaimedRef = useRef(false);
@@ -346,17 +357,27 @@ export function BowserKartRace3D({
     playUiTick();
     setPhotoModeOpen(false);
     setCapturedPhotoUrl(null);
-    const fresh = createInitialKartRaceState(hasSteelBall, false, {
+    const skipCd =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('skipcountdown') === '1';
+    const fresh = createInitialKartRaceState(hasSteelBall, skipCd, {
       playerDriver: activePlayerDriver,
       extraRivalDrivers,
     });
     raceStateRef.current = fresh;
     raceStartedRef.current = true;
     koopaAnimTimerRef.current = 0;
+    gtaVoiceDirRef.current = createGtaVoiceDirectorState(0);
     driftAchUnlockedRef.current = false;
     winAchUnlockedRef.current = false;
     startKartAudioEngine();
-    playKartCountdownBeep(false);
+    if (
+      activePlayerDriver === 'cj_ps2' ||
+      extraRivalDrivers.includes('cj_ps2')
+    ) {
+      preloadGtaKartVoices();
+    }
+    playKartCountdownBeep(skipCd);
     const standings = getKartStandings(fresh).map((r) => ({
       id: r.id,
       driverId: r.driverId,
@@ -365,8 +386,8 @@ export function BowserKartRace3D({
     }));
     setHud((prev) => ({
       ...prev,
-      stage: 'countdown',
-      countdownNum: 3,
+      stage: skipCd ? 'racing' : 'countdown',
+      countdownNum: skipCd ? 0 : 3,
       position: standings.findIndex((r) => r.isPlayer) + 1,
       totalRacers: standings.length,
       racersProgress: standings,
@@ -703,7 +724,27 @@ export function BowserKartRace3D({
 
         stepKartRace(sim, frameInput, simDt, hasSteelBall);
 
-        // Process discrete events for SFX & Achievements
+        const cjRacer =
+          sim.player.driverId === 'cj_ps2'
+            ? sim.player
+            : sim.rivals.find((r) => r.driverId === 'cj_ps2') ?? null;
+        const gtaProximity = cjRacer
+          ? computeGtaVoiceProximity(
+              sim.player.x,
+              sim.player.z,
+              sim.player.yaw,
+              cjRacer.x,
+              cjRacer.z,
+              cjRacer.id === 'player'
+            )
+          : null;
+
+        // Continuously attenuate active CJ / Big Smoke voice by 3D kart proximity
+        if (gtaProximity) {
+          updateGtaVoiceSpatialGain(gtaProximity.volume, gtaProximity.pan);
+        }
+
+        // Process discrete events for SFX, GTA Proximity Voices & Achievements
         for (const ev of sim.events) {
           if (ev === 'countdown_tick') playKartCountdownBeep(false);
           else if (ev === 'race_go') playKartCountdownBeep(true);
@@ -715,13 +756,47 @@ export function BowserKartRace3D({
           else if (ev === 'ramp_jump') playKartRampJumpSfx();
           else if (ev === 'item_pickup') playKartItemSfx();
           else if (ev === 'item_throw') playKartThrowSfx();
+          else if (ev === 'ak47_fire') playKartAk47ShotSfx();
           else if (ev === 'wall_bump') playKartWallBumpSfx();
           else if (ev === 'koopa_throw') {
             koopaAnimTimerRef.current = 0.7;
             playKartThrowSfx();
           } else if (ev === 'hit_player' || ev === 'hit_bowser') playKartShellHitSfx();
           else if (ev === 'lap_complete') playKartLapSfx();
-          else if (ev === 'finish_win') {
+          else if (ev === 'gta_crash_scream' && gtaProximity) {
+            const dec = requestGtaVoiceCue(
+              gtaVoiceDirRef.current,
+              'crash_scream',
+              sim.elapsedTime,
+              gtaProximity.audible
+            );
+            gtaVoiceDirRef.current = dec.director;
+            if (dec.clip) {
+              playGtaVoiceClip(dec.clip, gtaProximity.volume, gtaProximity.pan);
+            }
+          } else if (ev === 'gta_bump' && gtaProximity) {
+            const dec = requestGtaVoiceCue(
+              gtaVoiceDirRef.current,
+              'bump',
+              sim.elapsedTime,
+              gtaProximity.audible
+            );
+            gtaVoiceDirRef.current = dec.director;
+            if (dec.clip) {
+              playGtaVoiceClip(dec.clip, gtaProximity.volume, gtaProximity.pan);
+            }
+          } else if (ev === 'gta_action' && gtaProximity) {
+            const dec = requestGtaVoiceCue(
+              gtaVoiceDirRef.current,
+              'action',
+              sim.elapsedTime,
+              gtaProximity.audible
+            );
+            gtaVoiceDirRef.current = dec.director;
+            if (dec.clip) {
+              playGtaVoiceClip(dec.clip, gtaProximity.volume, gtaProximity.pan);
+            }
+          } else if (ev === 'finish_win') {
             stopKartAudioEngine();
             playLevelUp();
             if (!winAchUnlockedRef.current) {
@@ -734,9 +809,44 @@ export function BowserKartRace3D({
           }
         }
 
+        // Occasional ambient passing/cruising line (heavy cooldown, proximity-gated)
+        if (
+          cjRacer &&
+          gtaProximity &&
+          gtaProximity.audible &&
+          sim.phase === 'racing' &&
+          cjRacer.speed > 28 &&
+          sim.elapsedTime >= gtaVoiceDirRef.current.nextAmbientBanterSec &&
+          (cjRacer.id === 'player' || gtaProximity.distance < 34)
+        ) {
+          const allRacers = [sim.player, ...sim.rivals];
+          const nearTraffic = allRacers.some(
+            (other) =>
+              other.id !== cjRacer.id &&
+              Math.hypot(other.x - cjRacer.x, other.z - cjRacer.z) < 22
+          );
+          if (nearTraffic) {
+            const dec = requestGtaVoiceCue(
+              gtaVoiceDirRef.current,
+              'banter',
+              sim.elapsedTime,
+              gtaProximity.audible
+            );
+            gtaVoiceDirRef.current = dec.director;
+            if (dec.clip) {
+              playGtaVoiceClip(dec.clip, gtaProximity.volume, gtaProximity.pan);
+            }
+          }
+        }
+
         if (sim.miniTurbosLanded >= 3 && !driftAchUnlockedRef.current) {
           driftAchUnlockedRef.current = true;
           unlockAchievement('kart_drift_king');
+        }
+      } else {
+        // Silence live GTA speech cleanly during pause or Photo Mode freeze-frame
+        if (isBlockedRef.current || inPhotoMode) {
+          stopGtaKartVoices();
         }
       }
 
@@ -1154,8 +1264,9 @@ export function BowserKartRace3D({
             {isArcadeMode ? (
               <>
                 <p className="text-sm text-[#e2e8f0] leading-relaxed mb-4">
-                  Choose your ride on the grid! Pick <strong className="text-[#fb7185]">Julia &amp; {hasSteelBall ? 'Johnny-House' : 'House'}</strong> or unlock{' '}
-                  <strong className="text-[#4ade80]">Carl &ldquo;CJ&rdquo; Johnson</strong> in his Grove Street Green Convertible by collecting his PS2 DVD in the Hospital Annex. Whoever you don&rsquo;t pick joins the race as an NPC rival alongside Dr. Bowser &amp; Koopa!
+                  Each universe pulls its own signature gear from <strong className="text-[#facc15]">? Blocks</strong>! Pick{' '}
+                  <strong className="text-[#fb7185]">Julia &amp; {hasSteelBall ? 'Johnny-House' : 'House'}</strong> (House M.D. gear) or{' '}
+                  <strong className="text-[#4ade80]">CJ &amp; Big Smoke</strong> (GTA SA — CJ drives while Big Smoke opens fire with his AK-47!).
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-xs font-mono">
@@ -1183,7 +1294,7 @@ export function BowserKartRace3D({
                       )}
                     </div>
                     <div className="text-[#cbd5e1] leading-snug">
-                      Duo Double Kart · Stand Wing: {standDef.name}. Balanced handling &amp; clean drift lines.
+                      House M.D. ? Blocks: Vicodin Turbo, Homing Capsule, Lupus Trap &amp; Golden Spin. Stand Wing: {standDef.name}.
                     </div>
                   </button>
 
@@ -1207,7 +1318,7 @@ export function BowserKartRace3D({
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[#4ade80] font-bold uppercase inline-flex items-center gap-1">
                         {!isCjUnlocked && <Lock className="w-3.5 h-3.5 text-[#94a3b8]" />}
-                        <span>CJ · Grove Lowrider</span>
+                        <span>CJ &amp; Big Smoke · Lowrider</span>
                       </span>
                       {isCjUnlocked ? (
                         activePlayerDriver === 'cj_ps2' && (
@@ -1223,7 +1334,7 @@ export function BowserKartRace3D({
                     </div>
                     <div className="text-[#cbd5e1] leading-snug">
                       {isCjUnlocked
-                        ? 'Green Convertible + hydraulic hop boost & Grove Street top speed! Julia & House race as NPCs.'
+                        ? 'GTA SA Exclusive: Big Smoke grabs his AK-47 from ? Blocks & opens fire automatically while CJ drives!'
                         : 'Unlock by picking up the GTA: San Andreas PS2 DVD in the Hospital Annex.'}
                     </div>
                   </button>
@@ -1314,7 +1425,7 @@ export function BowserKartRace3D({
             <p className="text-sm text-[#cbd5e1] mb-4">
               {hud.winner === 'player'
                 ? activePlayerDriver === 'cj_ps2'
-                  ? 'CJ tore up Mt. Differential in the green lowrider and left the competition in tire smoke!'
+                  ? 'CJ & Big Smoke tore up Mt. Differential in the green lowrider while Big Smoke laid down AK-47 cover fire!'
                   : 'Julia & House out-drifted Dr. Bowser’s ambulance and dodged Koopa Troopa’s green shells straight to the finish!'
                 : 'The rival kart crossed the checkered banner ahead—want a rematch for 1st place?'}
             </p>

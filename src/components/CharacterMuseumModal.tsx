@@ -13,6 +13,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { playUiTick } from '../game/audio';
+import { repairCjModelSkinWeights } from '../game/kartScene3d';
 import {
   getMuseumExhibitById,
   MUSEUM_EXHIBITS,
@@ -138,12 +139,20 @@ function disposeThreeScene(scene: THREE.Scene): void {
 }
 
 const POSE_BONE_NAMES = [
+  'pelvis_02',
   'leg_left_thigh_03',
   'leg_right_thigh_07',
   'leg_left_knee_04',
   'leg_right_knee_08',
+  'leg_left_ankle_05',
+  'leg_right_ankle_09',
+  'spine_lower_011',
   'spine_middle_012',
   'spine_upper_013',
+  'head_neck_lower_014',
+  'head_neck_upper_015',
+  'arm_left_shoulder_1_038',
+  'arm_right_shoulder_1_048',
   'arm_left_shoulder_2_039',
   'arm_right_shoulder_2_049',
   'arm_left_elbow_040',
@@ -584,15 +593,24 @@ export function CharacterMuseumModal({
       const axisY = new THREE.Vector3(0, 1, 0);
       const axisZ = new THREE.Vector3(0, 0, 1);
 
+      const pelvis = loadedModel.getObjectByName('pelvis_02');
       const leftThigh = loadedModel.getObjectByName('leg_left_thigh_03');
       const rightThigh = loadedModel.getObjectByName('leg_right_thigh_07');
       const leftKnee = loadedModel.getObjectByName('leg_left_knee_04');
       const rightKnee = loadedModel.getObjectByName('leg_right_knee_08');
+      const leftAnkle = loadedModel.getObjectByName('leg_left_ankle_05');
+      const rightAnkle = loadedModel.getObjectByName('leg_right_ankle_09');
+      const spineLower = loadedModel.getObjectByName('spine_lower_011');
       const spineMiddle = loadedModel.getObjectByName('spine_middle_012');
+      const headLower = loadedModel.getObjectByName('head_neck_lower_014');
+      const leftClavicle = loadedModel.getObjectByName('arm_left_shoulder_1_038');
+      const rightClavicle = loadedModel.getObjectByName('arm_right_shoulder_1_048');
       const leftShoulder = loadedModel.getObjectByName('arm_left_shoulder_2_039');
       const rightShoulder = loadedModel.getObjectByName('arm_right_shoulder_2_049');
       const leftElbow = loadedModel.getObjectByName('arm_left_elbow_040');
       const rightElbow = loadedModel.getObjectByName('arm_right_elbow_050');
+      const leftWrist = loadedModel.getObjectByName('arm_left_wrist_041');
+      const rightWrist = loadedModel.getObjectByName('arm_right_wrist_051');
 
       const curlFingers = (sign: number, prefix: string) => {
         for (const suffix of ['1a_045', '1b_046', '2a_042', '2b_043']) {
@@ -604,40 +622,59 @@ export function CharacterMuseumModal({
       };
 
       if (targetPose === 'grove_stance') {
+        rotateBoneInWorldSpace(leftClavicle, axisZ, -0.08);
+        rotateBoneInWorldSpace(rightClavicle, axisZ, 0.08);
         rotateBoneInWorldSpace(leftShoulder, axisZ, -1.28);
         rotateBoneInWorldSpace(leftElbow, axisY, -0.22);
         rotateBoneInWorldSpace(rightShoulder, axisZ, 1.28);
         rotateBoneInWorldSpace(rightElbow, axisY, 0.22);
         loadedModel.position.set(0, 0, 0);
       } else if (targetPose === 'lowrider_seat') {
-        rotateBoneInWorldSpace(leftThigh, axisX, -1.48);
-        rotateBoneInWorldSpace(rightThigh, axisX, -1.48);
-        rotateBoneInWorldSpace(leftKnee, axisX, 1.15);
-        rotateBoneInWorldSpace(rightKnee, axisX, 1.15);
-        rotateBoneInWorldSpace(spineMiddle, axisX, -0.08);
+        // Seated pelvis + outward knee splay so thighs & shoes never pinch
+        rotateBoneInWorldSpace(pelvis, axisX, -0.10);
+        rotateBoneInWorldSpace(leftThigh, axisX, -1.26);
+        rotateBoneInWorldSpace(leftThigh, axisY, 0.14);
+        rotateBoneInWorldSpace(rightThigh, axisX, -1.26);
+        rotateBoneInWorldSpace(rightThigh, axisY, -0.14);
+        rotateBoneInWorldSpace(leftKnee, axisX, 1.34);
+        rotateBoneInWorldSpace(rightKnee, axisX, 1.34);
+        rotateBoneInWorldSpace(leftAnkle, axisX, 0.12);
+        rotateBoneInWorldSpace(rightAnkle, axisX, 0.12);
 
-        rotateBoneInWorldSpace(leftShoulder, axisZ, -0.35);
-        rotateBoneInWorldSpace(leftShoulder, axisY, -1.02);
-        rotateBoneInWorldSpace(leftElbow, axisY, -0.58);
+        // Relaxed driving posture leaning slightly toward the wheel
+        rotateBoneInWorldSpace(spineLower, axisX, 0.05);
+        rotateBoneInWorldSpace(spineMiddle, axisX, 0.04);
+        rotateBoneInWorldSpace(headLower, axisX, -0.04);
 
-        rotateBoneInWorldSpace(rightShoulder, axisZ, 0.35);
-        rotateBoneInWorldSpace(rightShoulder, axisY, 1.02);
-        rotateBoneInWorldSpace(rightElbow, axisY, 0.58);
+        // Drop clavicles and upper arms DOWN first so elbows don't corkscrew
+        rotateBoneInWorldSpace(leftClavicle, axisZ, -0.14);
+        rotateBoneInWorldSpace(leftClavicle, axisY, -0.16);
+        rotateBoneInWorldSpace(leftShoulder, axisZ, -0.96);
+        rotateBoneInWorldSpace(leftShoulder, axisY, -0.78);
+        rotateBoneInWorldSpace(leftElbow, axisX, -0.82);
+        rotateBoneInWorldSpace(leftElbow, axisY, -0.24);
+        rotateBoneInWorldSpace(leftWrist, axisZ, 0.18);
+
+        rotateBoneInWorldSpace(rightClavicle, axisZ, 0.14);
+        rotateBoneInWorldSpace(rightClavicle, axisY, 0.16);
+        rotateBoneInWorldSpace(rightShoulder, axisZ, 0.96);
+        rotateBoneInWorldSpace(rightShoulder, axisY, 0.78);
+        rotateBoneInWorldSpace(rightElbow, axisX, -0.82);
+        rotateBoneInWorldSpace(rightElbow, axisY, 0.24);
+        rotateBoneInWorldSpace(rightWrist, axisZ, -0.18);
 
         curlFingers(-1, 'arm_left_finger_');
         curlFingers(1, 'arm_right_finger_');
-        loadedModel.position.set(0, -0.35, -0.05);
+        loadedModel.position.set(0, 0, -0.08);
       } else {
         loadedModel.position.set(0, 0, 0);
       }
 
-      // Ground sneakers cleanly onto plinth top in standing poses
-      if (targetPose !== 'lowrider_seat') {
-        loadedModel.updateMatrixWorld(true);
-        const b = new THREE.Box3().setFromObject(loadedModel);
-        if (Number.isFinite(b.min.y)) {
-          loadedModel.position.y -= b.min.y - plinthTopY;
-        }
+      // Ground sneakers cleanly onto plinth top in every museum pose
+      loadedModel.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(loadedModel);
+      if (Number.isFinite(b.min.y)) {
+        loadedModel.position.y -= b.min.y - plinthTopY;
       }
 
       startOrPokeRender();
@@ -657,6 +694,7 @@ export function CharacterMuseumModal({
         }
 
         const model = gltf.scene;
+        repairCjModelSkinWeights(model);
         let meshCount = 0;
         let boneCount = 0;
         let triangleCount = 0;

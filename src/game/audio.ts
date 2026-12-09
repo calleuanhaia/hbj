@@ -1,5 +1,10 @@
 import { resolveAssetUrl } from './assetUrl';
 import {
+  BIG_SMOKE_VOICE_ASSET_PATH,
+  CJ_VOICE_ASSET_PATH,
+  GtaVoiceClipSpec,
+} from './gtaVoiceEngine';
+import {
   beginExplicitStandRush,
   createStandCryTracker,
   finishStandCryRush,
@@ -37,6 +42,7 @@ export function setAudioMuted(muted: boolean): void {
   isMuted = muted;
   if (muted) {
     stopStandCry();
+    stopGtaKartVoices();
   }
 }
 
@@ -844,6 +850,51 @@ export function playKartThrowSfx(): void {
   }
 }
 
+export function playKartAk47ShotSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const bufLen = Math.floor(ctx.sampleRate * 0.09);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.exp(-i / (bufLen * 0.24));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(980, now);
+    filter.Q.setValueAtTime(0.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+
+    const punch = ctx.createOscillator();
+    const punchGain = ctx.createGain();
+    punch.type = 'sawtooth';
+    punch.frequency.setValueAtTime(175, now);
+    punch.frequency.exponentialRampToValueAtTime(52, now + 0.075);
+    punchGain.gain.setValueAtTime(0.1, now);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    punch.connect(punchGain);
+    punchGain.connect(ctx.destination);
+    punch.start(now);
+    punch.stop(now + 0.085);
+  } catch {
+    playTone(135, 0.07, 'sawtooth', 0.07);
+  }
+}
+
 export function playKartWallBumpSfx(): void {
   playTone(115, 0.11, 'triangle', 0.075, 0);
   playTone(72, 0.13, 'square', 0.055, 0.02);
@@ -1003,6 +1054,7 @@ export function updateKartAudioEngine(
 }
 
 export function stopKartAudioEngine(): void {
+  stopGtaKartVoices();
   if (!kartAudio) return;
   try {
     clearInterval(kartAudio.musicTimer);
@@ -1017,6 +1069,207 @@ export function stopKartAudioEngine(): void {
     // ignore already-stopped nodes
   }
   kartAudio = null;
+}
+
+// ================= GTA SA KART PROXIMITY VOICE SYSTEM (CJ & BIG SMOKE) =================
+
+const gtaVoiceBuffers = new Map<string, AudioBuffer>();
+const gtaVoiceRawBytes = new Map<string, Promise<ArrayBuffer | null>>();
+const gtaVoiceDecodePromises = new Map<string, Promise<AudioBuffer | null>>();
+
+interface ActiveGtaVoicePlayback {
+  source: AudioBufferSourceNode;
+  gainNode: GainNode;
+  pannerNode: StereoPannerNode | null;
+  baseGain: number;
+}
+
+let activeGtaVoice: ActiveGtaVoicePlayback | null = null;
+
+function fetchGtaVoiceArrayBuffer(relPath: string): Promise<ArrayBuffer | null> {
+  if (typeof window === 'undefined' || !window.fetch) {
+    return Promise.resolve(null);
+  }
+  const existing = gtaVoiceRawBytes.get(relPath);
+  if (existing) return existing;
+
+  const promise = window
+    .fetch(resolveAssetUrl(relPath))
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .catch(() => null);
+  gtaVoiceRawBytes.set(relPath, promise);
+  return promise;
+}
+
+function ensureGtaVoiceDecoded(relPath: string): Promise<AudioBuffer | null> {
+  const existing = gtaVoiceBuffers.get(relPath);
+  if (existing) return Promise.resolve(existing);
+
+  const ctx = getCtx();
+  if (!ctx) return Promise.resolve(null);
+
+  const pending = gtaVoiceDecodePromises.get(relPath);
+  if (pending) return pending;
+
+  const decodePromise = fetchGtaVoiceArrayBuffer(relPath)
+    .then((buf) => {
+      if (!buf) return null;
+      // Copy buffer before decodeAudioData detaches it
+      return ctx.decodeAudioData(buf.slice(0));
+    })
+    .then((decoded) => {
+      if (decoded) {
+        gtaVoiceBuffers.set(relPath, decoded);
+      } else {
+        gtaVoiceDecodePromises.delete(relPath);
+      }
+      return decoded;
+    })
+    .catch(() => {
+      gtaVoiceDecodePromises.delete(relPath);
+      return null;
+    });
+
+  gtaVoiceDecodePromises.set(relPath, decodePromise);
+  return decodePromise;
+}
+
+export function preloadGtaKartVoices(): void {
+  if (typeof window === 'undefined') return;
+  void fetchGtaVoiceArrayBuffer(CJ_VOICE_ASSET_PATH);
+  void fetchGtaVoiceArrayBuffer(BIG_SMOKE_VOICE_ASSET_PATH);
+  if (!isMuted && audioCtx) {
+    void ensureGtaVoiceDecoded(CJ_VOICE_ASSET_PATH);
+    void ensureGtaVoiceDecoded(BIG_SMOKE_VOICE_ASSET_PATH);
+  }
+}
+
+export function stopGtaKartVoices(): void {
+  const active = activeGtaVoice;
+  activeGtaVoice = null;
+  if (!active) return;
+  try {
+    active.source.stop();
+  } catch {
+    // ignore already stopped
+  }
+  try {
+    active.source.disconnect();
+    active.pannerNode?.disconnect();
+    active.gainNode.disconnect();
+  } catch {
+    // ignore disconnect failures
+  }
+}
+
+export function updateGtaVoiceSpatialGain(
+  proximityVolume: number,
+  pan: number
+): void {
+  const active = activeGtaVoice;
+  const ctx = audioCtx;
+  if (!active || !ctx) return;
+
+  const targetGain = isMuted
+    ? 0
+    : Math.max(0, Math.min(1.0, active.baseGain * proximityVolume));
+  try {
+    const now = ctx.currentTime;
+    active.gainNode.gain.setTargetAtTime(targetGain, now, 0.045);
+    if (active.pannerNode) {
+      active.pannerNode.pan.setTargetAtTime(
+        Math.max(-0.85, Math.min(0.85, pan)),
+        now,
+        0.045
+      );
+    }
+  } catch {
+    // ignore transient Web Audio scheduling issues
+  }
+}
+
+export function playGtaVoiceClip(
+  clip: GtaVoiceClipSpec,
+  proximityVolume: number,
+  pan: number
+): void {
+  if (typeof window === 'undefined' || isMuted || proximityVolume <= 0.015) {
+    return;
+  }
+
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const decoded = gtaVoiceBuffers.get(clip.assetPath);
+  if (!decoded) {
+    void ensureGtaVoiceDecoded(clip.assetPath);
+    return;
+  }
+
+  stopGtaKartVoices();
+
+  try {
+    const now = ctx.currentTime;
+    const safeStart = Math.max(0, Math.min(clip.startSec, Math.max(0, decoded.duration - 0.1)));
+    const safeDur = Math.max(
+      0.12,
+      Math.min(clip.durationSec, decoded.duration - safeStart)
+    );
+    const targetGain = Math.max(
+      0.0001,
+      Math.min(1.0, clip.baseGain * proximityVolume)
+    );
+
+    const source = ctx.createBufferSource();
+    source.buffer = decoded;
+
+    const gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0.0001, now);
+    gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.018);
+    if (safeDur > 0.08) {
+      gainNode.gain.setValueAtTime(targetGain, now + safeDur - 0.04);
+    }
+    gainNode.gain.linearRampToValueAtTime(0.0001, now + safeDur);
+
+    let pannerNode: StereoPannerNode | null = null;
+    if (typeof ctx.createStereoPanner === 'function') {
+      pannerNode = ctx.createStereoPanner();
+      pannerNode.pan.setValueAtTime(
+        Math.max(-0.85, Math.min(0.85, pan)),
+        now
+      );
+      source.connect(pannerNode);
+      pannerNode.connect(gainNode);
+    } else {
+      source.connect(gainNode);
+    }
+    gainNode.connect(ctx.destination);
+
+    const handle: ActiveGtaVoicePlayback = {
+      source,
+      gainNode,
+      pannerNode,
+      baseGain: clip.baseGain,
+    };
+    activeGtaVoice = handle;
+
+    source.onended = () => {
+      if (activeGtaVoice === handle) {
+        activeGtaVoice = null;
+      }
+      try {
+        source.disconnect();
+        pannerNode?.disconnect();
+        gainNode.disconnect();
+      } catch {
+        // ignore teardown errors
+      }
+    };
+
+    source.start(now, safeStart, safeDur);
+  } catch {
+    // ignore Web Audio failure safely
+  }
 }
 
 export function playCameraShutterSfx(): void {

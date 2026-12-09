@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createInitialKartRaceState,
+  getKartDriverGenre,
   getKartStandings,
+  HOUSE_MD_KART_ITEMS,
+  isKartItemAllowedForDriver,
   KART_TOTAL_LAPS,
   normalizeAngle,
   placeKartAtSpline,
+  rollKartItemForDriver,
   sampleTrackAt,
   stepKartRace,
   TRACK_DATA,
@@ -169,7 +173,55 @@ test('Arcade 3-kart race with CJ spawns NPC Julia & House + Bowser and applies h
   assert.ok(cjState.player.hopY > juliaState.player.hopY);
 });
 
-test('CJ homing capsule hits NPC Julia & House and 3-kart standings resolve cleanly', () => {
+test('CJ & Big Smoke exclusively use Big Smoke AK-47 from ? boxes and never House/Mario items', () => {
+  assert.equal(getKartDriverGenre('julia_house'), 'house_md');
+  assert.equal(getKartDriverGenre('bowser_koopa'), 'mario_kart');
+  assert.equal(getKartDriverGenre('cj_ps2'), 'gta_sa');
+
+  // CJ never starts with steel_ball_aura even when hasSteelBall is true
+  const cjWithSteelBall = createInitialKartRaceState(true, true, {
+    playerDriver: 'cj_ps2',
+    extraRivalDrivers: ['julia_house'],
+  });
+  assert.equal(cjWithSteelBall.player.heldItem, null);
+
+  // Rolling ? blocks across seeds only gives big_smoke_ak47 to CJ and only House M.D. items to Julia
+  for (let i = 0; i < 30; i++) {
+    const cjItem = rollKartItemForDriver('cj_ps2', i % 2 === 0, true, i * 0.17);
+    assert.equal(cjItem, 'big_smoke_ak47');
+
+    const juliaItem = rollKartItemForDriver('julia_house', i % 2 === 0, true, i * 0.17);
+    assert.ok(juliaItem && HOUSE_MD_KART_ITEMS.includes(juliaItem));
+    assert.notEqual(juliaItem, 'big_smoke_ak47');
+  }
+
+  // Genre guard blocks House/Mario items if ever present on CJ
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'vicodin_turbo'), false);
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'red_capsule'), false);
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'lupus_banana'), false);
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'steel_ball_aura'), false);
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'big_smoke_ak47'), true);
+
+  // Driving through a ? box cluster as CJ grants big_smoke_ak47 AND triggers automatic draw + fire!
+  const box = cjWithSteelBall.itemBoxes[0];
+  placeKartAtSpline(cjWithSteelBall.player, box.s, box.lateral);
+  stepKartRace(cjWithSteelBall, { ...IDLE_INPUT, accelerate: true }, 0.04, true);
+  assert.equal(cjWithSteelBall.player.heldItem, 'big_smoke_ak47');
+  assert.ok(cjWithSteelBall.player.smokeDrawTimer > 0);
+  assert.ok(cjWithSteelBall.events.includes('item_pickup'));
+
+  // Without pressing useItem, Big Smoke completes his quick draw and opens fire automatically!
+  let autoFireCount = 0;
+  for (let t = 0; t < 24; t++) {
+    stepKartRace(cjWithSteelBall, { ...IDLE_INPUT, accelerate: true }, 0.04, true);
+    if (cjWithSteelBall.events.includes('ak47_fire')) autoFireCount += 1;
+  }
+  assert.equal(autoFireCount, 5);
+  assert.equal(cjWithSteelBall.player.heldItem, null);
+  assert.ok(cjWithSteelBall.player.smokeFireTimer > 0);
+});
+
+test('Big Smoke fires AK-47 burst while CJ keeps steering and hits NPC Julia & House', () => {
   const state = createInitialKartRaceState(false, true, {
     playerDriver: 'cj_ps2',
     extraRivalDrivers: ['julia_house'],
@@ -179,17 +231,33 @@ test('CJ homing capsule hits NPC Julia & House and 3-kart standings resolve clea
 
   // Place NPC Julia directly ahead of CJ while Bowser is far ahead
   placeKartAtSpline(state.player, 0.25, 0);
-  placeKartAtSpline(npcJulia, 0.275, 0.5);
+  state.player.speed = 48;
+  state.player.vx = Math.sin(state.player.yaw) * 48;
+  state.player.vz = Math.cos(state.player.yaw) * 48;
+  const startYaw = state.player.yaw;
+
+  placeKartAtSpline(npcJulia, 0.295, 0.5);
   placeKartAtSpline(state.bowser, 0.65, 0);
-  state.player.heldItem = 'red_capsule';
+  state.player.heldItem = 'big_smoke_ak47';
 
-  stepKartRace(state, { ...IDLE_INPUT, accelerate: true, useItem: true }, 0.05, false);
+  // Fire AK-47 while steering right: CJ keeps steering AND Big Smoke shoots!
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true, right: true, useItem: true }, 0.05, false);
+  assert.equal(state.player.heldItem, null);
+  assert.ok(state.events.includes('ak47_fire'));
+  assert.equal(state.projectiles[0]?.kind, 'ak47_bullet');
   assert.equal(state.projectiles[0]?.targetId, npcJulia.id);
+  assert.ok(state.player.smokeFireTimer > 0.3);
+  assert.ok(state.player.akBurstShotsRemaining >= 1);
+  assert.ok(normalizeAngle(state.player.yaw - startYaw) < -0.02);
 
+  // Step through burst & bullet travel until AK-47 burst impacts rival
+  let akEvents = 1;
   for (let i = 0; i < 35; i++) {
-    stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
-    if (state.shellsHitRival > 0) break;
+    stepKartRace(state, { ...IDLE_INPUT, accelerate: true, right: true }, 0.05, false);
+    if (state.events.includes('ak47_fire')) akEvents += 1;
+    if (state.shellsHitRival > 0 && akEvents >= 5) break;
   }
+  assert.equal(akEvents, 5);
   assert.ok(state.shellsHitRival >= 1);
   assert.ok(npcJulia.spinoutTimer > 0);
 
@@ -210,4 +278,57 @@ test('CJ homing capsule hits NPC Julia & House and 3-kart standings resolve clea
   assert.equal(state.winner, 'bowser');
   assert.equal(state.winnerDriverId, 'julia_house');
 });
+
+test('CJ and Big Smoke emit gta_crash_scream on shell spinouts and gta_bump on collisions for both player and NPC', () => {
+  // Case 1: Player is Julia & House, CJ & Big Smoke are NPCs
+  const asJulia = createInitialKartRaceState(false, true, {
+    playerDriver: 'julia_house',
+    extraRivalDrivers: ['cj_ps2'],
+  });
+  const npcCj = asJulia.rivals.find((r) => r.driverId === 'cj_ps2')!;
+  assert.ok(npcCj);
+
+  // Side-by-side kart bump between player and NPC CJ triggers gta_bump
+  placeKartAtSpline(asJulia.player, 0.2, 0);
+  placeKartAtSpline(npcCj, 0.201, 0.6);
+  stepKartRace(asJulia, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(asJulia.events.includes('gta_bump'));
+
+  // Projectile hitting NPC CJ triggers spinout + gta_crash_scream
+  asJulia.projectiles.push({
+    id: 777,
+    kind: 'red_capsule',
+    owner: 'player',
+    targetId: npcCj.id,
+    s: npcCj.s,
+    lateral: npcCj.lateral,
+    speedS: 0,
+    lateralVel: 0,
+    ttl: 2,
+  });
+  stepKartRace(asJulia, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(asJulia.events.includes('gta_crash_scream'));
+  assert.ok(npcCj.spinoutTimer > 0);
+
+  // Case 2: Player IS CJ & Big Smoke and gets hit by Koopa green shell
+  const asCj = createInitialKartRaceState(false, true, {
+    playerDriver: 'cj_ps2',
+    extraRivalDrivers: ['julia_house'],
+  });
+  placeKartAtSpline(asCj.player, 0.3, 0);
+  asCj.projectiles.push({
+    id: 888,
+    kind: 'koopa_green_shell',
+    owner: 'bowser',
+    s: asCj.player.s,
+    lateral: asCj.player.lateral,
+    speedS: 0,
+    lateralVel: 0,
+    ttl: 2,
+  });
+  stepKartRace(asCj, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(asCj.events.includes('gta_crash_scream'));
+  assert.ok(asCj.player.spinoutTimer > 0);
+});
+
 

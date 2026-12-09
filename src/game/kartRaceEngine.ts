@@ -2,7 +2,19 @@ export type KartItemId =
   | 'vicodin_turbo'
   | 'red_capsule'
   | 'lupus_banana'
-  | 'steel_ball_aura';
+  | 'steel_ball_aura'
+  | 'big_smoke_ak47';
+
+export type KartCharacterGenre = 'house_md' | 'mario_kart' | 'gta_sa';
+
+export const HOUSE_MD_KART_ITEMS: readonly KartItemId[] = [
+  'vicodin_turbo',
+  'red_capsule',
+  'lupus_banana',
+  'steel_ball_aura',
+];
+
+export const GTA_SA_KART_ITEMS: readonly KartItemId[] = ['big_smoke_ak47'];
 
 export interface KartTrackPoint {
   x: number;
@@ -40,7 +52,7 @@ export interface KartRacersConfig {
 
 export interface KartProjectileState {
   id: number;
-  kind: 'koopa_green_shell' | 'red_capsule' | 'lupus_banana';
+  kind: 'koopa_green_shell' | 'red_capsule' | 'lupus_banana' | 'ak47_bullet';
   owner: string;
   targetId?: string;
   s: number;
@@ -73,6 +85,10 @@ export interface KartRacerState {
   spinoutTimer: number;
   wallBumpCooldown: number;
   heldItem: KartItemId | null;
+  akBurstShotsRemaining: number;
+  akBurstCooldown: number;
+  smokeDrawTimer: number;
+  smokeFireTimer: number;
 }
 
 export interface KartInputState {
@@ -97,10 +113,14 @@ export type KartRaceEvent =
   | 'wall_bump'
   | 'ramp_jump'
   | 'item_throw'
+  | 'ak47_fire'
   | 'koopa_throw'
   | 'hit_player'
   | 'hit_bowser'
   | 'lap_complete'
+  | 'gta_crash_scream'
+  | 'gta_bump'
+  | 'gta_action'
   | 'finish_win'
   | 'finish_lose';
 
@@ -350,13 +370,44 @@ function projectWorldToTrack(
   return { wrappedS: subS, lateral, pt };
 }
 
+export function getKartDriverGenre(driverId: KartDriverId): KartCharacterGenre {
+  switch (driverId) {
+    case 'cj_ps2':
+      return 'gta_sa';
+    case 'bowser_koopa':
+      return 'mario_kart';
+    case 'julia_house':
+    default:
+      return 'house_md';
+  }
+}
+
+export function isKartItemAllowedForDriver(
+  driverId: KartDriverId,
+  item: KartItemId
+): boolean {
+  const genre = getKartDriverGenre(driverId);
+  if (genre === 'gta_sa') {
+    return item === 'big_smoke_ak47';
+  }
+  if (genre === 'house_md') {
+    return (
+      item === 'vicodin_turbo' ||
+      item === 'red_capsule' ||
+      item === 'lupus_banana' ||
+      item === 'steel_ball_aura'
+    );
+  }
+  return false;
+}
+
 export function getKartDriverDisplayName(
   driverId: KartDriverId,
   hasSteelBall = false
 ): string {
   switch (driverId) {
     case 'cj_ps2':
-      return 'CJ';
+      return 'CJ & Big Smoke';
     case 'bowser_koopa':
       return 'Dr. Bowser & Koopa';
     case 'julia_house':
@@ -399,6 +450,10 @@ function createRacerSlot(
     spinoutTimer: 0,
     wallBumpCooldown: 0,
     heldItem,
+    akBurstShotsRemaining: 0,
+    akBurstCooldown: 0,
+    smokeDrawTimer: 0,
+    smokeFireTimer: 0,
   };
   placeKartAtSpline(racer, s, lateral);
   return racer;
@@ -437,12 +492,14 @@ export function createInitialKartRaceState(
   ];
 
   const isMultiGrid = extraRivals.length > 0;
+  const startingItem: KartItemId | null =
+    playerDriver === 'julia_house' && hasSteelBall ? 'steel_ball_aura' : null;
   const player = createRacerSlot(
     'player',
     playerDriver,
     0.0,
     isMultiGrid ? -4.4 : -3.2,
-    hasSteelBall ? 'steel_ball_aura' : null
+    startingItem
   );
 
   const bowser = createRacerSlot(
@@ -493,11 +550,21 @@ export function createInitialKartRaceState(
   };
 }
 
-function rollKartItem(
+export function rollKartItemForDriver(
+  driverId: KartDriverId,
   behindRival: boolean,
   hasSteelBall: boolean,
   seed: number
-): KartItemId {
+): KartItemId | null {
+  const genre = getKartDriverGenre(driverId);
+  if (genre === 'gta_sa') {
+    // GTA SA genre exclusively pulls Big Smoke's AK-47 from ? blocks
+    return 'big_smoke_ak47';
+  }
+  if (genre === 'mario_kart') {
+    return null;
+  }
+
   const pool: KartItemId[] = behindRival
     ? hasSteelBall
       ? ['red_capsule', 'vicodin_turbo', 'steel_ball_aura', 'red_capsule']
@@ -517,6 +584,8 @@ export function getKartItemLabel(item: KartItemId | null): string {
       return 'Lupus Trap';
     case 'steel_ball_aura':
       return 'Golden Spin';
+    case 'big_smoke_ak47':
+      return 'Big Smoke AK-47';
     default:
       return 'Empty';
   }
@@ -572,10 +641,16 @@ export function stepKartRace(
   p.starAuraTimer = Math.max(0, p.starAuraTimer - dt);
   p.spinoutTimer = Math.max(0, p.spinoutTimer - dt);
   p.wallBumpCooldown = Math.max(0, p.wallBumpCooldown - dt);
+  p.smokeDrawTimer = Math.max(0, p.smokeDrawTimer - dt);
+  p.smokeFireTimer = Math.max(0, p.smokeFireTimer - dt);
+  p.akBurstCooldown = Math.max(0, p.akBurstCooldown - dt);
   for (const r of state.rivals) {
     r.boostTimer = Math.max(0, r.boostTimer - dt);
     r.spinoutTimer = Math.max(0, r.spinoutTimer - dt);
     r.wallBumpCooldown = Math.max(0, r.wallBumpCooldown - dt);
+    r.smokeDrawTimer = Math.max(0, r.smokeDrawTimer - dt);
+    r.smokeFireTimer = Math.max(0, r.smokeFireTimer - dt);
+    r.akBurstCooldown = Math.max(0, r.akBurstCooldown - dt);
   }
 
   // ---------- TRUE WORLD-SPACE KART STEERING & DRIFT PHYSICS ----------
@@ -727,6 +802,9 @@ export function stepKartRace(
     if (p.wallBumpCooldown <= 0 && p.speed > 18) {
       p.wallBumpCooldown = 0.35;
       state.events.push('wall_bump');
+      if (isCjPlayer) {
+        state.events.push('gta_bump');
+      }
     }
   } else {
     // Prevent driving backwards completely into nowhere: gentle cap if >125deg wrong-way
@@ -748,24 +826,60 @@ export function stepKartRace(
     )[0];
   };
 
+  const spawnBigSmokeAkBullet = (shotOffsetIdx: number) => {
+    const target = pickTargetRival();
+    const muzzleLateral = Math.max(
+      -TRACK_HALF_WIDTH,
+      Math.min(TRACK_HALF_WIDTH, p.lateral + 0.48)
+    );
+    const forwardGap = Math.max(0.015, Math.abs(target.s - p.s));
+    const travelSec = Math.max(0.18, (forwardGap * trackLen) / 145);
+    const spreadJitter = ((shotOffsetIdx % 3) - 1) * 0.45;
+    const rawLatVel =
+      target.s > p.s && target.s - p.s < 0.22
+        ? (target.lateral - muzzleLateral) / travelSec + spreadJitter
+        : spreadJitter;
+    const clampedLatVel = Math.max(-14, Math.min(14, rawLatVel));
+
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      kind: 'ak47_bullet',
+      owner: 'player',
+      targetId: target.id,
+      s: p.s + 0.009,
+      lateral: muzzleLateral,
+      speedS: 148 / trackLen,
+      lateralVel: clampedLatVel,
+      ttl: 1.55,
+    });
+    state.events.push('ak47_fire');
+  };
+
   // ---------- PLAYER USE ITEM ----------
   if (input.useItem && p.heldItem) {
     const item = p.heldItem;
     p.heldItem = null;
-    if (item === 'vicodin_turbo') {
+    if (!isKartItemAllowedForDriver(p.driverId, item)) {
+      // Strict genre isolation: GTA drivers cannot activate House/Mario items
+    } else if (item === 'big_smoke_ak47') {
+      // If pressed manually during draw, fire immediately while CJ keeps driving!
+      p.smokeDrawTimer = 0;
+      spawnBigSmokeAkBullet(0);
+      p.akBurstShotsRemaining = Math.max(p.akBurstShotsRemaining - 1, 4);
+      p.akBurstCooldown = 0.11;
+      p.smokeFireTimer = 0.65;
+      state.bannerText = 'BIG SMOKE: GROVE STREET AK-47!';
+      state.bannerTimer = 1.25;
+    } else if (item === 'vicodin_turbo') {
       p.boostTimer = Math.max(p.boostTimer, 2.2);
       state.events.push('boost');
-      state.bannerText = isCjPlayer
-        ? 'CJ: GROVE STREET NITROUS!'
-        : 'HOUSE: VICODIN OVERDRIVE!';
+      state.bannerText = 'HOUSE: VICODIN OVERDRIVE!';
       state.bannerTimer = 1.2;
     } else if (item === 'steel_ball_aura') {
       p.starAuraTimer = Math.max(p.starAuraTimer, 4.2);
       p.boostTimer = Math.max(p.boostTimer, 1.5);
       state.events.push('boost');
-      state.bannerText = isCjPlayer
-        ? 'LOWRIDER INVINCIBLE HYDRAULICS!'
-        : 'GOLDEN SPIN SHIELD ACTIVE!';
+      state.bannerText = 'GOLDEN SPIN SHIELD ACTIVE!';
       state.bannerTimer = 1.3;
     } else if (item === 'red_capsule') {
       const target = pickTargetRival();
@@ -800,6 +914,20 @@ export function stepKartRace(
       state.bannerText = 'LUPUS CHART TOSSED!';
       state.bannerTimer = 1.0;
     }
+  }
+
+  // Continue Big Smoke's automatic AK-47 draw-and-fire burst while CJ keeps steering
+  if (p.akBurstShotsRemaining > 0 && p.akBurstCooldown <= 0 && p.smokeDrawTimer <= 0) {
+    if (p.heldItem === 'big_smoke_ak47') {
+      p.heldItem = null;
+      state.bannerText = 'BIG SMOKE: GROVE STREET AK-47!';
+      state.bannerTimer = 1.25;
+    }
+    const shotIdx = 5 - p.akBurstShotsRemaining;
+    p.akBurstShotsRemaining -= 1;
+    p.akBurstCooldown = 0.11;
+    p.smokeFireTimer = Math.max(p.smokeFireTimer, 0.34);
+    spawnBigSmokeAkBullet(shotIdx);
   }
 
   // ---------- RIVAL KART AI (BOWSER AMBULANCE + ANY ARCADE NPCs) ----------
@@ -841,6 +969,15 @@ export function stepKartRace(
         rB.lateral = Math.max(-TRACK_HALF_WIDTH, Math.min(TRACK_HALF_WIDTH, rB.lateral - push * 0.6));
         placeKartAtSpline(rA, rA.s, rA.lateral);
         placeKartAtSpline(rB, rB.s, rB.lateral);
+        if (
+          (rA.driverId === 'cj_ps2' || rB.driverId === 'cj_ps2') &&
+          rA.wallBumpCooldown <= 0 &&
+          rB.wallBumpCooldown <= 0
+        ) {
+          rA.wallBumpCooldown = 0.5;
+          rB.wallBumpCooldown = 0.5;
+          state.events.push('gta_bump');
+        }
       }
     }
   }
@@ -886,12 +1023,24 @@ export function stepKartRace(
     if (ds < 0.014 && Math.abs(p.lateral - box.lateral) < 2.35) {
       box.respawnTimer = 4.2;
       if (!p.heldItem) {
-        p.heldItem = rollKartItem(
+        const rolled = rollKartItemForDriver(
+          p.driverId,
           p.s < leadRivalS,
           hasSteelBall,
           state.elapsedTime + box.s
         );
-        state.events.push('item_pickup');
+        if (rolled && isKartItemAllowedForDriver(p.driverId, rolled)) {
+          p.heldItem = rolled;
+          state.events.push('item_pickup');
+          if (rolled === 'big_smoke_ak47') {
+            // Big Smoke grabs the AK-47 from the ? block and automatically opens fire!
+            p.smokeDrawTimer = 0.18;
+            p.akBurstShotsRemaining = 5;
+            p.akBurstCooldown = 0.18;
+            state.bannerText = 'BIG SMOKE GRABBED THE AK-47!';
+            state.bannerTimer = 1.25;
+          }
+        }
       }
     }
   }
@@ -906,10 +1055,16 @@ export function stepKartRace(
       if (p.boostTimer < 0.9) {
         p.boostTimer = 1.25;
         state.events.push('boost');
+        if (isCjPlayer && !pad.isRamp) {
+          state.events.push('gta_action');
+        }
       }
       if (pad.isRamp && p.hopY <= 0.15) {
         p.hopVel = 12.5;
         state.events.push('ramp_jump');
+        if (isCjPlayer) {
+          state.events.push('gta_action');
+        }
         state.bannerText = 'SKY-BRIDGE TURBO JUMP!';
         state.bannerTimer = 1.1;
       }
@@ -965,8 +1120,16 @@ export function stepKartRace(
         hitRival.spinoutTimer = 1.8;
         state.shellsHitRival += 1;
         state.events.push('hit_bowser');
+        if (hitRival.driverId === 'cj_ps2') {
+          state.events.push('gta_crash_scream');
+        } else if (isCjPlayer && item.kind === 'ak47_bullet') {
+          state.events.push('gta_action');
+        }
         const label = getKartDriverDisplayName(hitRival.driverId, hasSteelBall).toUpperCase();
-        state.bannerText = `DIRECT HIT ON ${label}!`;
+        state.bannerText =
+          item.kind === 'ak47_bullet'
+            ? `BIG SMOKE BLASTED ${label}!`
+            : `DIRECT HIT ON ${label}!`;
         state.bannerTimer = 1.3;
         state.projectiles.splice(i, 1);
         continue;
@@ -980,8 +1143,29 @@ export function stepKartRace(
         }
         p.spinoutTimer = 1.05;
         state.events.push('hit_player');
+        if (isCjPlayer) {
+          state.events.push('gta_crash_scream');
+        }
         state.bannerText = 'HIT BY KOOPA’S GREEN SHELL!';
         state.bannerTimer = 1.1;
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // Koopa's green shells can also nail non-Bowser NPC rivals (like NPC CJ & Big Smoke!)
+      let hitNonBowserRival: KartRacerState | null = null;
+      for (const r of state.rivals) {
+        if (r.driverId === 'bowser_koopa' || r.spinoutTimer > 0) continue;
+        if (Math.abs(item.s - r.s) < 0.009 && Math.abs(item.lateral - r.lateral) < 2.25) {
+          hitNonBowserRival = r;
+          break;
+        }
+      }
+      if (hitNonBowserRival) {
+        hitNonBowserRival.spinoutTimer = 1.25;
+        if (hitNonBowserRival.driverId === 'cj_ps2') {
+          state.events.push('gta_crash_scream');
+        }
         state.projectiles.splice(i, 1);
         continue;
       }
@@ -996,6 +1180,9 @@ export function stepKartRace(
         r.spinoutTimer = 1.6;
         state.shellsHitRival += 1;
         state.events.push('hit_bowser');
+        if (r.driverId === 'cj_ps2') {
+          state.events.push('gta_crash_scream');
+        }
         const label = getKartDriverDisplayName(r.driverId, hasSteelBall).toUpperCase();
         state.bannerText = `${isCjPlayer ? 'LOWRIDER' : 'GOLDEN SPIN'} RAMMED ${label}!`;
         state.bannerTimer = 1.2;
@@ -1017,6 +1204,9 @@ export function stepKartRace(
         if (p.wallBumpCooldown <= 0) {
           p.wallBumpCooldown = 0.35;
           state.events.push('wall_bump');
+          if (isCjPlayer || r.driverId === 'cj_ps2') {
+            state.events.push('gta_bump');
+          }
         }
       }
     }

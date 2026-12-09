@@ -1143,6 +1143,7 @@ export function buildHeroDoubleKart(
       g.add(ball, orbit);
       return g;
     })(),
+    big_smoke_ak47: createAk47FallbackGroup(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -1301,6 +1302,377 @@ function rotateBoneInWorldSpace(
     .multiply(parentWorldQuat);
   bone.quaternion.premultiply(localDelta);
   bone.updateMatrixWorld(true);
+}
+
+function createAk47FallbackGroup(): THREE.Group {
+  const g = new THREE.Group();
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.85,
+  });
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x854d0e,
+    roughness: 0.65,
+    metalness: 0.08,
+  });
+
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.1, 0.36), steelMat);
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.02, 0.4, 8),
+    steelMat
+  );
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.02, 0.36);
+
+  const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.075, 0.2), woodMat);
+  handguard.position.set(0, 0.005, 0.24);
+
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.25), woodMat);
+  stock.position.set(0, -0.025, -0.28);
+  stock.rotation.x = 0.12;
+
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.22, 0.08), steelMat);
+  mag.position.set(0, -0.14, 0.08);
+  mag.rotation.x = -0.32;
+
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.13, 0.065), woodMat);
+  grip.position.set(0, -0.095, -0.1);
+  grip.rotation.x = 0.28;
+
+  g.add(receiver, barrel, handguard, stock, mag, grip);
+  return g;
+}
+
+interface BigSmokeSkeletonRig {
+  hips: THREE.Bone;
+  spine: THREE.Bone;
+  chest: THREE.Bone;
+  head: THREE.Bone;
+  leftShoulder: THREE.Bone;
+  leftElbow: THREE.Bone;
+  leftHand: THREE.Bone;
+  rightShoulder: THREE.Bone;
+  rightElbow: THREE.Bone;
+  rightHand: THREE.Bone;
+  leftThigh: THREE.Bone;
+  leftKnee: THREE.Bone;
+  rightThigh: THREE.Bone;
+  rightKnee: THREE.Bone;
+  bindQuats: Map<THREE.Bone, THREE.Quaternion>;
+}
+
+export function repairCjModelSkinWeights(model: THREE.Object3D): void {
+  const normName = (s: string) => s.replace(/[\s_]+/g, '_').toLowerCase();
+  model.traverse((obj) => {
+    if (!(obj instanceof THREE.SkinnedMesh) || !obj.skeleton) return;
+    const bones = obj.skeleton.bones;
+    const findBoneIdx = (target: string) =>
+      bones.findIndex((b) => normName(b.name).includes(target));
+
+    const groundIdx = findBoneIdx('root_ground_01');
+    const rootJointIdx = findBoneIdx('rootjoint');
+    const leftAnkleIdx = findBoneIdx('leg_left_ankle_05');
+    const rightAnkleIdx = findBoneIdx('leg_right_ankle_09');
+    const leftKneeIdx = findBoneIdx('leg_left_knee_04');
+    const rightKneeIdx = findBoneIdx('leg_right_knee_08');
+    if (leftAnkleIdx < 0 || rightAnkleIdx < 0) return;
+
+    const posAttr = obj.geometry.getAttribute('position');
+    const skinIdxAttr = obj.geometry.getAttribute('skinIndex');
+    const skinWAttr = obj.geometry.getAttribute('skinWeight');
+    if (!posAttr || !skinIdxAttr || !skinWAttr) return;
+
+    const isLegsMesh = obj.name.toLowerCase().includes('legs');
+    let modified = false;
+    for (let i = 0; i < posAttr.count; i++) {
+      let hasBadRoot = false;
+      for (let k = 0; k < 4; k++) {
+        const bi = skinIdxAttr.getComponent(i, k);
+        const bw = skinWAttr.getComponent(i, k);
+        if (bw > 0.001 && (bi === groundIdx || bi === rootJointIdx)) {
+          hasBadRoot = true;
+          break;
+        }
+      }
+      if (!hasBadRoot) continue;
+
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const isLeft = x >= 0;
+      const targetIdx =
+        isLegsMesh && y > 4.5
+          ? isLeft && leftKneeIdx >= 0
+            ? leftKneeIdx
+            : !isLeft && rightKneeIdx >= 0
+            ? rightKneeIdx
+            : isLeft
+            ? leftAnkleIdx
+            : rightAnkleIdx
+          : isLeft
+          ? leftAnkleIdx
+          : rightAnkleIdx;
+
+      skinIdxAttr.setXYZW(i, targetIdx, 0, 0, 0);
+      skinWAttr.setXYZW(i, 1, 0, 0, 0);
+      modified = true;
+    }
+
+    if (modified) {
+      skinIdxAttr.needsUpdate = true;
+      skinWAttr.needsUpdate = true;
+    }
+  });
+}
+
+function rigBigSmokeCutsceneToSkinnedMesh(
+  root: THREE.Object3D
+): BigSmokeSkeletonRig | null {
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+
+  let sourceMesh: THREE.Mesh | null = null;
+  root.traverse((obj) => {
+    if (!sourceMesh && obj instanceof THREE.Mesh && obj.geometry) {
+      sourceMesh = obj;
+    }
+  });
+  if (!sourceMesh) return null;
+
+  const mesh = sourceMesh as THREE.Mesh;
+  mesh.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+  const normalMat = new THREE.Matrix3().getNormalMatrix(toRoot);
+
+  const geom = mesh.geometry.clone();
+  const posAttr = geom.attributes.position as THREE.BufferAttribute;
+  const normAttr = geom.attributes.normal as THREE.BufferAttribute | undefined;
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    v.fromBufferAttribute(posAttr, i).applyMatrix4(toRoot);
+    posAttr.setXYZ(i, v.x, v.y, v.z);
+    if (normAttr) {
+      n.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+      normAttr.setXYZ(i, n.x, n.y, n.z);
+    }
+  }
+  posAttr.needsUpdate = true;
+  if (normAttr) normAttr.needsUpdate = true;
+  geom.computeBoundingBox();
+  geom.computeBoundingSphere();
+
+  const bbox = geom.boundingBox!;
+  const minY = bbox.min.y;
+  const meshH = Math.max(1e-3, bbox.max.y - bbox.min.y);
+  // Reference model proportions map cleanly onto 0..159.4 regardless of node transforms
+  const normS = meshH / 159.4;
+
+  const skinIndices = new Uint16Array(posAttr.count * 4);
+  const skinWeights = new Float32Array(posAttr.count * 4);
+
+  const smoothstep01 = (edge0: number, edge1: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const nx = posAttr.getX(i) / normS;
+    const ny = (posAttr.getY(i) - minY) / normS;
+    const ax = Math.abs(nx);
+
+    let b0 = 0;
+    let b1 = 0;
+    let w0 = 1;
+    let w1 = 0;
+
+    if ((ny >= 70 && ax > 21.4) || (ny >= 60 && ax > 34)) {
+      // A-pose arms & fingertips -> chest (2), shoulder (4/7), elbow (5/8), hand (6/9)
+      const isLeft = nx > 0;
+      const sh = isLeft ? 4 : 7;
+      const el = isLeft ? 5 : 8;
+      const hd = isLeft ? 6 : 9;
+      if (ax < 26.5) {
+        const t = smoothstep01(21.4, 26.5, ax);
+        b0 = 2;
+        w0 = 1 - t;
+        b1 = sh;
+        w1 = t;
+      } else if (ax < 38.5) {
+        const t = smoothstep01(29.5, 38.5, ax);
+        b0 = sh;
+        w0 = 1 - t;
+        b1 = el;
+        w1 = t;
+      } else {
+        const t = smoothstep01(42.5, 48.5, ax);
+        b0 = el;
+        w0 = 1 - t;
+        b1 = hd;
+        w1 = t;
+      }
+    } else if (ny < 68) {
+      // Lower body & wide pants -> hips (0), thighs (10/12), knees (11/13)
+      const isLeft = nx >= 0;
+      const thigh = isLeft ? 10 : 12;
+      const knee = isLeft ? 11 : 13;
+      if (ny >= 56) {
+        const t = smoothstep01(56, 68, ny);
+        b0 = thigh;
+        w0 = 1 - t;
+        b1 = 0;
+        w1 = t;
+      } else if (ny >= 26) {
+        const t = smoothstep01(26, 44, ny);
+        b0 = knee;
+        w0 = 1 - t;
+        b1 = thigh;
+        w1 = t;
+      } else {
+        b0 = knee;
+        w0 = 1;
+      }
+    } else if (ny < 84) {
+      const t = smoothstep01(70, 84, ny);
+      b0 = 0;
+      w0 = 1 - t;
+      b1 = 1;
+      w1 = t;
+    } else if (ny < 105) {
+      const t = smoothstep01(86, 104, ny);
+      b0 = 1;
+      w0 = 1 - t;
+      b1 = 2;
+      w1 = t;
+    } else if (ny < 126) {
+      b0 = 2;
+      w0 = 1;
+    } else {
+      const t = smoothstep01(126, 132, ny);
+      b0 = 2;
+      w0 = 1 - t;
+      b1 = 3;
+      w1 = t;
+    }
+
+    const base = i * 4;
+    skinIndices[base] = b0;
+    skinIndices[base + 1] = b1;
+    skinWeights[base] = w0;
+    skinWeights[base + 1] = w1;
+  }
+
+  geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  // Build 14-bone hierarchy scaled cleanly into geom local coordinates
+  const hips = new THREE.Bone();
+  hips.position.set(0, minY + 65 * normS, 0);
+
+  const spine = new THREE.Bone();
+  spine.position.set(0, 19 * normS, 0);
+  hips.add(spine);
+
+  const chest = new THREE.Bone();
+  chest.position.set(0, 22 * normS, 0);
+  spine.add(chest);
+
+  const head = new THREE.Bone();
+  head.position.set(0, 23 * normS, 0);
+  chest.add(head);
+
+  const leftShoulder = new THREE.Bone();
+  leftShoulder.position.set(20.5 * normS, 8 * normS, -1.5 * normS);
+  chest.add(leftShoulder);
+
+  const leftElbow = new THREE.Bone();
+  leftElbow.position.set(14.0 * normS, -16 * normS, 1.5 * normS);
+  leftShoulder.add(leftElbow);
+
+  const leftHand = new THREE.Bone();
+  leftHand.position.set(12.5 * normS, -16 * normS, 1.0 * normS);
+  leftElbow.add(leftHand);
+
+  const rightShoulder = new THREE.Bone();
+  rightShoulder.position.set(-20.5 * normS, 8 * normS, -1.5 * normS);
+  chest.add(rightShoulder);
+
+  const rightElbow = new THREE.Bone();
+  rightElbow.position.set(-14.0 * normS, -16 * normS, 1.5 * normS);
+  rightShoulder.add(rightElbow);
+
+  const rightHand = new THREE.Bone();
+  rightHand.position.set(-12.5 * normS, -16 * normS, 1.0 * normS);
+  rightElbow.add(rightHand);
+
+  const leftThigh = new THREE.Bone();
+  leftThigh.position.set(11.0 * normS, -1 * normS, 0);
+  hips.add(leftThigh);
+
+  const leftKnee = new THREE.Bone();
+  leftKnee.position.set(0.5 * normS, -30 * normS, 0);
+  leftThigh.add(leftKnee);
+
+  const rightThigh = new THREE.Bone();
+  rightThigh.position.set(-11.0 * normS, -1 * normS, 0);
+  hips.add(rightThigh);
+
+  const rightKnee = new THREE.Bone();
+  rightKnee.position.set(-0.5 * normS, -30 * normS, 0);
+  rightThigh.add(rightKnee);
+
+  const bones = [
+    hips,
+    spine,
+    chest,
+    head,
+    leftShoulder,
+    leftElbow,
+    leftHand,
+    rightShoulder,
+    rightElbow,
+    rightHand,
+    leftThigh,
+    leftKnee,
+    rightThigh,
+    rightKnee,
+  ];
+
+  const skinned = new THREE.SkinnedMesh(geom, mesh.material);
+  skinned.castShadow = true;
+  skinned.frustumCulled = false;
+  skinned.normalizeSkinWeights();
+  skinned.add(hips);
+  const skeleton = new THREE.Skeleton(bones);
+  skinned.updateMatrixWorld(true);
+  skinned.bind(skeleton);
+
+  root.clear();
+  root.add(skinned);
+
+  const bindQuats = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const b of bones) {
+    bindQuats.set(b, b.quaternion.clone());
+  }
+
+  return {
+    hips,
+    spine,
+    chest,
+    head,
+    leftShoulder,
+    leftElbow,
+    leftHand,
+    rightShoulder,
+    rightElbow,
+    rightHand,
+    leftThigh,
+    leftKnee,
+    rightThigh,
+    rightKnee,
+    bindQuats,
+  };
 }
 
 export function buildCjConvertibleKart(
@@ -1588,16 +1960,16 @@ export function buildCjConvertibleKart(
 
   // Left-Hand Drive Steering Column & Lowrider Chain/Chrome Steering Wheel
   const steeringCol = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.05, 0.42, 8),
+    new THREE.CylinderGeometry(0.05, 0.05, 0.44, 8),
     chromeMat
   );
-  steeringCol.rotation.x = -0.6;
-  steeringCol.position.set(-0.36, 0.78, 0.44);
+  steeringCol.rotation.x = -0.58;
+  steeringCol.position.set(-0.36, 0.76, 0.41);
   bodyPivot.add(steeringCol);
 
   const steeringWheel = new THREE.Group();
-  steeringWheel.position.set(-0.36, 0.92, 0.3);
-  steeringWheel.rotation.x = 0.48;
+  steeringWheel.position.set(-0.36, 0.89, 0.27);
+  steeringWheel.rotation.x = 0.46;
   const wheelRim = new THREE.Mesh(
     new THREE.TorusGeometry(0.21, 0.036, 8, 18),
     chromeMat
@@ -1788,13 +2160,16 @@ export function buildCjConvertibleKart(
   };
 
   interface CjSkeletonRig {
+    spineLower?: THREE.Object3D;
     spineMiddle?: THREE.Object3D;
     spineUpper?: THREE.Object3D;
     neckLower?: THREE.Object3D;
     neckUpper?: THREE.Object3D;
+    leftShoulder1?: THREE.Object3D;
     leftShoulder?: THREE.Object3D;
     leftElbow?: THREE.Object3D;
     leftWrist?: THREE.Object3D;
+    rightShoulder1?: THREE.Object3D;
     rightShoulder?: THREE.Object3D;
     rightElbow?: THREE.Object3D;
     rightWrist?: THREE.Object3D;
@@ -1802,6 +2177,7 @@ export function buildCjConvertibleKart(
   }
 
   let cjSkeleton: CjSkeletonRig | null = null;
+  let smokeSkeleton: BigSmokeSkeletonRig | null = null;
   let disposed = false;
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
@@ -1819,6 +2195,7 @@ export function buildCjConvertibleKart(
         }
 
         const cjModel = gltf.scene;
+        repairCjModelSkinWeights(cjModel);
         cjModel.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.castShadow = true;
@@ -1842,39 +2219,47 @@ export function buildCjConvertibleKart(
         const scale = size.y > 0.01 ? targetH / size.y : 0.79;
         cjModel.scale.setScalar(scale);
 
-        // Seat pelvis squarely on the tan leather bench cushion
-        cjModel.position.set(0, -0.72, 0.04);
+        // Seat pelvis flush on the tan leather bench with clear windshield sightline
+        cjModel.position.set(0, -0.60, 0.02);
         cjAnchor.remove(cjFallbackGroup);
         cjHeadPivot.clear();
         cjAnchor.add(cjModel);
         cjAnchor.updateMatrixWorld(true);
 
         // GLTFLoader sanitizes spaces in bone names to underscores!
+        const pelvis = cjModel.getObjectByName('pelvis_02');
         const leftThigh = cjModel.getObjectByName('leg_left_thigh_03');
         const rightThigh = cjModel.getObjectByName('leg_right_thigh_07');
         const leftKnee = cjModel.getObjectByName('leg_left_knee_04');
         const rightKnee = cjModel.getObjectByName('leg_right_knee_08');
 
+        const spineLower = cjModel.getObjectByName('spine_lower_011');
         const spineMiddle = cjModel.getObjectByName('spine_middle_012');
         const spineUpper = cjModel.getObjectByName('spine_upper_013');
         const neckLower = cjModel.getObjectByName('head_neck_lower_014');
         const neckUpper = cjModel.getObjectByName('head_neck_upper_015');
 
+        const leftShoulder1 = cjModel.getObjectByName('arm_left_shoulder_1_038');
         const leftShoulder = cjModel.getObjectByName('arm_left_shoulder_2_039');
         const leftElbow = cjModel.getObjectByName('arm_left_elbow_040');
         const leftWrist = cjModel.getObjectByName('arm_left_wrist_041');
+        const rightShoulder1 = cjModel.getObjectByName('arm_right_shoulder_1_048');
         const rightShoulder = cjModel.getObjectByName('arm_right_shoulder_2_049');
         const rightElbow = cjModel.getObjectByName('arm_right_elbow_050');
         const rightWrist = cjModel.getObjectByName('arm_right_wrist_051');
 
         const axisX = new THREE.Vector3(1, 0, 0);
+        const axisY = new THREE.Vector3(0, 1, 0);
         const axisZ = new THREE.Vector3(0, 0, 1);
 
-        // Pose legs seated on bench cushion with knees bent downward into footwell
-        rotateBoneInWorldSpace(leftThigh, axisX, -1.48);
-        rotateBoneInWorldSpace(rightThigh, axisX, -1.48);
-        rotateBoneInWorldSpace(leftKnee, axisX, 1.15);
-        rotateBoneInWorldSpace(rightKnee, axisX, 1.15);
+        // Natural relaxed seated legs: slight pelvis tilt, thighs splayed onto cushion, shins vertical in footwell
+        rotateBoneInWorldSpace(pelvis, axisX, -0.14);
+        rotateBoneInWorldSpace(leftThigh, axisX, -1.26);
+        rotateBoneInWorldSpace(rightThigh, axisX, -1.26);
+        rotateBoneInWorldSpace(leftThigh, axisY, 0.14);
+        rotateBoneInWorldSpace(rightThigh, axisY, -0.14);
+        rotateBoneInWorldSpace(leftKnee, axisX, 1.36);
+        rotateBoneInWorldSpace(rightKnee, axisX, 1.36);
 
         // Curl fingers slightly into a natural wheel-gripping fist
         const leftFingers = [
@@ -1899,13 +2284,16 @@ export function buildCjConvertibleKart(
         // Snapshot bind quaternions for all animated upper-body bones
         const bindQuats = new Map<THREE.Object3D, THREE.Quaternion>();
         for (const bone of [
+          spineLower,
           spineMiddle,
           spineUpper,
           neckLower,
           neckUpper,
+          leftShoulder1,
           leftShoulder,
           leftElbow,
           leftWrist,
+          rightShoulder1,
           rightShoulder,
           rightElbow,
           rightWrist,
@@ -1916,13 +2304,16 @@ export function buildCjConvertibleKart(
         }
 
         cjSkeleton = {
+          spineLower,
           spineMiddle,
           spineUpper,
           neckLower,
           neckUpper,
+          leftShoulder1,
           leftShoulder,
           leftElbow,
           leftWrist,
+          rightShoulder1,
           rightShoulder,
           rightElbow,
           rightWrist,
@@ -1936,20 +2327,196 @@ export function buildCjConvertibleKart(
     );
   }
 
+  // Passenger Anchor (Right Seat): Big Smoke riding shotgun!
+  const bigSmokeAnchor = new THREE.Group();
+  bigSmokeAnchor.position.set(0.35, 0.5, -0.06);
+  bodyPivot.add(bigSmokeAnchor);
+
+  const smokeHeadPivot = new THREE.Group();
+  smokeHeadPivot.position.set(0, 0.58, 0);
+  bigSmokeAnchor.add(smokeHeadPivot);
+
+  const smokeFallbackGroup = new THREE.Group();
+  const smokeShirtMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
+  const smokeHatMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.65 });
+  const smokeTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.38, 4, 10), smokeShirtMat);
+  smokeTorso.position.set(0, 0.24, 0);
+  const smokeFbHead = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), cjSkinMat);
+  smokeFbHead.position.set(0, 0.04, 0.02);
+  const smokeHatBrim = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.32, 0.04, 14),
+    smokeHatMat
+  );
+  smokeHatBrim.position.set(0, 0.18, 0.02);
+  const smokeHatCrown = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.21, 0.18, 12),
+    smokeHatMat
+  );
+  smokeHatCrown.position.set(0, 0.27, 0.02);
+  smokeHeadPivot.add(smokeFbHead, smokeHatBrim, smokeHatCrown);
+  smokeFallbackGroup.add(smokeTorso);
+  bigSmokeAnchor.add(smokeFallbackGroup);
+
+  // AK-47 Weapon Mount in Big Smoke's Hands (hidden until grabbed from a ? block!)
+  const akMount = new THREE.Group();
+  akMount.position.set(0.4, 0.48, 0.34);
+  akMount.visible = false;
+  bigSmokeAnchor.add(akMount);
+
+  const akPivot = new THREE.Group();
+  akMount.add(akPivot);
+
+  // Dual AK-47 grip anchors so Big Smoke's hands physically hold and recoil with the rifle!
+  const akTriggerGripMarker = new THREE.Object3D();
+  akTriggerGripMarker.position.set(0, -0.05, -0.14);
+  const akHandguardGripMarker = new THREE.Object3D();
+  akHandguardGripMarker.position.set(0, -0.01, 0.12);
+  akPivot.add(akTriggerGripMarker, akHandguardGripMarker);
+
+  const akFallbackGroup = createAk47FallbackGroup();
+  akPivot.add(akFallbackGroup);
+
+  const muzzleFlashGroup = new THREE.Group();
+  muzzleFlashGroup.position.set(0, 0.04, 0.54);
+  muzzleFlashGroup.visible = false;
+  const flashCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  const flashOuterMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const flashSphere = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), flashCoreMat);
+  const flashConeFwd = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.46, 8), flashOuterMat);
+  flashConeFwd.rotation.x = Math.PI / 2;
+  flashConeFwd.position.z = 0.22;
+  const flashCrossA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.08), flashCoreMat);
+  const flashCrossB = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.08), flashCoreMat);
+  muzzleFlashGroup.add(flashSphere, flashConeFwd, flashCrossA, flashCrossB);
+  akPivot.add(muzzleFlashGroup);
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    const gtaPropLoader = new GLTFLoader();
+    gtaPropLoader.load(
+      resolveAssetUrl('models/gta_sa_big_smoke_cutscene_model.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const smokeModel = gltf.scene;
+        smokeModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.72);
+                m.metalness = Math.min(m.metalness, 0.08);
+              }
+            }
+          }
+        });
+
+        smokeModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(smokeModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetH = 1.4;
+        const scale = size.y > 0.01 ? targetH / size.y : 0.0088;
+
+        // Rig Big Smoke's static cutscene mesh into an articulated 14-bone SkinnedMesh at 1:1 scale
+        const rigged = rigBigSmokeCutsceneToSkinnedMesh(smokeModel);
+        smokeModel.scale.setScalar(scale);
+        smokeModel.position.set(0, -0.44, 0.02);
+
+        bigSmokeAnchor.remove(smokeFallbackGroup);
+        smokeHeadPivot.clear();
+        bigSmokeAnchor.add(smokeModel);
+        smokeModel.updateMatrixWorld(true);
+
+        if (rigged) {
+          // Seat Big Smoke's thighs onto passenger cushion & drop shins cleanly into footwell
+          rigged.hips.rotation.x = -0.08;
+          rigged.leftThigh.rotation.set(-1.26, 0, 0.12);
+          rigged.rightThigh.rotation.set(-1.26, 0, -0.12);
+          rigged.leftKnee.rotation.set(1.36, 0, 0);
+          rigged.rightKnee.rotation.set(1.36, 0, 0);
+          // Snapshot seated leg rotations into bindQuats so hips/thighs stay seated on pose reset
+          rigged.bindQuats.set(rigged.hips, rigged.hips.quaternion.clone());
+          rigged.bindQuats.set(rigged.leftThigh, rigged.leftThigh.quaternion.clone());
+          rigged.bindQuats.set(rigged.rightThigh, rigged.rightThigh.quaternion.clone());
+          rigged.bindQuats.set(rigged.leftKnee, rigged.leftKnee.quaternion.clone());
+          rigged.bindQuats.set(rigged.rightKnee, rigged.rightKnee.quaternion.clone());
+          smokeSkeleton = rigged;
+        }
+      },
+      undefined,
+      () => {
+        // Keep stylized Big Smoke fallback if offline
+      }
+    );
+
+    gtaPropLoader.load(
+      resolveAssetUrl('models/low_poly_ak_47__gta_saps2_style.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const akModel = gltf.scene;
+        akModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.45);
+                m.metalness = Math.min(m.metalness, 0.45);
+              }
+            }
+          }
+        });
+
+        akModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(akModel);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+        const targetLen = 0.96;
+        const scale = targetLen / maxDim;
+        akModel.scale.setScalar(scale);
+        akModel.position.set(
+          -center.x * scale,
+          -center.y * scale,
+          -center.z * scale + 0.06
+        );
+        akPivot.remove(akFallbackGroup);
+        akPivot.add(akModel);
+      },
+      undefined,
+      () => {
+        // Keep stylized AK-47 fallback if offline
+      }
+    );
+  }
+
   const updateDriverPose = (
     racer: KartRacerState,
     timeSec: number,
     _dt: number
   ) => {
-    if (!cjSkeleton) {
-      cjHeadPivot.rotation.y = -racer.steerAngle * 0.28;
-      return;
-    }
-
-    // Restore clean bind pose before computing per-frame dynamic posture & IK
-    for (const [bone, bindQ] of cjSkeleton.bindQuats.entries()) {
-      bone.quaternion.copy(bindQ);
-    }
+    const steer = THREE.MathUtils.clamp(racer.steerAngle, -1, 1);
+    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(racer.speed) / 48, 0, 1.2);
+    const idleBounce = Math.sin(timeSec * 12) * 0.022 * speedFactor;
 
     bodyPivot.updateMatrixWorld(true);
     _carBasisMat.extractRotation(bodyPivot.matrixWorld);
@@ -1957,16 +2524,166 @@ export function buildCjConvertibleKart(
     _carUpWorld.setFromMatrixColumn(_carBasisMat, 1).normalize();
     _carFwdWorld.setFromMatrixColumn(_carBasisMat, 2).normalize();
 
-    const steer = THREE.MathUtils.clamp(racer.steerAngle, -1, 1);
-    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
-    const speedFactor = THREE.MathUtils.clamp(Math.abs(racer.speed) / 48, 0, 1.2);
-    const idleBounce = Math.sin(timeSec * 12) * 0.025 * speedFactor;
-
-    // 1. Dynamic Torso Lean, Shoulder Twist & Acceleration Pitch
     const lateralLean = steer * 0.14 + (racer.drifting ? racer.driftDir * 0.11 : 0);
-    const boostLeanBack = boosting ? -0.14 : 0.04;
+    const boostLeanBack = boosting ? -0.12 : 0.03;
     const hopBounce = THREE.MathUtils.clamp(-racer.hopVel * 0.012, -0.12, 0.12);
 
+    // Big Smoke: only reveals AK-47 when grabbed from a ? block, draws -> aims -> fires burst!
+    const isDrawing = racer.smokeDrawTimer > 0;
+    const isFiring = racer.smokeFireTimer > 0;
+    const hasGunOut =
+      isDrawing || isFiring || racer.heldItem === 'big_smoke_ak47';
+    const drawAlpha = isFiring
+      ? 1
+      : isDrawing
+      ? 1 - Math.pow(THREE.MathUtils.clamp(racer.smokeDrawTimer / 0.18, 0, 1), 2)
+      : hasGunOut
+      ? 1
+      : 0;
+    const recoilWave = isFiring ? Math.abs(Math.sin(timeSec * 56)) : 0;
+
+    akMount.visible = hasGunOut;
+    if (hasGunOut) {
+      akMount.position.set(
+        THREE.MathUtils.lerp(0.14, 0.20, drawAlpha),
+        THREE.MathUtils.lerp(0.18, 0.39, drawAlpha),
+        THREE.MathUtils.lerp(0.14, 0.36, drawAlpha)
+      );
+      akMount.rotation.set(
+        THREE.MathUtils.lerp(0.45, -0.04, drawAlpha) - recoilWave * 0.08,
+        THREE.MathUtils.lerp(-0.15, 0.06, drawAlpha),
+        0.04
+      );
+      akPivot.position.z = -recoilWave * 0.11;
+      muzzleFlashGroup.visible = isFiring && Math.sin(timeSec * 85) > -0.35;
+      muzzleFlashGroup.rotation.z = timeSec * 42;
+      muzzleFlashGroup.scale.setScalar(0.95 + recoilWave * 0.55);
+    } else {
+      akPivot.position.z = 0;
+      muzzleFlashGroup.visible = false;
+    }
+
+    // Update Big Smoke articulated skeleton (or fallback anchor if still loading)
+    bigSmokeAnchor.position.y = 0.5 + idleBounce * 0.35;
+    if (smokeSkeleton) {
+      for (const [bone, bindQ] of smokeSkeleton.bindQuats.entries()) {
+        bone.quaternion.copy(bindQ);
+      }
+      const groove = Math.sin(timeSec * 4.6) * 0.035;
+      rotateBoneInWorldSpace(
+        smokeSkeleton.spine,
+        _carFwdWorld,
+        lateralLean * 0.45
+      );
+      rotateBoneInWorldSpace(
+        smokeSkeleton.spine,
+        _carRightWorld,
+        boostLeanBack * 0.7 + hopBounce * 0.8 + idleBounce * 0.6
+      );
+
+      if (hasGunOut) {
+        rotateBoneInWorldSpace(
+          smokeSkeleton.chest,
+          _carUpWorld,
+          (0.18 - steer * 0.1) * drawAlpha
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.chest,
+          _carRightWorld,
+          0.1 * drawAlpha - recoilWave * 0.06
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.head,
+          _carUpWorld,
+          0.16 * drawAlpha - steer * 0.14
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.head,
+          _carRightWorld,
+          -0.05 + recoilWave * 0.03
+        );
+
+        // Dual-hand 2-bone IK gripping pistol grip (outer arm) and handguard (inner arm)
+        bigSmokeAnchor.updateMatrixWorld(true);
+        akMount.updateMatrixWorld(true);
+        akTriggerGripMarker.getWorldPosition(_ikTargetL);
+        akHandguardGripMarker.getWorldPosition(_ikTargetR);
+
+        _ikPoleL.set(0.46, 0.02, -0.02);
+        _ikPoleR.set(-0.34, -0.02, 0.04);
+        bigSmokeAnchor.localToWorld(_ikPoleL);
+        bigSmokeAnchor.localToWorld(_ikPoleR);
+
+        // Pre-lower shoulders gently from A-pose before IK so arm twists stay clean
+        rotateBoneInWorldSpace(smokeSkeleton.leftShoulder, _carFwdWorld, -0.45);
+        rotateBoneInWorldSpace(smokeSkeleton.rightShoulder, _carFwdWorld, 0.45);
+
+        solveTwoBoneArmIK(
+          smokeSkeleton.leftShoulder,
+          smokeSkeleton.leftElbow,
+          smokeSkeleton.leftHand,
+          _ikTargetL,
+          _ikPoleL
+        );
+        solveTwoBoneArmIK(
+          smokeSkeleton.rightShoulder,
+          smokeSkeleton.rightElbow,
+          smokeSkeleton.rightHand,
+          _ikTargetR,
+          _ikPoleR
+        );
+      } else {
+        // Relaxed lowrider cruise posture: arms folded neatly forward inside the cabin
+        rotateBoneInWorldSpace(
+          smokeSkeleton.chest,
+          _carUpWorld,
+          -steer * 0.16 + groove * 0.6
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.head,
+          _carUpWorld,
+          -steer * 0.24 + Math.sin(timeSec * 2.1) * 0.06
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.head,
+          _carRightWorld,
+          0.04 + groove
+        );
+
+        rotateBoneInWorldSpace(smokeSkeleton.leftShoulder, _carFwdWorld, -0.38);
+        rotateBoneInWorldSpace(smokeSkeleton.leftShoulder, _carRightWorld, -0.16);
+        rotateBoneInWorldSpace(smokeSkeleton.leftElbow, _carRightWorld, -0.95);
+        rotateBoneInWorldSpace(smokeSkeleton.leftElbow, _carUpWorld, -0.22);
+
+        rotateBoneInWorldSpace(smokeSkeleton.rightShoulder, _carFwdWorld, 0.38);
+        rotateBoneInWorldSpace(smokeSkeleton.rightShoulder, _carRightWorld, -0.16);
+        rotateBoneInWorldSpace(smokeSkeleton.rightElbow, _carRightWorld, -0.95);
+        rotateBoneInWorldSpace(smokeSkeleton.rightElbow, _carUpWorld, 0.22);
+      }
+    } else {
+      bigSmokeAnchor.rotation.y = hasGunOut
+        ? 0.14 - steer * 0.08
+        : -steer * 0.14;
+      bigSmokeAnchor.rotation.z = -steer * 0.06;
+      smokeHeadPivot.rotation.y = -steer * 0.22;
+    }
+
+    if (!cjSkeleton) {
+      cjHeadPivot.rotation.y = -racer.steerAngle * 0.28;
+      return;
+    }
+
+    // Restore clean bind pose before computing CJ's per-frame dynamic posture & twist-free IK
+    for (const [bone, bindQ] of cjSkeleton.bindQuats.entries()) {
+      bone.quaternion.copy(bindQ);
+    }
+
+    // 1. Dynamic Torso Lean, Shoulder Twist & Acceleration Pitch
+    rotateBoneInWorldSpace(
+      cjSkeleton.spineLower,
+      _carRightWorld,
+      0.04
+    );
     rotateBoneInWorldSpace(
       cjSkeleton.spineMiddle,
       _carFwdWorld,
@@ -2007,17 +2724,25 @@ export function buildCjConvertibleKart(
     rotateBoneInWorldSpace(
       cjSkeleton.neckUpper,
       _carRightWorld,
-      boosting ? 0.08 : -0.04 + idleBounce * 0.6
+      boosting ? 0.08 : -0.03 + idleBounce * 0.6
     );
 
-    // 3. Real-Time 2-Bone Arm IK Locking Both Hands Onto the Rotating Steering Wheel!
+    // 3. Relax clavicles forward/down & pre-drop shoulders BEFORE 2-Bone Arm IK to prevent elbow corkscrew twist
+    rotateBoneInWorldSpace(cjSkeleton.leftShoulder1, _carUpWorld, -0.18);
+    rotateBoneInWorldSpace(cjSkeleton.leftShoulder1, _carFwdWorld, -0.14);
+    rotateBoneInWorldSpace(cjSkeleton.rightShoulder1, _carUpWorld, 0.18);
+    rotateBoneInWorldSpace(cjSkeleton.rightShoulder1, _carFwdWorld, 0.14);
+
+    rotateBoneInWorldSpace(cjSkeleton.leftShoulder, _carFwdWorld, -0.92);
+    rotateBoneInWorldSpace(cjSkeleton.rightShoulder, _carFwdWorld, 0.92);
+
     cjAnchor.updateMatrixWorld(true);
     steeringWheel.updateMatrixWorld(true);
     leftGripMarker.getWorldPosition(_ikTargetL);
     rightGripMarker.getWorldPosition(_ikTargetR);
 
-    _ikPoleL.set(0.36 + steer * 0.06, 0.02, 0.02);
-    _ikPoleR.set(-0.36 + steer * 0.06, 0.02, 0.02);
+    _ikPoleL.set(0.54 + steer * 0.06, -0.04, 0.04);
+    _ikPoleR.set(-0.54 + steer * 0.06, -0.04, 0.04);
     cjAnchor.localToWorld(_ikPoleL);
     cjAnchor.localToWorld(_ikPoleR);
 
@@ -2029,8 +2754,7 @@ export function buildCjConvertibleKart(
         _ikTargetL,
         _ikPoleL
       );
-      rotateBoneInWorldSpace(cjSkeleton.leftWrist, _carFwdWorld, -steer * 0.55);
-      rotateBoneInWorldSpace(cjSkeleton.leftWrist, _carUpWorld, 0.42);
+      rotateBoneInWorldSpace(cjSkeleton.leftWrist, _carFwdWorld, -steer * 0.24);
     }
 
     if (cjSkeleton.rightShoulder && cjSkeleton.rightElbow && cjSkeleton.rightWrist) {
@@ -2041,8 +2765,7 @@ export function buildCjConvertibleKart(
         _ikTargetR,
         _ikPoleR
       );
-      rotateBoneInWorldSpace(cjSkeleton.rightWrist, _carFwdWorld, -steer * 0.55);
-      rotateBoneInWorldSpace(cjSkeleton.rightWrist, _carUpWorld, -0.42);
+      rotateBoneInWorldSpace(cjSkeleton.rightWrist, _carFwdWorld, -steer * 0.24);
     }
   };
 
@@ -2087,6 +2810,8 @@ export function buildCjConvertibleKart(
       g.add(ball, orbit);
       return g;
     })(),
+    // Big Smoke visually wields his AK-47 in the passenger seat, keeping trunk anchor clean
+    big_smoke_ak47: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -2622,6 +3347,25 @@ function createProjectileMesh(kind: KartProjectileState['kind']): THREE.Group {
     botHalf.rotation.x = Math.PI / 2;
     botHalf.position.set(0, 0.62, -0.25);
     g.add(topHalf, botHalf);
+  } else if (kind === 'ak47_bullet') {
+    const tracerStreak = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.14, 1.75, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.88,
+      })
+    );
+    tracerStreak.rotation.x = Math.PI / 2;
+    tracerStreak.position.set(0, 0.72, -0.35);
+
+    const slugTip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.42, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    slugTip.rotation.x = Math.PI / 2;
+    slugTip.position.set(0, 0.72, 0.68);
+    g.add(tracerStreak, slugTip);
   } else {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.62, 1.05, 10),
@@ -3418,7 +4162,11 @@ export function buildKartWorld(
         pt.y + 0.16,
         pt.z + pt.rz * proj.lateral
       );
-      mesh.rotation.y += dt * 11;
+      if (proj.kind === 'ak47_bullet') {
+        mesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+      } else {
+        mesh.rotation.y += dt * 11;
+      }
     }
 
     for (const [id, mesh] of projectileMeshes.entries()) {
