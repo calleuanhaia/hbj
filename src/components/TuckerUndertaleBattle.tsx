@@ -371,6 +371,9 @@ export function TuckerUndertaleBattle({
     soulMode: 'red' as 'red' | 'blue',
   });
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const prevPhaseRef = useRef(state.phase);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<BulletSim | null>(null);
   const keysRef = useRef<{
@@ -396,6 +399,23 @@ export function TuckerUndertaleBattle({
       stopStandCry();
     };
   }, [standId]);
+
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = state.phase;
+    if (prevPhase === 'FINAL_RUSH' && state.phase === 'ZIPPER_FINISH') {
+      playStandNameCry(state.standId);
+      playWeaknessHit();
+    } else if (
+      (prevPhase === 'FINAL_RUSH' || prevPhase === 'ZIPPER_FINISH') &&
+      state.phase === 'STAND_FATE'
+    ) {
+      unlockAchievement('alchemist_time_stop');
+      finishStandCry(state.standId, true);
+      playAllOutAttack();
+      playLevelUp();
+    }
+  }, [state.phase, state.standId]);
 
   useEffect(() => {
     if (isBlocked) {
@@ -1242,49 +1262,33 @@ export function TuckerUndertaleBattle({
   // Final Rush Punch Beatdown handler (click OR Spacebar)
   const triggerRushPunch = useCallback(
     (xPct?: number, yPct?: number) => {
-      setState((prev) => {
-        if (prev.phase !== 'FINAL_RUSH') return prev;
-        const px = xPct ?? 24 + ((prev.nextStampId * 29) % 52);
-        const py = yPct ?? 22 + ((prev.nextStampId * 37) % 56);
-        const next = applyTuckerRushHit(prev, px, py);
-        triggerShake();
+      const prev = stateRef.current;
+      if (prev.phase !== 'FINAL_RUSH') return;
+      const px = xPct ?? 24 + ((prev.nextStampId * 29) % 52);
+      const py = yPct ?? 22 + ((prev.nextStampId * 37) % 56);
+      const next = applyTuckerRushHit(prev, px, py);
+      stateRef.current = next;
+      setState(next);
+      triggerShake();
 
-        if (next.phase !== 'FINAL_RUSH') {
-          if (next.phase === 'ZIPPER_FINISH') {
-            playStandNameCry(prev.standId);
-            playWeaknessHit();
-          } else {
-            unlockAchievement('alchemist_time_stop');
-            finishStandCry(prev.standId, true);
-            playAllOutAttack();
-            playLevelUp();
-          }
-        } else {
-          const hasCry = triggerStandCryHit(prev.standId);
-          if (!hasCry) {
-            playSlash();
-          }
+      if (next.phase === 'FINAL_RUSH') {
+        const hasCry = triggerStandCryHit(prev.standId);
+        if (!hasCry) {
+          playSlash();
         }
-        return next;
-      });
+      }
     },
     [triggerShake]
   );
 
   const handleOpenNextZipper = useCallback(() => {
-    setState((prev) => {
-      if (prev.phase !== 'ZIPPER_FINISH') return prev;
-      const next = openTuckerZipper(prev);
-      playZipperRipSfx();
-      triggerShake();
-      if (next.phase === 'STAND_FATE') {
-        unlockAchievement('alchemist_time_stop');
-        finishStandCry('sticky_fingers', true);
-        playAllOutAttack();
-        playLevelUp();
-      }
-      return next;
-    });
+    const prev = stateRef.current;
+    if (prev.phase !== 'ZIPPER_FINISH') return;
+    const next = openTuckerZipper(prev);
+    stateRef.current = next;
+    setState(next);
+    playZipperRipSfx();
+    triggerShake();
   }, [triggerShake]);
 
   // Global keyboard controls across phases

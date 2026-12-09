@@ -8,7 +8,7 @@ import {
 } from './achievements';
 
 test('all achievements have spoiler-free English titles, descriptions, and valid points', () => {
-  assert.equal(ACHIEVEMENTS.length, 20);
+  assert.equal(ACHIEVEMENTS.length, 22);
   const seenIds = new Set<string>();
   for (const item of ACHIEVEMENTS) {
     assert.ok(!seenIds.has(item.id), `Duplicate achievement id: ${item.id}`);
@@ -27,7 +27,7 @@ test('all achievements have spoiler-free English titles, descriptions, and valid
 test('getAchievementSummary computes counts, points, and completion percentage', () => {
   const empty = getAchievementSummary({});
   assert.equal(empty.unlockedCount, 0);
-  assert.equal(empty.totalCount, 20);
+  assert.equal(empty.totalCount, 22);
   assert.equal(empty.earnedPoints, 0);
   assert.equal(empty.totalPoints, TOTAL_ACHIEVEMENT_POINTS);
   assert.equal(empty.completionPct, 0);
@@ -39,5 +39,5 @@ test('getAchievementSummary computes counts, points, and completion percentage',
   const partial = getAchievementSummary(map);
   assert.equal(partial.unlockedCount, 2);
   assert.equal(partial.earnedPoints, 50);
-  assert.equal(partial.completionPct, 10);
+  assert.equal(partial.completionPct, 9);
 });

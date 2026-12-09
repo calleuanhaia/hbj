@@ -13,6 +13,8 @@ export type AchievementId =
   | 'cj_secret_code'
   | 'retro_squad'
   | 'prescribed_victory'
+  | 'kart_grand_prix'
+  | 'kart_drift_king'
   | 'wario_survivor'
   | 'alchemist_time_stop'
   | 'unbroken_soul'
@@ -131,6 +133,22 @@ export const ACHIEVEMENTS: AchievementDefinition[] = [
     id: 'prescribed_victory',
     title: 'Prescribed Victory',
     description: 'Clear every anomaly inside the falling capsule bottle.',
+    category: 'Arcade',
+    tier: 'Silver',
+    points: 25,
+  },
+  {
+    id: 'kart_grand_prix',
+    title: 'Blue Shell Diagnosis',
+    description: 'Win 1st place in the 3D ambulance highway chase.',
+    category: 'Arcade',
+    tier: 'Gold',
+    points: 35,
+  },
+  {
+    id: 'kart_drift_king',
+    title: 'Apex Drifter',
+    description: 'Trigger three drift mini-turbos in a single 3D race.',
     category: 'Arcade',
     tier: 'Silver',
     points: 25,

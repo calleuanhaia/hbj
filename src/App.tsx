@@ -7,6 +7,8 @@ import { BattleArena } from './components/BattleArena';
 import { BirthdayAlbumModal } from './components/BirthdayAlbumModal';
 import { BirthdayBakeryMinigame } from './components/BirthdayBakeryMinigame';
 import { BirthdayFinale } from './components/BirthdayFinale';
+import { BowserKartRace3D } from './components/BowserKartRace3D';
+import { CharacterMuseumModal } from './components/CharacterMuseumModal';
 import { ClinicAnnexExplore } from './components/ClinicAnnexExplore';
 import { DialogueScene } from './components/DialogueScene';
 import { DrBowserPuzzle } from './components/DrBowserPuzzle';
@@ -140,7 +142,9 @@ import {
 } from './game/storyData';
 import {
   ALL_RETRO_CHARACTER_IDS,
+  loadPersistentArcadeRetroUnlocks,
   RetroCharacterId,
+  savePersistentArcadeRetroUnlock,
 } from './game/retroCharacters';
 import {
   BattleState,
@@ -166,6 +170,7 @@ export default function App() {
       params.get('annex') === '1' ||
       params.get('pkmn') === '1' ||
       params.get('drbowser') === '1' ||
+      params.get('kart') === '1' ||
       params.get('bowsercutscene') === '1' ||
       params.get('warioware') === '1' ||
       params.get('tucker') === '1' ||
@@ -186,6 +191,7 @@ export default function App() {
     if (params.get('tucker') === '1') return 'TUCKER_BATTLE';
     if (params.get('tuckerintro') === '1') return 'TUCKER_INTRO';
     if (params.get('warioware') === '1') return 'WARIOWARE_MEDLEY';
+    if (params.get('kart') === '1') return 'BOWSER_KART_CHASE';
     if (params.get('cutscene') === '1') return 'HOSPITAL_EXIT_CUTSCENE';
     if (params.get('race') === '1') return 'HORSE_RACE';
     if (params.get('rhythm') === '1') return 'PIANO_RHYTHM';
@@ -339,6 +345,16 @@ export default function App() {
       return [];
     }
   );
+  const [persistentArcadeRetroChars, setPersistentArcadeRetroChars] = useState<
+    RetroCharacterId[]
+  >(() => {
+    const saved = loadPersistentArcadeRetroUnlocks();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('cj') === '1' || params.get('pkmn') === '1') {
+      return Array.from(new Set([...saved, ...ALL_RETRO_CHARACTER_IDS]));
+    }
+    return saved;
+  });
   const [isFicNoteOpen, setIsFicNoteOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('ficnote') === '1';
@@ -359,7 +375,8 @@ export default function App() {
     return (
       params.get('arcade') === '1' &&
       params.get('fighter') !== '1' &&
-      params.get('drbowser') !== '1'
+      params.get('drbowser') !== '1' &&
+      params.get('kart') !== '1'
     );
   });
   const [arcadeReplayStage, setArcadeReplayStage] = useState<ArcadeGameId | null>(() => {
@@ -372,6 +389,9 @@ export default function App() {
     }
     if (params.get('drbowser') === '1' && params.get('arcade') === '1') {
       return 'DR_BOWSER_PUZZLE';
+    }
+    if (params.get('kart') === '1' && params.get('arcade') === '1') {
+      return 'BOWSER_KART_CHASE';
     }
     return null;
   });
@@ -393,6 +413,10 @@ export default function App() {
   const [isEndingsOpen, setIsEndingsOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('endings') === '1';
+  });
+  const [isMuseumOpen, setIsMuseumOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('museum') === '1';
   });
   const [toastQueue, setToastQueue] = useState<AchievementDefinition[]>([]);
   const [isMuted, setIsMuted] = useState(getAudioMuted());
@@ -468,6 +492,7 @@ export default function App() {
     setIsArcadeOpen(false);
     setIsAchievementsOpen(false);
     setIsEndingsOpen(false);
+    setIsMuseumOpen(false);
     setArcadeReplayStage(null);
     setArcadeTrackId(undefined);
     setArcadeStandId(null);
@@ -516,7 +541,8 @@ export default function App() {
         isAlbumOpen ||
         isArcadeOpen ||
         isAchievementsOpen ||
-        isEndingsOpen
+        isEndingsOpen ||
+        isMuseumOpen
       )
         return;
 
@@ -548,6 +574,7 @@ export default function App() {
     isArcadeOpen,
     isAchievementsOpen,
     isEndingsOpen,
+    isMuseumOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -597,6 +624,7 @@ export default function App() {
       setUnlockedRetroChars((prev) =>
         prev.includes(charId) ? prev : [...prev, charId]
       );
+      setPersistentArcadeRetroChars(savePersistentArcadeRetroUnlock(charId));
     },
     [unlockedRetroChars]
   );
@@ -1081,6 +1109,7 @@ export default function App() {
           albumCount={albumPhotos.length}
           isAlbumOpen={isAlbumOpen}
           isArcadeOpen={isArcadeOpen}
+          isMuseumOpen={isMuseumOpen}
           isEndingsOpen={isEndingsOpen}
           achievementsCount={unlockedAchievementsCount}
           achievementsTotal={ACHIEVEMENTS.length}
@@ -1091,6 +1120,7 @@ export default function App() {
             setIsAlbumOpen(true);
           }}
           onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
+          onOpenMuseum={() => setIsMuseumOpen(true)}
           onOpenEndings={() => setIsEndingsOpen(true)}
           onOpenAchievements={() => setIsAchievementsOpen(true)}
           onStart={startNewRun}
@@ -1129,8 +1159,15 @@ export default function App() {
         )}
         {isArcadeOpen && (
           <ArcadeReplayModal
+            unlockedRetroChars={persistentArcadeRetroChars}
             onLaunchMinigame={handleLaunchArcadeMinigame}
             onClose={() => setIsArcadeOpen(false)}
+          />
+        )}
+        {isMuseumOpen && (
+          <CharacterMuseumModal
+            unlockedRetroChars={persistentArcadeRetroChars}
+            onClose={() => setIsMuseumOpen(false)}
           />
         )}
         {isEndingsOpen && (
@@ -1456,6 +1493,33 @@ export default function App() {
               return;
             }
             setStats((prev) => applyStatReward(prev, { guts: 1, knowledge: 1 }));
+            setStage('BOWSER_KART_CHASE');
+          }}
+        />
+      )}
+
+      {stage === 'BOWSER_KART_CHASE' && (
+        <BowserKartRace3D
+          standId={resolvedStandId}
+          hasSteelBall={hasSteelBall}
+          isBlocked={
+            shellState === 'paused' ||
+            isInventoryOpen ||
+            isAlbumOpen ||
+            isAchievementsOpen ||
+            isEndingsOpen ||
+            Boolean(evolutionCutscene)
+          }
+          isArcadeMode={arcadeReplayStage === 'BOWSER_KART_CHASE'}
+          unlockedRetroChars={persistentArcadeRetroChars}
+          onApplyReward={handleApplyReward}
+          onSavePhotoToAlbum={(photo) => handleAddAlbumPhotos([photo])}
+          onComplete={() => {
+            if (arcadeReplayStage === 'BOWSER_KART_CHASE') {
+              setArcadeReplayStage(null);
+              setShellState('title');
+              return;
+            }
             setStage('STONE_BREACH');
           }}
         />

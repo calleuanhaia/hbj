@@ -1,0 +1,3464 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { resolveAssetUrl } from './assetUrl';
+import {
+  KartBoostPadState,
+  KartDriverId,
+  KartItemBoxState,
+  KartItemId,
+  KartProjectileState,
+  KartRacerState,
+  KartTrackPoint,
+  sampleTrackAt,
+  TRACK_DATA,
+  TRACK_HALF_WIDTH,
+} from './kartRaceEngine';
+
+export interface HeroKartRig {
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  shadowMesh: THREE.Mesh;
+  frontLeftWheel: THREE.Group;
+  frontRightWheel: THREE.Group;
+  rearLeftWheel: THREE.Group;
+  rearRightWheel: THREE.Group;
+  steeringWheel: THREE.Group;
+  flameLeft: THREE.Mesh;
+  flameRight: THREE.Mesh;
+  flameCoreLeft: THREE.Mesh;
+  flameCoreRight: THREE.Mesh;
+  sparkLeft: THREE.Group;
+  sparkRight: THREE.Group;
+  sparkMat: THREE.MeshBasicMaterial;
+  auraRing: THREE.Mesh;
+  juliaHead: THREE.Group;
+  houseGroup: THREE.Group | null;
+  heldItemAnchor: THREE.Group;
+  heldItemVisuals: Record<KartItemId, THREE.Group>;
+  updateDriverPose?: (racer: KartRacerState, timeSec: number, dt: number) => void;
+  disposeAsync?: () => void;
+}
+
+export interface BowserAmbulanceRig {
+  root: THREE.Group;
+  bodyPivot: THREE.Group;
+  wheels: THREE.Group[];
+  sirenRedMat: THREE.MeshStandardMaterial;
+  sirenBlueMat: THREE.MeshStandardMaterial;
+  sirenBeamGroup: THREE.Group;
+  bowserHead: THREE.Group;
+  koopaGroup: THREE.Group;
+  koopaArmRight: THREE.Group;
+}
+
+export interface KartWorldRacersConfig {
+  playerDriver: KartDriverId;
+  extraRivalDrivers: KartDriverId[];
+}
+
+export interface KartWorldHandles {
+  heroKart: HeroKartRig;
+  bowserKart: BowserAmbulanceRig;
+  extraRivalKarts: Map<string, HeroKartRig>;
+  boxGroups: Map<string, THREE.Group>;
+  projectileGroup: THREE.Group;
+  projectileMeshes: Map<number, THREE.Group>;
+  updateVisuals: (
+    timeSec: number,
+    dt: number,
+    player: KartRacerState,
+    rivalsOrBowser: KartRacerState | KartRacerState[],
+    boxes: KartItemBoxState[],
+    projectiles: KartProjectileState[],
+    koopaAnimTimer: number,
+    racePhase: 'countdown' | 'racing' | 'finished',
+    countdownTimer: number
+  ) => void;
+}
+
+// ---------- PROCEDURAL TEXTURES ----------
+
+export function createAlpineSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Crisp Nintendo-style twilight alpine sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0.0, '#0b1536');
+  sky.addColorStop(0.28, '#1e3a8a');
+  sky.addColorStop(0.47, '#38bdf8');
+  sky.addColorStop(0.55, '#fed7aa');
+  sky.addColorStop(0.62, '#fb7185');
+  sky.addColorStop(0.75, '#1e293b');
+  sky.addColorStop(1.0, '#0f172a');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Subtle sun glow at horizon
+  const sunGrad = ctx.createRadialGradient(740, 272, 12, 740, 272, 175);
+  sunGrad.addColorStop(0, 'rgba(255, 248, 220, 0.95)');
+  sunGrad.addColorStop(0.22, 'rgba(253, 224, 71, 0.55)');
+  sunGrad.addColorStop(0.6, 'rgba(251, 113, 133, 0.2)');
+  sunGrad.addColorStop(1, 'rgba(251, 113, 133, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(520, 90, 440, 360);
+
+  // Stylized Mario-Kart painterly horizon clouds
+  for (let i = 0; i < 18; i++) {
+    const cx = (i * 61 + 40) % 1024;
+    const cy = 195 + ((i * 29) % 58);
+    const rw = 65 + (i % 4) * 28;
+    const rh = 16 + (i % 3) * 6;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 245, 235, 0.45)' : 'rgba(253, 186, 116, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Twinkling high-altitude twilight stars
+  for (let i = 0; i < 95; i++) {
+    const sx = (i * 137 + 19) % 1024;
+    const sy = 14 + ((i * 53) % 145);
+    const r = i % 5 === 0 ? 1.8 : 1.0;
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.4 + (i % 5) * 0.14})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
+
+function createAsphaltRoadTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich Mario Kart cobalt-indigo tarmac with high-contrast racing grooves
+  const roadGrad = ctx.createLinearGradient(0, 0, 512, 0);
+  roadGrad.addColorStop(0, '#273452');
+  roadGrad.addColorStop(0.24, '#36466d');
+  roadGrad.addColorStop(0.5, '#2b3959');
+  roadGrad.addColorStop(0.76, '#36466d');
+  roadGrad.addColorStop(1, '#273452');
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle dark tire tracks
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+  ctx.fillRect(108, 0, 56, 512);
+  ctx.fillRect(348, 0, 56, 512);
+
+  // Asphalt micro-aggregate texture
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 73) % 512;
+    const y = (i * 137) % 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.16)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Wide crimson & snow-white Mario Kart racing curbs along left & right edges
+  const stripes = 8;
+  const stripeH = 512 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#f43f5e' : '#ffffff';
+    ctx.fillRect(0, i * stripeH, 42, stripeH);
+    ctx.fillRect(512 - 42, i * stripeH, 42, stripeH);
+  }
+
+  // Vibrant gold shoulder stripes + cyan racing accent lines
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(46, 0, 9, 512);
+  ctx.fillRect(512 - 55, 0, 9, 512);
+
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.45)';
+  ctx.fillRect(62, 0, 5, 512);
+  ctx.fillRect(512 - 67, 0, 5, 512);
+
+  // Bright center dashed racing stripes
+  ctx.fillStyle = '#f8fafc';
+  for (let y = 12; y < 512; y += 64) {
+    ctx.fillRect(248, y, 16, 36);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createSnowTerrainTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#dbeafe';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Soft icy blue & crisp white drift bands
+  for (let i = 0; i < 42; i++) {
+    const x = (i * 89) % 512;
+    const y = (i * 113) % 512;
+    const r = 34 + (i % 5) * 18;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.55)' : 'rgba(147,197,253,0.42)');
+    g.addColorStop(1, 'rgba(219,234,254,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createCheckerTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const size = 32;
+  for (let y = 0; y < 128; y += size) {
+    for (let x = 0; x < 512; x += size) {
+      const dark = ((x / size) + (y / size)) % 2 === 0;
+      ctx.fillStyle = dark ? '#0f172a' : '#f8fafc';
+      ctx.fillRect(x, y, size, size);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createBannerTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 128);
+  bg.addColorStop(0, '#0e1016');
+  bg.addColorStop(0.5, '#1e1b4b');
+  bg.addColorStop(1, '#0e1016');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 128);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 120);
+
+  // Racing checkered corners
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#f8fafc' : '#e11d48';
+    ctx.fillRect(14, 16 + i * 24, 24, 24);
+    ctx.fillRect(512 - 38, 16 + i * 24, 24, 24);
+  }
+
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(46, 16, 420, 96);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('MT. DIFFERENTIAL GP', 256, 48);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 18px monospace';
+  ctx.fillText('DR. BOWSER AMBULANCE CHASE · 2 LAPS', 256, 88);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createItemBoxTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 128, 128);
+  grad.addColorStop(0, '#fde047');
+  grad.addColorStop(0.35, '#fb923c');
+  grad.addColorStop(0.7, '#ec4899');
+  grad.addColorStop(1, '#38bdf8');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 9;
+  ctx.strokeRect(6, 6, 116, 116);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 82px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('?', 67, 71);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('?', 64, 67);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createAmbulanceDecalTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Dark upper window trim
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(28, 22, 168, 62);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(36, 28, 152, 50);
+
+  // Emergency Red + Gold stripes
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(0, 168, 512, 34);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 204, 512, 10);
+
+  // Crisp Medical Cross
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(262, 38, 30, 86);
+  ctx.fillRect(234, 66, 86, 30);
+
+  // Bold Bowser Medical Typography
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.fillText('DR. BOWSER', 332, 74);
+  ctx.fillStyle = '#dc2626';
+  ctx.font = 'bold 24px monospace';
+  ctx.fillText('AMBULANCE 911', 332, 108);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createKartNumberDecalTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#e11d48';
+  ctx.fillRect(0, 0, 128, 128);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(64, 64, 50, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 56px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('20', 64, 67);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createBoostChevronTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0c4a6e';
+  ctx.fillRect(0, 0, 128, 256);
+
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 120, 248);
+
+  const colors = ['#38bdf8', '#fde047', '#f43f5e'];
+  for (let i = 0; i < 3; i++) {
+    const y = 38 + i * 74;
+    ctx.strokeStyle = colors[i];
+    ctx.lineWidth = 20;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(20, y + 38);
+    ctx.lineTo(64, y);
+    ctx.lineTo(108, y + 38);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createCurveSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 118, 118);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 18;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(34, 24);
+  ctx.lineTo(90, 64);
+  ctx.lineTo(34, 104);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createContactShadowMesh(radiusX: number, radiusZ: number): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(3, 6, 14, 0.82)');
+  grad.addColorStop(0.6, 'rgba(3, 6, 14, 0.42)');
+  grad.addColorStop(1, 'rgba(3, 6, 14, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(radiusX * 2, radiusZ * 2),
+    mat
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.03;
+  return mesh;
+}
+
+// ---------- SHARED VEHICLE HELPERS ----------
+
+function buildDetailedWheel(
+  radius: number,
+  width: number,
+  rimColor: number,
+  spikedHub = false
+): THREE.Group {
+  const g = new THREE.Group();
+  const spinGroup = new THREE.Group();
+  g.add(spinGroup);
+
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x16181d,
+    roughness: 0.82,
+    metalness: 0.08,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: rimColor,
+    roughness: 0.2,
+    metalness: 0.88,
+  });
+  const boltMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.18,
+    metalness: 0.92,
+  });
+
+  // Chunky bevelled tire
+  const tire = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, width, 20),
+    tireMat
+  );
+  tire.rotation.z = Math.PI / 2;
+  tire.castShadow = true;
+  spinGroup.add(tire);
+
+  // Sidewall racing ring
+  const sidewall = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 0.72, 0.035, 6, 20),
+    rimMat
+  );
+  sidewall.rotation.y = Math.PI / 2;
+  sidewall.position.x = width * 0.48;
+  spinGroup.add(sidewall);
+
+  const sidewallInner = sidewall.clone();
+  sidewallInner.position.x = -width * 0.48;
+  spinGroup.add(sidewallInner);
+
+  // Alloy Rim + 4 rotating spokes so wheel spin reads clearly!
+  const rim = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width + 0.04, 16),
+    rimMat
+  );
+  rim.rotation.z = Math.PI / 2;
+  spinGroup.add(rim);
+
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.07, radius * 0.88, 0.07),
+      boltMat
+    );
+    spoke.rotation.x = (i / 4) * Math.PI;
+    spinGroup.add(spoke);
+  }
+
+  if (spikedHub) {
+    for (const sx of [-1, 1]) {
+      const spike = new THREE.Mesh(
+        new THREE.ConeGeometry(0.11, 0.28, 8),
+        boltMat
+      );
+      spike.rotation.z = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+      spike.position.x = sx * (width * 0.58);
+      spinGroup.add(spike);
+    }
+  }
+
+  return g;
+}
+
+function addAnimeEyes(
+  headGroup: THREE.Group,
+  eyeColorHex: number,
+  radius: number,
+  angryBrows = false
+) {
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: eyeColorHex });
+  const browMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.6,
+  });
+
+  for (const ex of [-0.095, 0.095]) {
+    const sclera = new THREE.Mesh(
+      new THREE.SphereGeometry(0.058, 10, 8),
+      whiteMat
+    );
+    sclera.scale.set(0.95, 1.2, 0.6);
+    sclera.position.set(ex, 0.02, radius * 0.9);
+    headGroup.add(sclera);
+
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(0.036, 8, 8),
+      pupilMat
+    );
+    pupil.scale.set(0.9, 1.15, 0.65);
+    pupil.position.set(ex, 0.015, radius * 0.98);
+    headGroup.add(pupil);
+
+    if (angryBrows) {
+      const brow = new THREE.Mesh(
+        new THREE.BoxGeometry(0.13, 0.045, 0.05),
+        browMat
+      );
+      brow.position.set(ex, 0.1, radius * 0.96);
+      brow.rotation.z = ex < 0 ? -0.35 : 0.35;
+      headGroup.add(brow);
+    }
+  }
+}
+
+// ---------- HERO DOUBLE KART (JULIA & DR. HOUSE) ----------
+
+export function buildHeroDoubleKart(
+  maxAnisotropy: number,
+  standAccentHex: string,
+  hasSteelBall: boolean
+): HeroKartRig {
+  const root = new THREE.Group();
+  const shadowMesh = createContactShadowMesh(1.65, 2.35);
+  root.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const standColor = new THREE.Color(standAccentHex);
+  const numberTex = createKartNumberDecalTexture(maxAnisotropy);
+
+  const chassisMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe11d48,
+    roughness: 0.16,
+    metalness: 0.6,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+  });
+  const trimGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.2,
+    metalness: 0.88,
+  });
+  const carbonMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.65,
+    metalness: 0.32,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.12,
+    metalness: 0.96,
+  });
+  const decalSideMat = new THREE.MeshStandardMaterial({
+    map: numberTex,
+    roughness: 0.3,
+    metalness: 0.25,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    emissive: 0xfef08a,
+    emissiveIntensity: 1.8,
+    roughness: 0.1,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: 0xe11d48,
+    emissiveIntensity: 1.4,
+    roughness: 0.15,
+  });
+  const standAccentMat = new THREE.MeshStandardMaterial({
+    color: standColor,
+    emissive: standColor,
+    emissiveIntensity: 0.55,
+    roughness: 0.22,
+    metalness: 0.78,
+  });
+
+  // Sculpted Lower Chassis Floor + Tapered F1 Nose + Side Pods
+  const lowerHull = new THREE.Mesh(
+    new THREE.BoxGeometry(1.42, 0.28, 3.25),
+    chassisMat
+  );
+  lowerHull.position.set(0, 0.38, 0.05);
+  lowerHull.castShadow = true;
+  bodyPivot.add(lowerHull);
+
+  // Side aerodynamic pods with #20 racing badge
+  for (const sx of [-0.78, 0.78]) {
+    const pod = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.34, 1.85),
+      [
+        sx > 0 ? decalSideMat : chassisMat,
+        sx < 0 ? decalSideMat : chassisMat,
+        chassisMat,
+        carbonMat,
+        chassisMat,
+        chassisMat,
+      ]
+    );
+    pod.position.set(sx, 0.44, 0.12);
+    pod.castShadow = true;
+    bodyPivot.add(pod);
+
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.08, 1.8),
+      standAccentMat
+    );
+    rail.position.set(sx + (sx > 0 ? 0.22 : -0.22), 0.32, 0.12);
+    bodyPivot.add(rail);
+  }
+
+  // Tapered Gold + Crimson Nosecone + Front F1 Wing Splitter
+  const noseCone = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.28, 0.92),
+    trimGoldMat
+  );
+  noseCone.position.set(0, 0.43, 1.72);
+  noseCone.rotation.x = 0.12;
+  noseCone.castShadow = true;
+  bodyPivot.add(noseCone);
+
+  const frontSplitter = new THREE.Mesh(
+    new THREE.BoxGeometry(2.02, 0.12, 0.36),
+    carbonMat
+  );
+  frontSplitter.position.set(0, 0.28, 2.08);
+  bodyPivot.add(frontSplitter);
+
+  const frontStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(2.04, 0.06, 0.12),
+    standAccentMat
+  );
+  frontStripe.position.set(0, 0.29, 2.22);
+  bodyPivot.add(frontStripe);
+
+  // Twin Glowing Headlights
+  for (const hx of [-0.46, 0.46]) {
+    const pod = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.13, 0.14, 0.16, 12),
+      chromeMat
+    );
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(hx, 0.56, 1.98);
+    bodyPivot.add(pod);
+
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.11, 12),
+      headlightMat
+    );
+    lens.position.set(hx, 0.56, 2.07);
+    bodyPivot.add(lens);
+  }
+
+  // Tinted Curved Cockpit Windshield Visor
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(1.18, 0.28, 0.12),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      roughness: 0.08,
+      metalness: 0.2,
+      clearcoat: 1.0,
+    })
+  );
+  windshield.position.set(0, 0.78, 1.15);
+  windshield.rotation.x = -0.52;
+  bodyPivot.add(windshield);
+
+  // Racing Seats (Front Julia + Rear Double-Dash Gunner Deck for House)
+  const frontSeatBack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.74, 0.52, 0.16),
+    carbonMat
+  );
+  frontSeatBack.position.set(0, 0.82, -0.08);
+  frontSeatBack.rotation.x = -0.15;
+  bodyPivot.add(frontSeatBack);
+
+  const rearDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(1.52, 0.24, 1.24),
+    carbonMat
+  );
+  rearDeck.position.set(0, 0.62, -1.04);
+  bodyPivot.add(rearDeck);
+
+  // Rollbar arch + Rear Tail-lights
+  const rollBar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.055, 8, 18, Math.PI),
+    chromeMat
+  );
+  rollBar.position.set(0, 1.0, -0.18);
+  bodyPivot.add(rollBar);
+
+  for (const tx of [-0.55, 0.55]) {
+    const tail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.12, 0.1),
+      taillightMat
+    );
+    tail.position.set(tx, 0.6, -1.68);
+    bodyPivot.add(tail);
+  }
+
+  // Sculpted Stand-Colored Dual-Plane Rear Spoiler Wing
+  const spoilerMain = new THREE.Mesh(
+    new THREE.BoxGeometry(2.04, 0.11, 0.48),
+    standAccentMat
+  );
+  spoilerMain.position.set(0, 1.32, -1.62);
+  spoilerMain.rotation.x = 0.16;
+  spoilerMain.castShadow = true;
+  bodyPivot.add(spoilerMain);
+
+  for (const sx of [-1.02, 1.02]) {
+    const endplate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.34, 0.58),
+      trimGoldMat
+    );
+    endplate.position.set(sx, 1.3, -1.6);
+    bodyPivot.add(endplate);
+  }
+
+  for (const sx of [-0.66, 0.66]) {
+    const strut = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.66, 0.22),
+      carbonMat
+    );
+    strut.position.set(sx, 0.98, -1.58);
+    bodyPivot.add(strut);
+  }
+
+  // Twin Chrome Exhaust Pipes + Dual-Layer Boost Flames
+  const outerFlameGeo = new THREE.ConeGeometry(0.22, 1.05, 12);
+  outerFlameGeo.rotateX(-Math.PI / 2);
+  const innerFlameGeo = new THREE.ConeGeometry(0.11, 0.72, 10);
+  innerFlameGeo.rotateX(-Math.PI / 2);
+
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xfef9c3,
+  });
+
+  const flameLeft = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameRight = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameCoreLeft = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  const flameCoreRight = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  flameLeft.visible = false;
+  flameRight.visible = false;
+  flameCoreLeft.visible = false;
+  flameCoreRight.visible = false;
+
+  for (const [idx, ex] of [-0.46, 0.46].entries()) {
+    const pipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.15, 0.17, 0.78, 12),
+      chromeMat
+    );
+    pipe.rotation.x = Math.PI / 2 - 0.22;
+    pipe.position.set(ex, 0.68, -1.86);
+    bodyPivot.add(pipe);
+
+    const flame = idx === 0 ? flameLeft : flameRight;
+    const core = idx === 0 ? flameCoreLeft : flameCoreRight;
+    flame.position.set(ex, 0.78, -2.38);
+    core.position.set(ex, 0.76, -2.26);
+    bodyPivot.add(flame, core);
+  }
+
+  // 4 Detailed Racing Wheels
+  const frontLeftWheel = buildDetailedWheel(0.43, 0.34, 0xfacc15);
+  frontLeftWheel.position.set(-1.05, 0.43, 1.18);
+  const frontRightWheel = buildDetailedWheel(0.43, 0.34, 0xfacc15);
+  frontRightWheel.position.set(1.05, 0.43, 1.18);
+  const rearLeftWheel = buildDetailedWheel(0.52, 0.44, 0xfacc15);
+  rearLeftWheel.position.set(-1.12, 0.52, -1.04);
+  const rearRightWheel = buildDetailedWheel(0.52, 0.44, 0xfacc15);
+  rearRightWheel.position.set(1.12, 0.52, -1.04);
+  bodyPivot.add(frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel);
+
+  // Rotating Steering Wheel Group
+  const steeringCol = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 0.46, 8),
+    carbonMat
+  );
+  steeringCol.rotation.x = -0.55;
+  steeringCol.position.set(0, 0.74, 0.9);
+  bodyPivot.add(steeringCol);
+
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(0, 0.9, 0.74);
+  steeringWheel.rotation.x = 0.45;
+  const wheelRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.045, 8, 18),
+    trimGoldMat
+  );
+  const wheelCross = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.05, 0.04),
+    carbonMat
+  );
+  steeringWheel.add(wheelRim, wheelCross);
+  bodyPivot.add(steeringWheel);
+
+  // Driver 1: JULIA (Expressive Anime Driver with Goggles, Scarf & Hands on Wheel!)
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xfad2bc,
+    roughness: 0.62,
+    metalness: 0.02,
+  });
+  const juliaJacketMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    roughness: 0.45,
+    metalness: 0.14,
+  });
+  const juliaHairMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1f16,
+    roughness: 0.68,
+  });
+  const gloveMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.55,
+  });
+
+  const juliaTorso = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.27, 0.36, 4, 10),
+    juliaJacketMat
+  );
+  juliaTorso.position.set(0, 0.88, 0.26);
+  juliaTorso.castShadow = true;
+  bodyPivot.add(juliaTorso);
+
+  // Flowing Red Scarf trailing in the wind
+  const juliaScarf = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.1, 0.62),
+    trimGoldMat
+  );
+  juliaScarf.position.set(0.14, 1.08, -0.02);
+  juliaScarf.rotation.x = 0.2;
+  bodyPivot.add(juliaScarf);
+
+  // Arms reaching forward to grip steering wheel
+  for (const ax of [-0.26, 0.26]) {
+    const arm = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.075, 0.34, 4, 8),
+      juliaJacketMat
+    );
+    arm.position.set(ax * 0.92, 0.92, 0.5);
+    arm.rotation.x = -1.25;
+    arm.rotation.z = ax < 0 ? -0.25 : 0.25;
+    bodyPivot.add(arm);
+
+    const glove = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 8, 8),
+      gloveMat
+    );
+    glove.position.set(ax * 0.72, 0.91, 0.69);
+    bodyPivot.add(glove);
+  }
+
+  const juliaHead = new THREE.Group();
+  juliaHead.position.set(0, 1.42, 0.26);
+  const jHeadSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 16, 14),
+    skinMat
+  );
+  juliaHead.add(jHeadSphere);
+  addAnimeEyes(juliaHead, 0x0f172a, 0.28, false);
+
+  const jHair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.305, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    juliaHairMat
+  );
+  jHair.rotation.x = -0.32;
+  jHair.position.y = 0.04;
+  juliaHead.add(jHair);
+
+  // Twin hair tails sweeping backward
+  for (const px of [-0.22, 0.22]) {
+    const ponytail = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.42, 8),
+      juliaHairMat
+    );
+    ponytail.rotation.x = 1.15;
+    ponytail.rotation.z = px < 0 ? 0.35 : -0.35;
+    ponytail.position.set(px, 0.02, -0.22);
+    juliaHead.add(ponytail);
+  }
+
+  // Shiny Teal & Gold Racing Goggles on forehead
+  const goggleFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.44, 0.14, 0.14),
+    trimGoldMat
+  );
+  goggleFrame.position.set(0, 0.13, 0.23);
+  const goggleLens = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.09, 0.15),
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      roughness: 0.1,
+      metalness: 0.5,
+    })
+  );
+  goggleLens.position.set(0, 0.13, 0.24);
+  juliaHead.add(goggleFrame, goggleLens);
+  bodyPivot.add(juliaHead);
+
+  // Co-Pilot 2: DR. GREGORY HOUSE (or Johnny-House with Steel Ball!)
+  const houseGroup = new THREE.Group();
+  houseGroup.position.set(0, 0.72, -0.96);
+
+  const houseCoatMat = new THREE.MeshStandardMaterial({
+    color: hasSteelBall ? 0x38bdf8 : 0x334155,
+    roughness: 0.56,
+    metalness: 0.12,
+  });
+  const houseHairMat = new THREE.MeshStandardMaterial({
+    color: hasSteelBall ? 0xfacc15 : 0x475569,
+    roughness: 0.72,
+  });
+  const houseTorso = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.27, 0.44, 4, 10),
+    houseCoatMat
+  );
+  houseTorso.position.y = 0.38;
+  houseTorso.castShadow = true;
+  houseGroup.add(houseTorso);
+
+  // White Shirt + Tie / Star Collar
+  const shirtV = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.32, 0.08),
+    new THREE.MeshStandardMaterial({ color: hasSteelBall ? 0xfde047 : 0xf8fafc })
+  );
+  shirtV.position.set(0, 0.46, 0.24);
+  houseGroup.add(shirtV);
+
+  const houseHead = new THREE.Group();
+  houseHead.position.y = 0.88;
+  const houseSkull = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 14, 12),
+    skinMat
+  );
+  houseHead.add(houseSkull);
+  addAnimeEyes(houseHead, 0x0284c7, 0.255, true);
+
+  const houseHatOrHair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.275, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hasSteelBall ? houseCoatMat : houseHairMat
+  );
+  houseHatOrHair.position.y = 0.05;
+  houseHead.add(houseHatOrHair);
+  houseGroup.add(houseHead);
+
+  // Left arm holding onto rollbar / deck
+  const hArmL = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.075, 0.32, 4, 8),
+    houseCoatMat
+  );
+  hArmL.position.set(-0.3, 0.46, 0.2);
+  hArmL.rotation.x = -0.7;
+  houseGroup.add(hArmL);
+
+  // Right arm brandishing Flame Cane OR Spinning Steel Ball!
+  const hArmR = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.075, 0.32, 4, 8),
+    houseCoatMat
+  );
+  hArmR.position.set(0.32, 0.56, 0.12);
+  hArmR.rotation.z = -0.5;
+  houseGroup.add(hArmR);
+
+  if (hasSteelBall) {
+    const steelBall = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22, 16, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x16a34a,
+        emissiveIntensity: 0.4,
+        roughness: 0.16,
+        metalness: 0.88,
+      })
+    );
+    steelBall.position.set(0.46, 0.72, 0.18);
+    houseGroup.add(steelBall);
+  } else {
+    const cane = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.035, 1.08, 8),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.55 })
+    );
+    cane.position.set(0.42, 0.62, 0.15);
+    cane.rotation.z = -0.32;
+    houseGroup.add(cane);
+
+    const caneFlameTip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.07, 0.07),
+      new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        emissive: 0xea580c,
+        emissiveIntensity: 0.5,
+      })
+    );
+    caneFlameTip.position.set(0.58, 1.08, 0.15);
+    houseGroup.add(caneFlameTip);
+  }
+
+  bodyPivot.add(houseGroup);
+
+  // Held Item 3D Display Anchor hovering right behind the Kart!
+  const heldItemAnchor = new THREE.Group();
+  heldItemAnchor.position.set(0, 1.1, -2.25);
+  bodyPivot.add(heldItemAnchor);
+
+  const heldItemVisuals: Record<KartItemId, THREE.Group> = {
+    red_capsule: createProjectileMesh('red_capsule'),
+    lupus_banana: createProjectileMesh('lupus_banana'),
+    vicodin_turbo: (() => {
+      const g = new THREE.Group();
+      const bottle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.28, 0.65, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0xf97316,
+          emissive: 0xea580c,
+          emissiveIntensity: 0.55,
+          roughness: 0.25,
+        })
+      );
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12),
+        chromeMat
+      );
+      cap.position.y = 0.38;
+      g.add(bottle, cap);
+      return g;
+    })(),
+    steel_ball_aura: (() => {
+      const g = new THREE.Group();
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 14, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0x4ade80,
+          emissive: 0x22c55e,
+          emissiveIntensity: 0.7,
+          roughness: 0.15,
+          metalness: 0.85,
+        })
+      );
+      const orbit = new THREE.Mesh(
+        new THREE.TorusGeometry(0.52, 0.055, 8, 20),
+        trimGoldMat
+      );
+      orbit.rotation.x = Math.PI / 3;
+      g.add(ball, orbit);
+      return g;
+    })(),
+  };
+
+  (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
+    grp.visible = false;
+    heldItemAnchor.add(grp);
+  });
+
+  // Drift Spark Clusters (multi-shard starburst at rear tires)
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const createSparkCluster = () => {
+    const g = new THREE.Group();
+    const s1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), sparkMat);
+    const s2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), sparkMat);
+    s2.position.set(0.22, 0.18, -0.15);
+    const s3 = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), sparkMat);
+    s3.position.set(-0.18, 0.24, -0.1);
+    g.add(s1, s2, s3);
+    g.visible = false;
+    return g;
+  };
+  const sparkLeft = createSparkCluster();
+  sparkLeft.position.set(-1.18, 0.25, -1.32);
+  const sparkRight = createSparkCluster();
+  sparkRight.position.set(1.18, 0.25, -1.32);
+  bodyPivot.add(sparkLeft, sparkRight);
+
+  const auraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.25, 0.11, 10, 36),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+  );
+  auraRing.rotation.x = Math.PI / 2;
+  auraRing.position.y = 0.55;
+  auraRing.visible = false;
+  bodyPivot.add(auraRing);
+
+  return {
+    root,
+    bodyPivot,
+    shadowMesh,
+    frontLeftWheel,
+    frontRightWheel,
+    rearLeftWheel,
+    rearRightWheel,
+    steeringWheel,
+    flameLeft,
+    flameRight,
+    flameCoreLeft,
+    flameCoreRight,
+    sparkLeft,
+    sparkRight,
+    sparkMat,
+    auraRing,
+    juliaHead,
+    houseGroup,
+    heldItemAnchor,
+    heldItemVisuals,
+  };
+}
+
+// ---------- CJ'S GROVE STREET GREEN CONVERTIBLE LOWRIDER + REAL .GLB MODEL ----------
+
+function createGrovePlateTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 120);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SAN ANDREAS', 128, 34);
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = 'bold 54px monospace';
+  ctx.fillText('GROVE', 128, 92);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createLowriderGrilleTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 256, 64);
+
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= 256; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, 64);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= 64; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function buildWhitewallLowriderWheel(radius: number, width: number): THREE.Group {
+  const g = buildDetailedWheel(radius, width, 0xf1f5f9, false);
+  const spinGroup = g.children[0] as THREE.Group;
+  const whiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.45,
+    metalness: 0.05,
+  });
+  for (const sx of [-1, 1]) {
+    const whiteRing = new THREE.Mesh(
+      new THREE.TorusGeometry(radius * 0.67, 0.045, 6, 22),
+      whiteMat
+    );
+    whiteRing.rotation.y = Math.PI / 2;
+    whiteRing.position.x = sx * (width * 0.49);
+    spinGroup.add(whiteRing);
+  }
+  return g;
+}
+
+function rotateBoneInWorldSpace(
+  bone: THREE.Object3D | undefined,
+  worldAxis: THREE.Vector3,
+  angleRad: number
+) {
+  if (!bone || !bone.parent) return;
+  bone.parent.updateMatrixWorld(true);
+  const parentWorldQuat = new THREE.Quaternion();
+  bone.parent.getWorldQuaternion(parentWorldQuat);
+  const worldDelta = new THREE.Quaternion().setFromAxisAngle(
+    worldAxis.clone().normalize(),
+    angleRad
+  );
+  const localDelta = parentWorldQuat
+    .clone()
+    .invert()
+    .multiply(worldDelta)
+    .multiply(parentWorldQuat);
+  bone.quaternion.premultiply(localDelta);
+  bone.updateMatrixWorld(true);
+}
+
+export function buildCjConvertibleKart(
+  maxAnisotropy: number,
+  standAccentHex: string
+): HeroKartRig {
+  const root = new THREE.Group();
+  const shadowMesh = createContactShadowMesh(1.75, 2.65);
+  root.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const greenPaintMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3b7650,
+    roughness: 0.22,
+    metalness: 0.46,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.1,
+  });
+  const greenTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x2a573a,
+    roughness: 0.35,
+    metalness: 0.38,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.12,
+    metalness: 0.96,
+  });
+  const tanLeatherMat = new THREE.MeshStandardMaterial({
+    color: 0xd6cab3,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const dashMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.55,
+    metalness: 0.25,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    emissive: 0xfef08a,
+    emissiveIntensity: 1.75,
+    roughness: 0.1,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: 0xe11d48,
+    emissiveIntensity: 1.5,
+    roughness: 0.18,
+  });
+  const standAccentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(standAccentHex),
+    emissive: new THREE.Color(standAccentHex),
+    emissiveIntensity: 0.4,
+    roughness: 0.25,
+    metalness: 0.75,
+  });
+
+  // Lower Chassis Floorpan
+  const floorPan = new THREE.Mesh(
+    new THREE.BoxGeometry(1.94, 0.22, 4.18),
+    dashMat
+  );
+  floorPan.position.set(0, 0.28, 0.0);
+  floorPan.castShadow = true;
+  bodyPivot.add(floorPan);
+
+  // Classic 60s Impala / Savanna Long Hood (Front Half)
+  const frontHood = new THREE.Mesh(
+    new THREE.BoxGeometry(1.98, 0.46, 1.58),
+    greenPaintMat
+  );
+  frontHood.position.set(0, 0.58, 1.28);
+  frontHood.castShadow = true;
+  bodyPivot.add(frontHood);
+
+  // Subtle hood crease trim
+  const hoodCrease = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.05, 1.48),
+    chromeMat
+  );
+  hoodCrease.position.set(0, 0.82, 1.28);
+  bodyPivot.add(hoodCrease);
+
+  // Open Convertible Left & Right Side Doors / Quarter Panels
+  for (const sx of [-0.91, 0.91]) {
+    const sidePanel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.5, 2.58),
+      greenPaintMat
+    );
+    sidePanel.position.set(sx, 0.6, -0.78);
+    sidePanel.castShadow = true;
+    bodyPivot.add(sidePanel);
+
+    // Chrome side trim molding along door & fender
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.06, 4.02),
+      chromeMat
+    );
+    trim.position.set(sx + (sx > 0 ? 0.1 : -0.1), 0.64, 0.0);
+    bodyPivot.add(trim);
+
+    // Side Mirror (like screenshot!)
+    const mirrorArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.05, 0.05),
+      chromeMat
+    );
+    mirrorArm.position.set(sx + (sx > 0 ? 0.14 : -0.14), 0.86, 0.56);
+    const mirrorCap = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.11, 0.08),
+      chromeMat
+    );
+    mirrorCap.position.set(sx + (sx > 0 ? 0.21 : -0.21), 0.89, 0.54);
+    bodyPivot.add(mirrorArm, mirrorCap);
+  }
+
+  // Rear Trunk Deck
+  const rearTrunk = new THREE.Mesh(
+    new THREE.BoxGeometry(1.96, 0.46, 1.08),
+    greenPaintMat
+  );
+  rearTrunk.position.set(0, 0.59, -1.54);
+  rearTrunk.castShadow = true;
+  bodyPivot.add(rearTrunk);
+
+  const trunkCrease = new THREE.Mesh(
+    new THREE.BoxGeometry(1.76, 0.05, 0.92),
+    greenTrimMat
+  );
+  trunkCrease.position.set(0, 0.83, -1.54);
+  bodyPivot.add(trunkCrease);
+
+  // Wide Chrome Front Bumper & Quad Headlight Grille (faithful to Savanna screenshot!)
+  const frontBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(2.14, 0.24, 0.28),
+    chromeMat
+  );
+  frontBumper.position.set(0, 0.36, 2.12);
+  frontBumper.castShadow = true;
+  bodyPivot.add(frontBumper);
+
+  const grilleFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(2.02, 0.32, 0.12),
+    chromeMat
+  );
+  grilleFrame.position.set(0, 0.6, 2.06);
+  bodyPivot.add(grilleFrame);
+
+  const grilleMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.88, 0.24, 0.14),
+    new THREE.MeshStandardMaterial({
+      map: createLowriderGrilleTexture(maxAnisotropy),
+      roughness: 0.35,
+      metalness: 0.6,
+    })
+  );
+  grilleMesh.position.set(0, 0.6, 2.07);
+  bodyPivot.add(grilleMesh);
+
+  for (const hx of [-0.78, -0.52, 0.52, 0.78]) {
+    const bezel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.115, 0.115, 0.12, 12),
+      chromeMat
+    );
+    bezel.rotation.x = Math.PI / 2;
+    bezel.position.set(hx, 0.6, 2.1);
+    bodyPivot.add(bezel);
+
+    const lens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.092, 12),
+      headlightMat
+    );
+    lens.position.set(hx, 0.6, 2.17);
+    bodyPivot.add(lens);
+  }
+
+  // Rear Chrome Bumper, Taillights & "GROVE" San Andreas Plate
+  const rearBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(2.12, 0.22, 0.26),
+    chromeMat
+  );
+  rearBumper.position.set(0, 0.36, -2.1);
+  bodyPivot.add(rearBumper);
+
+  const grovePlate = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.26, 0.06),
+    new THREE.MeshStandardMaterial({
+      map: createGrovePlateTexture(maxAnisotropy),
+      roughness: 0.35,
+    })
+  );
+  grovePlate.position.set(0, 0.58, -2.09);
+  grovePlate.rotation.y = Math.PI;
+  bodyPivot.add(grovePlate);
+
+  for (const tx of [-0.72, -0.5, 0.5, 0.72]) {
+    const tail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.085, 0.1, 10),
+      taillightMat
+    );
+    tail.rotation.x = Math.PI / 2;
+    tail.position.set(tx, 0.62, -2.08);
+    bodyPivot.add(tail);
+  }
+
+  // Raked Chrome-Framed Convertible Windshield + Rearview Mirror
+  const windshieldGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(1.74, 0.44, 0.06),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.08,
+      metalness: 0.15,
+      clearcoat: 1.0,
+    })
+  );
+  windshieldGlass.position.set(0, 0.98, 0.54);
+  windshieldGlass.rotation.x = -0.58;
+  bodyPivot.add(windshieldGlass);
+
+  const windshieldTopBar = new THREE.Mesh(
+    new THREE.BoxGeometry(1.84, 0.06, 0.09),
+    chromeMat
+  );
+  windshieldTopBar.position.set(0, 1.15, 0.42);
+  bodyPivot.add(windshieldTopBar);
+
+  for (const px of [-0.88, 0.88]) {
+    const aPillar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.065, 0.46, 0.08),
+      chromeMat
+    );
+    aPillar.position.set(px, 0.98, 0.54);
+    aPillar.rotation.x = -0.58;
+    bodyPivot.add(aPillar);
+  }
+
+  const rearviewMirror = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.07, 0.06),
+    dashMat
+  );
+  rearviewMirror.position.set(0, 1.09, 0.42);
+  bodyPivot.add(rearviewMirror);
+
+  // Dashboard + Tan Leather Front & Rear Convertible Bench Seats
+  const dashboard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.66, 0.24, 0.34),
+    dashMat
+  );
+  dashboard.position.set(0, 0.72, 0.58);
+  bodyPivot.add(dashboard);
+
+  const frontBenchCushion = new THREE.Mesh(
+    new THREE.BoxGeometry(1.64, 0.18, 0.58),
+    tanLeatherMat
+  );
+  frontBenchCushion.position.set(0, 0.42, 0.0);
+  bodyPivot.add(frontBenchCushion);
+
+  const frontBenchBack = new THREE.Mesh(
+    new THREE.BoxGeometry(1.64, 0.46, 0.16),
+    tanLeatherMat
+  );
+  frontBenchBack.position.set(0, 0.66, -0.26);
+  frontBenchBack.rotation.x = -0.16;
+  bodyPivot.add(frontBenchBack);
+
+  const rearBenchCushion = new THREE.Mesh(
+    new THREE.BoxGeometry(1.62, 0.18, 0.52),
+    tanLeatherMat
+  );
+  rearBenchCushion.position.set(0, 0.42, -0.74);
+  bodyPivot.add(rearBenchCushion);
+
+  const rearBenchBack = new THREE.Mesh(
+    new THREE.BoxGeometry(1.62, 0.44, 0.16),
+    tanLeatherMat
+  );
+  rearBenchBack.position.set(0, 0.66, -0.98);
+  rearBenchBack.rotation.x = -0.15;
+  bodyPivot.add(rearBenchBack);
+
+  // Left-Hand Drive Steering Column & Lowrider Chain/Chrome Steering Wheel
+  const steeringCol = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 0.42, 8),
+    chromeMat
+  );
+  steeringCol.rotation.x = -0.6;
+  steeringCol.position.set(-0.36, 0.78, 0.44);
+  bodyPivot.add(steeringCol);
+
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(-0.36, 0.92, 0.3);
+  steeringWheel.rotation.x = 0.48;
+  const wheelRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.21, 0.036, 8, 18),
+    chromeMat
+  );
+  const wheelCross = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.045, 0.035),
+    dashMat
+  );
+  steeringWheel.add(wheelRim, wheelCross);
+  bodyPivot.add(steeringWheel);
+
+  // Twin Chrome Exhausts + Dual-Layer Boost Flames
+  const outerFlameGeo = new THREE.ConeGeometry(0.2, 1.05, 12);
+  outerFlameGeo.rotateX(-Math.PI / 2);
+  const innerFlameGeo = new THREE.ConeGeometry(0.1, 0.72, 10);
+  innerFlameGeo.rotateX(-Math.PI / 2);
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+  const flameLeft = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameRight = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameCoreLeft = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  const flameCoreRight = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  flameLeft.visible = false;
+  flameRight.visible = false;
+  flameCoreLeft.visible = false;
+  flameCoreRight.visible = false;
+
+  for (const [idx, ex] of [-0.56, 0.56].entries()) {
+    const pipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.09, 0.45, 10),
+      chromeMat
+    );
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(ex, 0.25, -2.05);
+    bodyPivot.add(pipe);
+
+    const flame = idx === 0 ? flameLeft : flameRight;
+    const core = idx === 0 ? flameCoreLeft : flameCoreRight;
+    flame.position.set(ex, 0.28, -2.55);
+    core.position.set(ex, 0.28, -2.42);
+    bodyPivot.add(flame, core);
+  }
+
+  // 4 Whitewall Lowrider Tires
+  const frontLeftWheel = buildWhitewallLowriderWheel(0.42, 0.3);
+  frontLeftWheel.position.set(-1.02, 0.42, 1.32);
+  const frontRightWheel = buildWhitewallLowriderWheel(0.42, 0.3);
+  frontRightWheel.position.set(1.02, 0.42, 1.32);
+  const rearLeftWheel = buildWhitewallLowriderWheel(0.44, 0.32);
+  rearLeftWheel.position.set(-1.02, 0.44, -1.36);
+  const rearRightWheel = buildWhitewallLowriderWheel(0.44, 0.32);
+  rearRightWheel.position.set(1.02, 0.44, -1.36);
+  bodyPivot.add(frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel);
+
+  // Driver Anchor (Left Seat): Loads real carl_johnson_cj.glb & poses skeleton!
+  const cjAnchor = new THREE.Group();
+  cjAnchor.position.set(-0.36, 0.5, -0.06);
+  bodyPivot.add(cjAnchor);
+
+  const cjHeadPivot = new THREE.Group();
+  cjHeadPivot.position.set(0, 0.62, 0);
+  cjAnchor.add(cjHeadPivot);
+
+  // Lightweight fallback visible during instant async .glb load
+  const cjFallbackGroup = new THREE.Group();
+  const cjSkinMat = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.72 });
+  const cjTankMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
+  const cjHairMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 0.85 });
+  const fbTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.36, 4, 10), cjTankMat);
+  fbTorso.position.set(0, 0.24, 0);
+  const fbHead = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), cjSkinMat);
+  fbHead.position.set(0, 0.04, 0.02);
+  const fbBuzz = new THREE.Mesh(
+    new THREE.SphereGeometry(0.215, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    cjHairMat
+  );
+  fbBuzz.position.set(0, 0.06, 0.01);
+  cjHeadPivot.add(fbHead, fbBuzz);
+  cjFallbackGroup.add(fbTorso);
+  cjAnchor.add(cjFallbackGroup);
+
+  // Grip targets mounted onto the rotating steeringWheel rim (left = +X, right = -X in driver frame)
+  const leftGripMarker = new THREE.Object3D();
+  leftGripMarker.position.set(0.195, 0.015, -0.02);
+  const rightGripMarker = new THREE.Object3D();
+  rightGripMarker.position.set(-0.195, 0.015, -0.02);
+  steeringWheel.add(leftGripMarker, rightGripMarker);
+
+  // Pre-allocated IK & bone-pose math helpers (zero per-frame allocations)
+  const _ikTargetL = new THREE.Vector3();
+  const _ikTargetR = new THREE.Vector3();
+  const _ikPoleL = new THREE.Vector3();
+  const _ikPoleR = new THREE.Vector3();
+  const _ikSPos = new THREE.Vector3();
+  const _ikEPos = new THREE.Vector3();
+  const _ikWPos = new THREE.Vector3();
+  const _ikToTarget = new THREE.Vector3();
+  const _ikDir = new THREE.Vector3();
+  const _ikPoleVec = new THREE.Vector3();
+  const _ikProjPole = new THREE.Vector3();
+  const _ikDesiredElbow = new THREE.Vector3();
+  const _ikCurDir = new THREE.Vector3();
+  const _ikWantDir = new THREE.Vector3();
+  const _ikRotWorld = new THREE.Quaternion();
+  const _ikParentWorldQuat = new THREE.Quaternion();
+  const _ikInvParent = new THREE.Quaternion();
+  const _ikLocalDelta = new THREE.Quaternion();
+  const _carRightWorld = new THREE.Vector3();
+  const _carUpWorld = new THREE.Vector3();
+  const _carFwdWorld = new THREE.Vector3();
+  const _carBasisMat = new THREE.Matrix4();
+
+  const aimBoneTowardWorld = (
+    bone: THREE.Object3D,
+    childBone: THREE.Object3D,
+    targetWorldPos: THREE.Vector3
+  ) => {
+    if (!bone.parent) return;
+    bone.parent.updateMatrixWorld(true);
+    bone.getWorldPosition(_ikSPos);
+    childBone.getWorldPosition(_ikEPos);
+
+    _ikCurDir.copy(_ikEPos).sub(_ikSPos);
+    _ikWantDir.copy(targetWorldPos).sub(_ikSPos);
+    if (_ikCurDir.lengthSq() < 1e-8 || _ikWantDir.lengthSq() < 1e-8) return;
+    _ikCurDir.normalize();
+    _ikWantDir.normalize();
+
+    _ikRotWorld.setFromUnitVectors(_ikCurDir, _ikWantDir);
+    bone.parent.getWorldQuaternion(_ikParentWorldQuat);
+    _ikInvParent.copy(_ikParentWorldQuat).invert();
+    _ikLocalDelta.copy(_ikInvParent).multiply(_ikRotWorld).multiply(_ikParentWorldQuat);
+    bone.quaternion.premultiply(_ikLocalDelta);
+    bone.updateMatrixWorld(true);
+  };
+
+  const solveTwoBoneArmIK = (
+    shoulder: THREE.Object3D,
+    elbow: THREE.Object3D,
+    wrist: THREE.Object3D,
+    targetWorld: THREE.Vector3,
+    poleWorld: THREE.Vector3
+  ) => {
+    if (!shoulder.parent) return;
+    shoulder.parent.updateMatrixWorld(true);
+    shoulder.getWorldPosition(_ikSPos);
+    elbow.getWorldPosition(_ikEPos);
+    wrist.getWorldPosition(_ikWPos);
+
+    const len1 = _ikSPos.distanceTo(_ikEPos);
+    const len2 = _ikEPos.distanceTo(_ikWPos);
+    if (len1 < 1e-4 || len2 < 1e-4) return;
+
+    _ikToTarget.copy(targetWorld).sub(_ikSPos);
+    const dist = THREE.MathUtils.clamp(
+      _ikToTarget.length(),
+      Math.abs(len1 - len2) + 0.01,
+      len1 + len2 - 0.004
+    );
+    _ikDir.copy(_ikToTarget).normalize();
+
+    _ikPoleVec.copy(poleWorld).sub(_ikSPos);
+    _ikProjPole.copy(_ikPoleVec).addScaledVector(_ikDir, -_ikPoleVec.dot(_ikDir));
+    if (_ikProjPole.lengthSq() < 1e-6) {
+      _ikProjPole.set(0, -1, 0);
+    } else {
+      _ikProjPole.normalize();
+    }
+
+    const cosAngle = THREE.MathUtils.clamp(
+      (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist),
+      -1,
+      1
+    );
+    const sinAngle = Math.sqrt(Math.max(0, 1 - cosAngle * cosAngle));
+    _ikDesiredElbow
+      .copy(_ikSPos)
+      .addScaledVector(_ikDir, len1 * cosAngle)
+      .addScaledVector(_ikProjPole, len1 * sinAngle);
+
+    aimBoneTowardWorld(shoulder, elbow, _ikDesiredElbow);
+    aimBoneTowardWorld(elbow, wrist, targetWorld);
+  };
+
+  interface CjSkeletonRig {
+    spineMiddle?: THREE.Object3D;
+    spineUpper?: THREE.Object3D;
+    neckLower?: THREE.Object3D;
+    neckUpper?: THREE.Object3D;
+    leftShoulder?: THREE.Object3D;
+    leftElbow?: THREE.Object3D;
+    leftWrist?: THREE.Object3D;
+    rightShoulder?: THREE.Object3D;
+    rightElbow?: THREE.Object3D;
+    rightWrist?: THREE.Object3D;
+    bindQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  }
+
+  let cjSkeleton: CjSkeletonRig | null = null;
+  let disposed = false;
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    const loader = new GLTFLoader();
+    loader.load(
+      resolveAssetUrl('models/carl_johnson_cj.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry?.dispose();
+            }
+          });
+          return;
+        }
+
+        const cjModel = gltf.scene;
+        cjModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.72);
+                m.metalness = Math.min(m.metalness, 0.08);
+              }
+            }
+          }
+        });
+
+        // Normalize CJ scale (~1.38 world units tall standing)
+        cjModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(cjModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetH = 1.38;
+        const scale = size.y > 0.01 ? targetH / size.y : 0.79;
+        cjModel.scale.setScalar(scale);
+
+        // Seat pelvis squarely on the tan leather bench cushion
+        cjModel.position.set(0, -0.72, 0.04);
+        cjAnchor.remove(cjFallbackGroup);
+        cjHeadPivot.clear();
+        cjAnchor.add(cjModel);
+        cjAnchor.updateMatrixWorld(true);
+
+        // GLTFLoader sanitizes spaces in bone names to underscores!
+        const leftThigh = cjModel.getObjectByName('leg_left_thigh_03');
+        const rightThigh = cjModel.getObjectByName('leg_right_thigh_07');
+        const leftKnee = cjModel.getObjectByName('leg_left_knee_04');
+        const rightKnee = cjModel.getObjectByName('leg_right_knee_08');
+
+        const spineMiddle = cjModel.getObjectByName('spine_middle_012');
+        const spineUpper = cjModel.getObjectByName('spine_upper_013');
+        const neckLower = cjModel.getObjectByName('head_neck_lower_014');
+        const neckUpper = cjModel.getObjectByName('head_neck_upper_015');
+
+        const leftShoulder = cjModel.getObjectByName('arm_left_shoulder_2_039');
+        const leftElbow = cjModel.getObjectByName('arm_left_elbow_040');
+        const leftWrist = cjModel.getObjectByName('arm_left_wrist_041');
+        const rightShoulder = cjModel.getObjectByName('arm_right_shoulder_2_049');
+        const rightElbow = cjModel.getObjectByName('arm_right_elbow_050');
+        const rightWrist = cjModel.getObjectByName('arm_right_wrist_051');
+
+        const axisX = new THREE.Vector3(1, 0, 0);
+        const axisZ = new THREE.Vector3(0, 0, 1);
+
+        // Pose legs seated on bench cushion with knees bent downward into footwell
+        rotateBoneInWorldSpace(leftThigh, axisX, -1.48);
+        rotateBoneInWorldSpace(rightThigh, axisX, -1.48);
+        rotateBoneInWorldSpace(leftKnee, axisX, 1.15);
+        rotateBoneInWorldSpace(rightKnee, axisX, 1.15);
+
+        // Curl fingers slightly into a natural wheel-gripping fist
+        const leftFingers = [
+          'arm_left_finger_1a_045',
+          'arm_left_finger_1b_046',
+          'arm_left_finger_2a_042',
+          'arm_left_finger_2b_043',
+        ];
+        const rightFingers = [
+          'arm_right_finger_1a_055',
+          'arm_right_finger_1b_056',
+          'arm_right_finger_2a_052',
+          'arm_right_finger_2b_053',
+        ];
+        for (const fn of leftFingers) {
+          rotateBoneInWorldSpace(cjModel.getObjectByName(fn), axisZ, -0.58);
+        }
+        for (const fn of rightFingers) {
+          rotateBoneInWorldSpace(cjModel.getObjectByName(fn), axisZ, 0.58);
+        }
+
+        // Snapshot bind quaternions for all animated upper-body bones
+        const bindQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+        for (const bone of [
+          spineMiddle,
+          spineUpper,
+          neckLower,
+          neckUpper,
+          leftShoulder,
+          leftElbow,
+          leftWrist,
+          rightShoulder,
+          rightElbow,
+          rightWrist,
+        ]) {
+          if (bone) {
+            bindQuats.set(bone, bone.quaternion.clone());
+          }
+        }
+
+        cjSkeleton = {
+          spineMiddle,
+          spineUpper,
+          neckLower,
+          neckUpper,
+          leftShoulder,
+          leftElbow,
+          leftWrist,
+          rightShoulder,
+          rightElbow,
+          rightWrist,
+          bindQuats,
+        };
+      },
+      undefined,
+      () => {
+        // Keep stylish fallback if offline or asset missing
+      }
+    );
+  }
+
+  const updateDriverPose = (
+    racer: KartRacerState,
+    timeSec: number,
+    _dt: number
+  ) => {
+    if (!cjSkeleton) {
+      cjHeadPivot.rotation.y = -racer.steerAngle * 0.28;
+      return;
+    }
+
+    // Restore clean bind pose before computing per-frame dynamic posture & IK
+    for (const [bone, bindQ] of cjSkeleton.bindQuats.entries()) {
+      bone.quaternion.copy(bindQ);
+    }
+
+    bodyPivot.updateMatrixWorld(true);
+    _carBasisMat.extractRotation(bodyPivot.matrixWorld);
+    _carRightWorld.setFromMatrixColumn(_carBasisMat, 0).normalize();
+    _carUpWorld.setFromMatrixColumn(_carBasisMat, 1).normalize();
+    _carFwdWorld.setFromMatrixColumn(_carBasisMat, 2).normalize();
+
+    const steer = THREE.MathUtils.clamp(racer.steerAngle, -1, 1);
+    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(racer.speed) / 48, 0, 1.2);
+    const idleBounce = Math.sin(timeSec * 12) * 0.025 * speedFactor;
+
+    // 1. Dynamic Torso Lean, Shoulder Twist & Acceleration Pitch
+    const lateralLean = steer * 0.14 + (racer.drifting ? racer.driftDir * 0.11 : 0);
+    const boostLeanBack = boosting ? -0.14 : 0.04;
+    const hopBounce = THREE.MathUtils.clamp(-racer.hopVel * 0.012, -0.12, 0.12);
+
+    rotateBoneInWorldSpace(
+      cjSkeleton.spineMiddle,
+      _carFwdWorld,
+      lateralLean * 0.55
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.spineMiddle,
+      _carRightWorld,
+      boostLeanBack + hopBounce + idleBounce
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.spineUpper,
+      _carUpWorld,
+      -steer * 0.22
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.spineUpper,
+      _carFwdWorld,
+      lateralLean * 0.45
+    );
+
+    // 2. Dynamic Head Turn Into Corners & Drift Gaze
+    rotateBoneInWorldSpace(
+      cjSkeleton.neckLower,
+      _carUpWorld,
+      -steer * 0.22
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.neckUpper,
+      _carUpWorld,
+      -steer * 0.24
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.neckUpper,
+      _carFwdWorld,
+      -steer * 0.08
+    );
+    rotateBoneInWorldSpace(
+      cjSkeleton.neckUpper,
+      _carRightWorld,
+      boosting ? 0.08 : -0.04 + idleBounce * 0.6
+    );
+
+    // 3. Real-Time 2-Bone Arm IK Locking Both Hands Onto the Rotating Steering Wheel!
+    cjAnchor.updateMatrixWorld(true);
+    steeringWheel.updateMatrixWorld(true);
+    leftGripMarker.getWorldPosition(_ikTargetL);
+    rightGripMarker.getWorldPosition(_ikTargetR);
+
+    _ikPoleL.set(0.36 + steer * 0.06, 0.02, 0.02);
+    _ikPoleR.set(-0.36 + steer * 0.06, 0.02, 0.02);
+    cjAnchor.localToWorld(_ikPoleL);
+    cjAnchor.localToWorld(_ikPoleR);
+
+    if (cjSkeleton.leftShoulder && cjSkeleton.leftElbow && cjSkeleton.leftWrist) {
+      solveTwoBoneArmIK(
+        cjSkeleton.leftShoulder,
+        cjSkeleton.leftElbow,
+        cjSkeleton.leftWrist,
+        _ikTargetL,
+        _ikPoleL
+      );
+      rotateBoneInWorldSpace(cjSkeleton.leftWrist, _carFwdWorld, -steer * 0.55);
+      rotateBoneInWorldSpace(cjSkeleton.leftWrist, _carUpWorld, 0.42);
+    }
+
+    if (cjSkeleton.rightShoulder && cjSkeleton.rightElbow && cjSkeleton.rightWrist) {
+      solveTwoBoneArmIK(
+        cjSkeleton.rightShoulder,
+        cjSkeleton.rightElbow,
+        cjSkeleton.rightWrist,
+        _ikTargetR,
+        _ikPoleR
+      );
+      rotateBoneInWorldSpace(cjSkeleton.rightWrist, _carFwdWorld, -steer * 0.55);
+      rotateBoneInWorldSpace(cjSkeleton.rightWrist, _carUpWorld, -0.42);
+    }
+  };
+
+  // Held Item 3D Display Anchor hovering behind trunk!
+  const heldItemAnchor = new THREE.Group();
+  heldItemAnchor.position.set(0, 1.18, -2.55);
+  bodyPivot.add(heldItemAnchor);
+
+  const heldItemVisuals: Record<KartItemId, THREE.Group> = {
+    red_capsule: createProjectileMesh('red_capsule'),
+    lupus_banana: createProjectileMesh('lupus_banana'),
+    vicodin_turbo: (() => {
+      const g = new THREE.Group();
+      const bottle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.28, 0.65, 12),
+        new THREE.MeshStandardMaterial({
+          color: 0x10b981,
+          emissive: 0x059669,
+          emissiveIntensity: 0.55,
+          roughness: 0.25,
+        })
+      );
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12),
+        chromeMat
+      );
+      cap.position.y = 0.38;
+      g.add(bottle, cap);
+      return g;
+    })(),
+    steel_ball_aura: (() => {
+      const g = new THREE.Group();
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 14, 12),
+        standAccentMat
+      );
+      const orbit = new THREE.Mesh(
+        new THREE.TorusGeometry(0.52, 0.055, 8, 20),
+        chromeMat
+      );
+      orbit.rotation.x = Math.PI / 3;
+      g.add(ball, orbit);
+      return g;
+    })(),
+  };
+
+  (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
+    grp.visible = false;
+    heldItemAnchor.add(grp);
+  });
+
+  // Drift Spark Clusters
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const createSparkCluster = () => {
+    const g = new THREE.Group();
+    const s1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), sparkMat);
+    const s2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), sparkMat);
+    s2.position.set(0.22, 0.18, -0.15);
+    const s3 = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), sparkMat);
+    s3.position.set(-0.18, 0.24, -0.1);
+    g.add(s1, s2, s3);
+    g.visible = false;
+    return g;
+  };
+  const sparkLeft = createSparkCluster();
+  sparkLeft.position.set(-1.12, 0.25, -1.62);
+  const sparkRight = createSparkCluster();
+  sparkRight.position.set(1.12, 0.25, -1.62);
+  bodyPivot.add(sparkLeft, sparkRight);
+
+  const auraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.45, 0.11, 10, 36),
+    new THREE.MeshBasicMaterial({ color: 0x4ade80 })
+  );
+  auraRing.rotation.x = Math.PI / 2;
+  auraRing.position.y = 0.55;
+  auraRing.visible = false;
+  bodyPivot.add(auraRing);
+
+  return {
+    root,
+    bodyPivot,
+    shadowMesh,
+    frontLeftWheel,
+    frontRightWheel,
+    rearLeftWheel,
+    rearRightWheel,
+    steeringWheel,
+    flameLeft,
+    flameRight,
+    flameCoreLeft,
+    flameCoreRight,
+    sparkLeft,
+    sparkRight,
+    sparkMat,
+    auraRing,
+    juliaHead: cjHeadPivot,
+    houseGroup: null,
+    heldItemAnchor,
+    heldItemVisuals,
+    updateDriverPose,
+    disposeAsync: () => {
+      disposed = true;
+    },
+  };
+}
+
+// ---------- RIVAL AMBULANCE (DR. BOWSER & KOOPA TROOPA) ----------
+
+export function buildBowserAmbulanceKart(
+  maxAnisotropy: number
+): BowserAmbulanceRig {
+  const root = new THREE.Group();
+  root.add(createContactShadowMesh(2.15, 3.1));
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const decalTex = createAmbulanceDecalTexture(maxAnisotropy);
+
+  const whiteVanMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf8fafc,
+    roughness: 0.2,
+    metalness: 0.15,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.1,
+  });
+  const sideDecalMat = new THREE.MeshStandardMaterial({
+    map: decalTex,
+    roughness: 0.3,
+    metalness: 0.15,
+  });
+  const redStripeMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    roughness: 0.28,
+    metalness: 0.35,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.38,
+    metalness: 0.82,
+  });
+  const spikeSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.14,
+    metalness: 0.95,
+  });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f172a,
+    roughness: 0.08,
+    metalness: 0.4,
+    clearcoat: 1.0,
+  });
+
+  // Main Ambulance Cargo Box (crisp emergency decals + roof bevel trim)
+  const cargoBox = new THREE.Mesh(
+    new THREE.BoxGeometry(2.56, 1.62, 3.45),
+    [
+      sideDecalMat,
+      sideDecalMat,
+      whiteVanMat,
+      darkMetalMat,
+      whiteVanMat,
+      whiteVanMat,
+    ]
+  );
+  cargoBox.position.set(0, 1.42, -0.58);
+  cargoBox.castShadow = true;
+  bodyPivot.add(cargoBox);
+
+  // Roof bevel cap + dual exhaust chimneys
+  const roofCap = new THREE.Mesh(
+    new THREE.BoxGeometry(2.26, 0.16, 3.18),
+    redStripeMat
+  );
+  roofCap.position.set(0, 2.28, -0.58);
+  bodyPivot.add(roofCap);
+
+  for (const ex of [-1.18, 1.18]) {
+    const stack = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.13, 1.35, 10),
+      darkMetalMat
+    );
+    stack.position.set(ex, 1.95, 0.65);
+    bodyPivot.add(stack);
+  }
+
+  // Front Open Cab + Sloped Grille + Armored Windshield Frame
+  const frontCab = new THREE.Mesh(
+    new THREE.BoxGeometry(2.44, 0.92, 1.56),
+    whiteVanMat
+  );
+  frontCab.position.set(0, 1.02, 1.62);
+  frontCab.castShadow = true;
+  bodyPivot.add(frontCab);
+
+  const hoodRed = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.12, 1.2),
+    redStripeMat
+  );
+  hoodRed.position.set(0, 1.5, 1.72);
+  bodyPivot.add(hoodRed);
+
+  const grille = new THREE.Mesh(
+    new THREE.BoxGeometry(2.54, 0.48, 0.36),
+    darkMetalMat
+  );
+  grille.position.set(0, 0.64, 2.42);
+  bodyPivot.add(grille);
+
+  // Bowser Spikes along front armored bumper!
+  for (const sx of [-1.02, -0.34, 0.34, 1.02]) {
+    const spike = new THREE.Mesh(
+      new THREE.ConeGeometry(0.15, 0.48, 10),
+      spikeSteelMat
+    );
+    spike.rotation.x = Math.PI / 2;
+    spike.position.set(sx, 0.66, 2.72);
+    bodyPivot.add(spike);
+  }
+
+  // Menacing Dual Headlights on Front Cab
+  for (const hx of [-0.95, 0.95]) {
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.38, 0.2, 0.1),
+      new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfacc15,
+        emissiveIntensity: 1.6,
+      })
+    );
+    lamp.position.set(hx, 1.08, 2.42);
+    bodyPivot.add(lamp);
+  }
+
+  // Flashing Siren Lightbar + Glowing Volumetric Beacon Halos on Roof
+  const lightbarBase = new THREE.Mesh(
+    new THREE.BoxGeometry(1.92, 0.16, 0.48),
+    darkMetalMat
+  );
+  lightbarBase.position.set(0, 2.42, 0.62);
+  bodyPivot.add(lightbarBase);
+
+  const sirenRedMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.8,
+    roughness: 0.15,
+  });
+  const sirenBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.2,
+    roughness: 0.15,
+  });
+  const sirenRed = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.32, 12),
+    sirenRedMat
+  );
+  sirenRed.position.set(-0.56, 2.6, 0.62);
+  const sirenBlue = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.32, 12),
+    sirenBlueMat
+  );
+  sirenBlue.position.set(0.56, 2.6, 0.62);
+  bodyPivot.add(sirenRed, sirenBlue);
+
+  // Subtle spinning strobe wing above sirens
+  const sirenBeamGroup = new THREE.Group();
+  sirenBeamGroup.position.set(0, 2.62, 0.62);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.22,
+  });
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 0.35), beamMat);
+  sirenBeamGroup.add(beam);
+  bodyPivot.add(sirenBeamGroup);
+
+  // Rear Double Doors + Medical Red Cross + Safety Step Bumper
+  const rearFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(2.15, 1.25, 0.12),
+    glassMat
+  );
+  rearFrame.position.set(0, 1.46, -2.31);
+  bodyPivot.add(rearFrame);
+
+  const rearCrossV = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.78, 0.14),
+    redStripeMat
+  );
+  rearCrossV.position.set(0, 1.48, -2.34);
+  const rearCrossH = new THREE.Mesh(
+    new THREE.BoxGeometry(0.78, 0.24, 0.14),
+    redStripeMat
+  );
+  rearCrossH.position.set(0, 1.48, -2.34);
+  bodyPivot.add(rearCrossV, rearCrossH);
+
+  const rearStep = new THREE.Mesh(
+    new THREE.BoxGeometry(2.44, 0.24, 0.96),
+    darkMetalMat
+  );
+  rearStep.position.set(0, 0.56, -2.6);
+  bodyPivot.add(rearStep);
+
+  // 4 Heavy Spiked Ambulance Wheels
+  const wheels: THREE.Group[] = [];
+  const wheelCoords: Array<[number, number]> = [
+    [-1.4, 1.54],
+    [1.4, 1.54],
+    [-1.4, -1.24],
+    [1.4, -1.24],
+  ];
+  for (const [wx, wz] of wheelCoords) {
+    const w = buildDetailedWheel(0.58, 0.44, 0xe2e8f0, true);
+    w.position.set(wx, 0.58, wz);
+    bodyPivot.add(w);
+    wheels.push(w);
+  }
+
+  // DR. BOWSER M.D. (in the open front cab!)
+  const bowserShellMat = new THREE.MeshStandardMaterial({
+    color: 0x15803d,
+    roughness: 0.42,
+    metalness: 0.18,
+  });
+  const bowserSkinMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.5,
+  });
+  const bowserHornsMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    roughness: 0.3,
+  });
+  const bowserGroup = new THREE.Group();
+  bowserGroup.position.set(0, 1.54, 1.5);
+
+  const bowserBody = new THREE.Mesh(
+    new THREE.SphereGeometry(0.64, 16, 14),
+    whiteVanMat // Doctor's Coat
+  );
+  bowserBody.scale.set(1.18, 0.95, 1.0);
+  bowserGroup.add(bowserBody);
+
+  const bowserShell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.62, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    bowserShellMat
+  );
+  bowserShell.rotation.x = -Math.PI * 0.5;
+  bowserShell.position.set(0, 0.08, -0.24);
+  bowserGroup.add(bowserShell);
+
+  // Bowser's Spikes on his back shell!
+  for (const [sx, sy] of [
+    [0, 0.45],
+    [-0.3, 0.2],
+    [0.3, 0.2],
+  ]) {
+    const shSpike = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.3, 8),
+      bowserHornsMat
+    );
+    shSpike.rotation.x = -Math.PI * 0.42;
+    shSpike.position.set(sx, sy, -0.78);
+    bowserGroup.add(shSpike);
+  }
+
+  const bowserHead = new THREE.Group();
+  bowserHead.position.set(0, 0.64, 0.22);
+  const bHeadSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(0.44, 16, 14),
+    bowserSkinMat
+  );
+  bowserHead.add(bHeadSphere);
+  addAnimeEyes(bowserHead, 0xe11d48, 0.44, true);
+
+  const bSnout = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 12, 10),
+    bowserHornsMat
+  );
+  bSnout.scale.set(1.25, 0.8, 1.1);
+  bSnout.position.set(0, -0.06, 0.34);
+  bowserHead.add(bSnout);
+
+  const bowserMane = new THREE.Mesh(
+    new THREE.ConeGeometry(0.26, 0.4, 8),
+    redStripeMat
+  );
+  bowserMane.position.set(0, 0.46, -0.04);
+  bowserHead.add(bowserMane);
+
+  const docMirror = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.16, 0.07, 14),
+    spikeSteelMat
+  );
+  docMirror.rotation.x = Math.PI / 2;
+  docMirror.position.set(0, 0.26, 0.4);
+  bowserHead.add(docMirror);
+
+  for (const hx of [-0.3, 0.3]) {
+    const horn = new THREE.Mesh(
+      new THREE.ConeGeometry(0.1, 0.34, 8),
+      bowserHornsMat
+    );
+    horn.rotation.z = hx < 0 ? 0.55 : -0.55;
+    horn.position.set(hx, 0.34, -0.02);
+    bowserHead.add(horn);
+  }
+  bowserGroup.add(bowserHead);
+  bodyPivot.add(bowserGroup);
+
+  // KOOPA TROOPA standing on the rear bumper tossing Green Shells!
+  const koopaGroup = new THREE.Group();
+  koopaGroup.position.set(0, 0.72, -2.62);
+
+  const koopaSkinMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    roughness: 0.48,
+  });
+  const koopaShellMat = new THREE.MeshStandardMaterial({
+    color: 0x16a34a,
+    roughness: 0.32,
+    metalness: 0.18,
+  });
+  const koopaRimMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    roughness: 0.55,
+  });
+  const koopaShoesMat = new THREE.MeshStandardMaterial({
+    color: 0xea580c,
+    roughness: 0.45,
+  });
+
+  // Boots firmly planted on the ambulance step!
+  for (const fx of [-0.17, 0.17]) {
+    const boot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.14, 0.28),
+      koopaShoesMat
+    );
+    boot.position.set(fx, 0.07, -0.04);
+    koopaGroup.add(boot);
+  }
+
+  const koopaBelly = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.25, 0.32, 4, 12),
+    koopaSkinMat
+  );
+  koopaBelly.position.y = 0.42;
+  koopaGroup.add(koopaBelly);
+
+  const koopaShell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.39, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    koopaShellMat
+  );
+  koopaShell.rotation.x = Math.PI * 0.5;
+  koopaShell.position.set(0, 0.44, 0.08);
+  koopaGroup.add(koopaShell);
+
+  const koopaShellRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.37, 0.065, 8, 18),
+    koopaRimMat
+  );
+  koopaShellRim.position.set(0, 0.44, 0.08);
+  koopaGroup.add(koopaShellRim);
+
+  // Koopa Head facing backward at Julia & House (notice rotation.y = Math.PI!)
+  const koopaHead = new THREE.Group();
+  koopaHead.position.set(0, 0.96, -0.05);
+  koopaHead.rotation.y = Math.PI;
+  const kSkull = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 14, 12),
+    koopaSkinMat
+  );
+  koopaHead.add(kSkull);
+  addAnimeEyes(koopaHead, 0x0f172a, 0.25, true);
+
+  const koopaSnout = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 12, 10),
+    koopaSkinMat
+  );
+  koopaSnout.scale.set(1.12, 0.84, 1.35);
+  koopaSnout.position.set(0, -0.05, 0.22);
+  koopaHead.add(koopaSnout);
+  koopaGroup.add(koopaHead);
+
+  // Left arm holding ambulance grab-rail
+  const koopaArmLeft = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.075, 0.26, 4, 8),
+    koopaSkinMat
+  );
+  koopaArmLeft.position.set(-0.32, 0.68, 0.16);
+  koopaArmLeft.rotation.x = 0.7;
+  koopaGroup.add(koopaArmLeft);
+
+  // Right arm holding a Green Shell ready to throw backward!
+  const koopaArmRight = new THREE.Group();
+  koopaArmRight.position.set(0.36, 0.7, -0.08);
+  const armMesh = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.08, 0.28, 4, 8),
+    koopaSkinMat
+  );
+  armMesh.position.y = 0.12;
+  koopaArmRight.add(armMesh);
+
+  const heldMiniShell = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 12, 10),
+    koopaShellMat
+  );
+  heldMiniShell.position.set(0, 0.3, -0.1);
+  koopaArmRight.add(heldMiniShell);
+  koopaGroup.add(koopaArmRight);
+
+  bodyPivot.add(koopaGroup);
+
+  return {
+    root,
+    bodyPivot,
+    wheels,
+    sirenRedMat,
+    sirenBlueMat,
+    sirenBeamGroup,
+    bowserHead,
+    koopaGroup,
+    koopaArmRight,
+  };
+}
+
+// ---------- PROJECTILES ----------
+
+function createProjectileMesh(kind: KartProjectileState['kind']): THREE.Group {
+  const g = new THREE.Group();
+  if (kind === 'koopa_green_shell') {
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.64, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new THREE.MeshStandardMaterial({
+        color: 0x16a34a,
+        roughness: 0.22,
+        metalness: 0.28,
+      })
+    );
+    shell.position.y = 0.25;
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.12, 8, 18),
+      new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.5 })
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.26;
+    const hexRidge = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.055, 6, 6),
+      new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.4 })
+    );
+    hexRidge.rotation.x = Math.PI / 2;
+    hexRidge.position.y = 0.65;
+    g.add(shell, rim, hexRidge);
+  } else if (kind === 'red_capsule') {
+    const topHalf = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.45, 0.45, 4, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+      })
+    );
+    topHalf.rotation.x = Math.PI / 2;
+    topHalf.position.y = 0.62;
+    const botHalf = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.47, 0.47, 0.45, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+      })
+    );
+    botHalf.rotation.x = Math.PI / 2;
+    botHalf.position.set(0, 0.62, -0.25);
+    g.add(topHalf, botHalf);
+  } else {
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.62, 1.05, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xa855f7,
+        emissive: 0x9333ea,
+        emissiveIntensity: 0.5,
+        roughness: 0.3,
+      })
+    );
+    cone.position.y = 0.55;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.55, 0.06, 6, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.14;
+    g.add(cone, ring);
+  }
+  return g;
+}
+
+// ---------- TRACK & WORLD GEOMETRY ----------
+
+function buildTrackRibbonGeometry(
+  samples: KartTrackPoint[],
+  halfWidth: number,
+  yOffset: number
+): THREE.BufferGeometry {
+  const n = samples.length;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= n; i++) {
+    const pt = samples[i % n];
+    const lx = pt.x - pt.rx * halfWidth;
+    const lz = pt.z - pt.rz * halfWidth;
+    const rx = pt.x + pt.rx * halfWidth;
+    const rz = pt.z + pt.rz * halfWidth;
+
+    positions.push(lx, pt.y + yOffset, lz);
+    positions.push(rx, pt.y + yOffset, rz);
+
+    const v = (i / n) * 44;
+    uvs.push(0, v);
+    uvs.push(1, v);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const i0 = i * 2;
+    const i1 = i0 + 1;
+    const i2 = i0 + 2;
+    const i3 = i0 + 3;
+    // Counter-clockwise winding viewed from +Y above so normals point +Y upward!
+    indices.push(i0, i1, i2);
+    indices.push(i1, i3, i2);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildGuardrailWallGeometry(
+  samples: KartTrackPoint[],
+  offsetLat: number,
+  bottomY: number,
+  topY: number
+): THREE.BufferGeometry {
+  const n = samples.length;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= n; i++) {
+    const pt = samples[i % n];
+    const x = pt.x + pt.rx * offsetLat;
+    const z = pt.z + pt.rz * offsetLat;
+
+    positions.push(x, pt.y + bottomY, z);
+    positions.push(x, pt.y + topY, z);
+
+    const u = (i / n) * 60;
+    uvs.push(u, 0);
+    uvs.push(u, 1);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const i0 = i * 2;
+    const i1 = i0 + 1;
+    const i2 = i0 + 2;
+    const i3 = i0 + 3;
+    indices.push(i0, i2, i1);
+    indices.push(i1, i2, i3);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function buildKartWorld(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+  standAccentHex: string,
+  hasSteelBall: boolean,
+  itemBoxes: KartItemBoxState[],
+  boostPads: KartBoostPadState[],
+  racersConfig?: KartWorldRacersConfig
+): KartWorldHandles {
+  const playerDriver: KartDriverId = racersConfig?.playerDriver ?? 'julia_house';
+  const extraRivalDrivers = racersConfig?.extraRivalDrivers ?? [];
+
+  const samples = TRACK_DATA.samples;
+
+  // Textured Snowy Alpine Valley Terrain with subtle hills outside the road
+  const groundGeo = new THREE.PlaneGeometry(960, 960, 36, 36);
+  groundGeo.rotateX(-Math.PI / 2);
+  const posAttr = groundGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i) + 60;
+    const vz = posAttr.getZ(i);
+    const wave =
+      Math.sin(vx * 0.03) * Math.cos(vz * 0.03) * 1.4 - 2.2;
+    posAttr.setY(i, wave);
+  }
+  groundGeo.computeVertexNormals();
+
+  const snowFloor = new THREE.Mesh(
+    groundGeo,
+    new THREE.MeshStandardMaterial({
+      map: createSnowTerrainTexture(maxAnisotropy),
+      roughness: 0.88,
+      metalness: 0.04,
+    })
+  );
+  snowFloor.position.set(60, -0.8, 0);
+  snowFloor.receiveShadow = true;
+  scene.add(snowFloor);
+
+  // Highway Asphalt Surface + Crimson/Slate Steel Girder Sub-Deck
+  const roadTex = createAsphaltRoadTexture(maxAnisotropy);
+  const roadGeo = buildTrackRibbonGeometry(samples, TRACK_HALF_WIDTH + 1.35, 0.02);
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: roadTex,
+    roughness: 0.48,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  scene.add(roadMesh);
+
+  const deckGeo = buildTrackRibbonGeometry(samples, TRACK_HALF_WIDTH + 1.85, -0.38);
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: 0xe11d48,
+    roughness: 0.42,
+    metalness: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+  scene.add(deckMesh);
+
+  // Double-sided Red/Silver Racing Guardrail Ribbons along Left & Right Edges
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.3,
+    metalness: 0.82,
+    side: THREE.DoubleSide,
+  });
+  const neonRailMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    side: THREE.DoubleSide,
+  });
+  for (const side of [-1, 1]) {
+    const lat = side * (TRACK_HALF_WIDTH + 1.32);
+    const rail = new THREE.Mesh(
+      buildGuardrailWallGeometry(samples, lat, 0.35, 0.82),
+      railMat
+    );
+    scene.add(rail);
+
+    const glowStrip = new THREE.Mesh(
+      buildGuardrailWallGeometry(samples, lat - side * 0.05, 0.48, 0.58),
+      neonRailMat
+    );
+    scene.add(glowStrip);
+  }
+
+  // Instanced Bridge Pillars + Trackside Glowing Streetlights + Neon Speed Tunnel
+  const pillarCount = 56;
+  const bridgePillarGeo = new THREE.CylinderGeometry(1.1, 1.35, 24, 10);
+  const bridgePillarMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.72,
+    metalness: 0.25,
+  });
+  const bridgePillars = new THREE.InstancedMesh(
+    bridgePillarGeo,
+    bridgePillarMat,
+    pillarCount
+  );
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < pillarCount; i++) {
+    const pt = sampleTrackAt((i / pillarCount) % 1);
+    dummy.position.set(pt.x, pt.y - 12.35, pt.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    bridgePillars.setMatrixAt(i, dummy.matrix);
+  }
+  bridgePillars.computeBoundingSphere();
+  scene.add(bridgePillars);
+
+  // Trackside Glowing Streetlamps (alternating left & right)
+  const lampCount = 40;
+  const lampPoleMesh = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.12, 0.16, 6.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.35 }),
+    lampCount
+  );
+  const lampHeadMesh = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.45, 10, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+    lampCount
+  );
+  for (let i = 0; i < lampCount; i++) {
+    const pt = sampleTrackAt(((i + 0.5) / lampCount) % 1);
+    const side = i % 2 === 0 ? 1 : -1;
+    const px = pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 1.55);
+    const pz = pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 1.55);
+    dummy.position.set(px, pt.y + 3.0, pz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    lampPoleMesh.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(px - pt.rx * side * 0.45, pt.y + 6.1, pz - pt.rz * side * 0.45);
+    dummy.updateMatrix();
+    lampHeadMesh.setMatrixAt(i, dummy.matrix);
+  }
+  lampPoleMesh.computeBoundingSphere();
+  lampHeadMesh.computeBoundingSphere();
+  scene.add(lampPoleMesh, lampHeadMesh);
+
+  // Neon Cyber-Alpine Speed Tunnel Arches on the fast return sweep (s: 0.80 .. 0.90)
+  const tunnelArchGeo = new THREE.TorusGeometry(TRACK_HALF_WIDTH + 1.6, 0.52, 8, 22, Math.PI);
+  const tunnelCyanMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.85,
+    roughness: 0.25,
+    metalness: 0.7,
+  });
+  const tunnelPinkMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0xf43f5e,
+    emissiveIntensity: 0.85,
+    roughness: 0.25,
+    metalness: 0.7,
+  });
+  for (let i = 0; i < 10; i++) {
+    const sPos = 0.8 + i * 0.011;
+    const pt = sampleTrackAt(sPos);
+    const arch = new THREE.Mesh(
+      tunnelArchGeo,
+      i % 2 === 0 ? tunnelCyanMat : tunnelPinkMat
+    );
+    arch.position.set(pt.x, pt.y + 0.2, pt.z);
+    arch.rotation.y = Math.atan2(pt.tx, pt.tz) + Math.PI / 2;
+    scene.add(arch);
+  }
+
+  // Corner Chevron Warning Signs along outer curves
+  const signTex = createCurveSignTexture(maxAnisotropy);
+  const signMat = new THREE.MeshStandardMaterial({
+    map: signTex,
+    emissive: 0xfacc15,
+    emissiveMap: signTex,
+    emissiveIntensity: 0.35,
+  });
+  for (const [sPos, side] of [
+    [0.14, 1],
+    [0.24, -1],
+    [0.42, 1],
+    [0.64, 1],
+    [0.78, -1],
+    [0.91, 1],
+  ] as Array<[number, number]>) {
+    const pt = sampleTrackAt(sPos);
+    const signGroup = new THREE.Group();
+    signGroup.position.set(
+      pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 2.2),
+      pt.y + 1.9,
+      pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 2.2)
+    );
+    signGroup.rotation.y = Math.atan2(-pt.tx, -pt.tz);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.1, 0.2), signMat);
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 2.2, 8),
+      bridgePillarMat
+    );
+    post.position.y = -1.3;
+    signGroup.add(board, post);
+    scene.add(signGroup);
+  }
+
+  // Grand Checkered Start / Finish Archway with Interactive 3-Light Starting Gantry
+  const startPt = sampleTrackAt(0.0);
+  const startAngle = Math.atan2(startPt.tx, startPt.tz);
+  const startGroup = new THREE.Group();
+  startGroup.position.set(startPt.x, startPt.y, startPt.z);
+  startGroup.rotation.y = startAngle;
+
+  const checkerMat = new THREE.MeshStandardMaterial({
+    map: createCheckerTexture(maxAnisotropy),
+    roughness: 0.45,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const startStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry((TRACK_HALF_WIDTH + 1.1) * 2, 3.6),
+    checkerMat
+  );
+  startStrip.rotation.x = -Math.PI / 2;
+  startStrip.position.y = 0.05;
+  startGroup.add(startStrip);
+
+  const pillarMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.24,
+    metalness: 0.82,
+  });
+  for (const px of [-(TRACK_HALF_WIDTH + 1.4), TRACK_HALF_WIDTH + 1.4]) {
+    const pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.65, 8.8, 12),
+      pillarMat
+    );
+    pillar.position.set(px, 4.4, 0);
+    pillar.castShadow = true;
+    startGroup.add(pillar);
+
+    // Checkered waving flag topper on each pillar
+    const flag = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 1.1, 0.12),
+      checkerMat
+    );
+    flag.position.set(px, 9.2, 0);
+    startGroup.add(flag);
+  }
+
+  const archSign = new THREE.Mesh(
+    new THREE.BoxGeometry((TRACK_HALF_WIDTH + 1.9) * 2, 3.0, 0.65),
+    new THREE.MeshStandardMaterial({
+      map: createBannerTexture(maxAnisotropy),
+      roughness: 0.35,
+    })
+  );
+  archSign.position.set(0, 7.8, 0);
+  startGroup.add(archSign);
+
+  // Starting Traffic Lights (Red -> Amber -> Green) suspended under the arch!
+  const gantryRedMat = new THREE.MeshStandardMaterial({
+    color: 0x7f1d1d,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.1,
+  });
+  const gantryAmberMat = new THREE.MeshStandardMaterial({
+    color: 0x78350f,
+    emissive: 0xfacc15,
+    emissiveIntensity: 0.1,
+  });
+  const gantryGreenMat = new THREE.MeshStandardMaterial({
+    color: 0x14532d,
+    emissive: 0x22c55e,
+    emissiveIntensity: 0.1,
+  });
+  const lightHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(4.2, 1.1, 0.7),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+  );
+  lightHousing.position.set(0, 5.75, 0);
+  startGroup.add(lightHousing);
+
+  const lRed = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), gantryRedMat);
+  lRed.position.set(-1.15, 5.75, -0.32);
+  const lAmber = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), gantryAmberMat);
+  lAmber.position.set(0, 5.75, -0.32);
+  const lGreen = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), gantryGreenMat);
+  lGreen.position.set(1.15, 5.75, -0.32);
+  startGroup.add(lRed, lAmber, lGreen);
+  scene.add(startGroup);
+
+  // Boost Pads along track
+  const boostTex = createBoostChevronTexture(maxAnisotropy);
+  const boostMat = new THREE.MeshBasicMaterial({
+    map: boostTex,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  for (const pad of boostPads) {
+    const pt = sampleTrackAt(pad.s);
+    if (pad.isRamp) {
+      // Raised 3D Jump Ramp with bright boost chevrons!
+      const rampGroup = new THREE.Group();
+      rampGroup.position.set(
+        pt.x + pt.rx * pad.lateral,
+        pt.y + 0.35,
+        pt.z + pt.rz * pad.lateral
+      );
+      rampGroup.rotation.y = Math.atan2(pt.tx, pt.tz);
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.36, 7.2),
+        new THREE.MeshStandardMaterial({
+          map: boostTex,
+          emissive: 0x38bdf8,
+          emissiveMap: boostTex,
+          emissiveIntensity: 0.75,
+        })
+      );
+      deck.rotation.x = -0.18;
+      rampGroup.add(deck);
+      scene.add(rampGroup);
+    } else {
+      const padMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 5.8), boostMat);
+      padMesh.position.set(
+        pt.x + pt.rx * pad.lateral,
+        pt.y + 0.06,
+        pt.z + pt.rz * pad.lateral
+      );
+      padMesh.rotation.order = 'YXZ';
+      padMesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+      padMesh.rotation.x = -Math.PI / 2;
+      scene.add(padMesh);
+    }
+  }
+
+  // Iridescent Double-Layer '?' Item Boxes with Glowing Holo-Rings
+  const boxTex = createItemBoxTexture(maxAnisotropy);
+  const boxInnerMat = new THREE.MeshStandardMaterial({
+    map: boxTex,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.45,
+    roughness: 0.18,
+    metalness: 0.25,
+  });
+  const boxShellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.36,
+    roughness: 0.08,
+    metalness: 0.15,
+    clearcoat: 1.0,
+  });
+  const boxInnerGeo = new THREE.BoxGeometry(1.38, 1.38, 1.38);
+  const boxShellGeo = new THREE.BoxGeometry(1.86, 1.86, 1.86);
+  const boxHaloGeo = new THREE.RingGeometry(0.85, 1.22, 20);
+  const boxHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.55,
+    side: THREE.DoubleSide,
+  });
+
+  const boxGroups = new Map<string, THREE.Group>();
+  for (const box of itemBoxes) {
+    const pt = sampleTrackAt(box.s);
+    const grp = new THREE.Group();
+    grp.position.set(
+      pt.x + pt.rx * box.lateral,
+      pt.y + 1.45,
+      pt.z + pt.rz * box.lateral
+    );
+    const inner = new THREE.Mesh(boxInnerGeo, boxInnerMat);
+    const outer = new THREE.Mesh(boxShellGeo, boxShellMat);
+    outer.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+    const halo = new THREE.Mesh(boxHaloGeo, boxHaloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -1.36;
+    grp.add(inner, outer, halo);
+    scene.add(grp);
+    boxGroups.set(box.id, grp);
+  }
+
+  // Layered Snow-Dusted Pine Trees (InstancedMesh with 2 foliage tiers per tree!)
+  const treeCount = 86;
+  const trunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 2.8, 7);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: 0x5c3a21,
+    roughness: 0.9,
+  });
+  const lowerCanopyGeo = new THREE.ConeGeometry(2.65, 5.2, 8);
+  const upperCanopyGeo = new THREE.ConeGeometry(1.9, 4.4, 8);
+  const foliageMat = new THREE.MeshStandardMaterial({
+    color: 0x166534,
+    roughness: 0.78,
+  });
+  const snowCrownMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    roughness: 0.7,
+  });
+
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+  const lowerCanopies = new THREE.InstancedMesh(
+    lowerCanopyGeo,
+    foliageMat,
+    treeCount
+  );
+  const upperCanopies = new THREE.InstancedMesh(
+    upperCanopyGeo,
+    snowCrownMat,
+    treeCount
+  );
+  const tint = new THREE.Color();
+
+  for (let i = 0; i < treeCount; i++) {
+    const pt = sampleTrackAt((i / treeCount + 0.013) % 1);
+    const side = i % 2 === 0 ? 1 : -1;
+    const dist = TRACK_HALF_WIDTH + 9.5 + ((i * 7) % 24);
+    const x = pt.x + pt.rx * side * dist;
+    const z = pt.z + pt.rz * side * dist;
+    const scale = 0.95 + ((i * 19) % 35) / 100;
+
+    dummy.position.set(x, -0.4, z);
+    dummy.scale.set(scale, scale, scale);
+    dummy.rotation.y = (i * 1.1) % (Math.PI * 2);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(x, 3.1 * scale, z);
+    dummy.updateMatrix();
+    lowerCanopies.setMatrixAt(i, dummy.matrix);
+    tint.setHSL(0.36 + ((i % 5) - 2) * 0.015, 0.56, 0.24 + (i % 4) * 0.035);
+    lowerCanopies.setColorAt(i, tint);
+
+    dummy.position.set(x, 5.6 * scale, z);
+    dummy.updateMatrix();
+    upperCanopies.setMatrixAt(i, dummy.matrix);
+  }
+  trunks.computeBoundingSphere();
+  lowerCanopies.computeBoundingSphere();
+  upperCanopies.computeBoundingSphere();
+  scene.add(trunks, lowerCanopies, upperCanopies);
+
+  // Towering Snow-Capped Alpine Peaks framing the horizon
+  const peakMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.85,
+  });
+  const capMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.65,
+  });
+  for (let i = 0; i < 16; i++) {
+    const angle = (i / 16) * Math.PI * 2;
+    const rad = 235 + (i % 3) * 40;
+    const px = 58 + Math.cos(angle) * rad;
+    const pz = Math.sin(angle) * rad;
+    const h = 68 + (i % 4) * 24;
+    const r = 40 + (i % 3) * 12;
+
+    const mountain = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), peakMat);
+    mountain.position.set(px, h * 0.5 - 3, pz);
+    mountain.rotation.y = i * 0.4;
+    scene.add(mountain);
+
+    const snowCap = new THREE.Mesh(
+      new THREE.ConeGeometry(r * 0.44, h * 0.44, 8),
+      capMat
+    );
+    snowCap.position.set(px, h * 0.79 - 3, pz);
+    snowCap.rotation.y = i * 0.4;
+    scene.add(snowCap);
+  }
+
+  // Helper to instantiate any playable/NPC standard kart rig
+  const createDriverRig = (driverId: KartDriverId): HeroKartRig =>
+    driverId === 'cj_ps2'
+      ? buildCjConvertibleKart(maxAnisotropy, standAccentHex)
+      : buildHeroDoubleKart(maxAnisotropy, standAccentHex, hasSteelBall);
+
+  // Player Kart (Julia & House OR CJ in his Green Convertible!)
+  const heroKart = createDriverRig(playerDriver);
+  // Boss Rival Ambulance (Dr. Bowser & Koopa Troopa)
+  const bowserKart = buildBowserAmbulanceKart(maxAnisotropy);
+  scene.add(heroKart.root, bowserKart.root);
+
+  // Any Extra Arcade NPC Karts (e.g. CJ NPC when playing Julia, or Julia & House NPC when playing CJ!)
+  const extraRivalKarts = new Map<string, HeroKartRig>();
+  for (const extraDriver of extraRivalDrivers) {
+    if (extraDriver === playerDriver || extraDriver === 'bowser_koopa') continue;
+    const npcId = `npc_${extraDriver}`;
+    const rig = createDriverRig(extraDriver);
+    extraRivalKarts.set(npcId, rig);
+    scene.add(rig.root);
+  }
+
+  const projectileGroup = new THREE.Group();
+  scene.add(projectileGroup);
+  const projectileMeshes = new Map<number, THREE.Group>();
+
+  const updateStandardRig = (
+    rig: HeroKartRig,
+    racer: KartRacerState,
+    timeSec: number,
+    dt: number
+  ) => {
+    const pt = sampleTrackAt(racer.s);
+    rig.root.position.set(racer.x, pt.y, racer.z);
+    const driftVisualYaw = racer.drifting ? -racer.driftDir * 0.22 : 0;
+    const spinYaw = racer.spinoutTimer > 0 ? racer.spinoutTimer * 12 : 0;
+    rig.root.rotation.y = racer.yaw + driftVisualYaw + spinYaw;
+    rig.bodyPivot.position.y = racer.hopY;
+    rig.shadowMesh.scale.setScalar(Math.max(0.45, 1 - racer.hopY * 0.1));
+    rig.bodyPivot.rotation.x =
+      -Math.asin(Math.max(-0.5, Math.min(0.5, pt.ty))) -
+      Math.max(-0.22, Math.min(0.22, racer.hopVel * 0.018));
+    rig.bodyPivot.rotation.z =
+      -racer.steerAngle * 0.11 + (racer.drifting ? racer.driftDir * 0.1 : 0);
+
+    const wheelSpin = (racer.speed * dt) / 0.45;
+    rig.frontLeftWheel.rotation.y = -racer.steerAngle * 0.38;
+    rig.frontRightWheel.rotation.y = -racer.steerAngle * 0.38;
+    rig.steeringWheel.rotation.z = racer.steerAngle * 0.85;
+    rig.frontLeftWheel.children[0].rotation.x += wheelSpin;
+    rig.frontRightWheel.children[0].rotation.x += wheelSpin;
+    rig.rearLeftWheel.children[0].rotation.x += wheelSpin;
+    rig.rearRightWheel.children[0].rotation.x += wheelSpin;
+
+    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
+    rig.flameLeft.visible = boosting;
+    rig.flameRight.visible = boosting;
+    rig.flameCoreLeft.visible = boosting;
+    rig.flameCoreRight.visible = boosting;
+    if (boosting) {
+      const fScale = 0.9 + Math.sin(timeSec * 38) * 0.28;
+      rig.flameLeft.scale.set(1, 1, fScale);
+      rig.flameRight.scale.set(1, 1, fScale);
+      rig.flameCoreLeft.scale.set(1, 1, fScale * 0.95);
+      rig.flameCoreRight.scale.set(1, 1, fScale * 0.95);
+    }
+
+    const showSparks = racer.drifting && racer.driftTier > 0;
+    rig.sparkLeft.visible = showSparks;
+    rig.sparkRight.visible = showSparks;
+    if (showSparks) {
+      rig.sparkMat.color.setHex(
+        racer.driftTier === 3
+          ? 0xec4899
+          : racer.driftTier === 2
+          ? 0xf97316
+          : 0x38bdf8
+      );
+      const spScale = 0.85 + racer.driftTier * 0.28;
+      rig.sparkLeft.scale.setScalar(spScale);
+      rig.sparkRight.scale.setScalar(spScale);
+      rig.sparkLeft.rotation.y += dt * 16;
+      rig.sparkRight.rotation.y -= dt * 16;
+    }
+
+    rig.auraRing.visible = racer.starAuraTimer > 0;
+    if (rig.auraRing.visible) {
+      rig.auraRing.rotation.z += dt * 8;
+    }
+
+    for (const [itemKey, itemGrp] of Object.entries(rig.heldItemVisuals) as Array<
+      [KartItemId, THREE.Group]
+    >) {
+      itemGrp.visible = racer.heldItem === itemKey;
+      if (itemGrp.visible) {
+        itemGrp.rotation.y += dt * 3.5;
+        itemGrp.position.y = Math.sin(timeSec * 5) * 0.14;
+      }
+    }
+
+    if (rig.houseGroup) {
+      rig.houseGroup.rotation.z = Math.sin(timeSec * 4.5) * 0.06;
+    }
+    rig.juliaHead.rotation.y = -racer.steerAngle * 0.22;
+    rig.updateDriverPose?.(racer, timeSec, dt);
+  };
+
+  const updateVisuals = (
+    timeSec: number,
+    dt: number,
+    player: KartRacerState,
+    rivalsOrBowser: KartRacerState | KartRacerState[],
+    boxes: KartItemBoxState[],
+    projectiles: KartProjectileState[],
+    koopaAnimTimer: number,
+    racePhase: 'countdown' | 'racing' | 'finished',
+    countdownTimer: number
+  ) => {
+    const rivalsList = Array.isArray(rivalsOrBowser)
+      ? rivalsOrBowser
+      : [rivalsOrBowser];
+    const bowser =
+      rivalsList.find((r) => r.driverId === 'bowser_koopa') ?? rivalsList[0];
+
+    // Update Starting Gate Gantry Lights
+    if (racePhase === 'countdown') {
+      gantryRedMat.emissiveIntensity = countdownTimer > 2.0 ? 2.4 : 0.25;
+      gantryAmberMat.emissiveIntensity =
+        countdownTimer <= 2.0 && countdownTimer > 0.7 ? 2.4 : 0.25;
+      gantryGreenMat.emissiveIntensity = countdownTimer <= 0.7 ? 2.6 : 0.15;
+    } else {
+      gantryRedMat.emissiveIntensity = 0.12;
+      gantryAmberMat.emissiveIntensity = 0.12;
+      gantryGreenMat.emissiveIntensity = 2.0;
+    }
+
+    // Place Player Kart
+    updateStandardRig(heroKart, player, timeSec, dt);
+
+    // Place Extra Arcade NPC Karts
+    for (const r of rivalsList) {
+      if (r.driverId === 'bowser_koopa') continue;
+      const rig = extraRivalKarts.get(r.id);
+      if (rig) {
+        updateStandardRig(rig, r, timeSec, dt);
+      }
+    }
+
+    // Place Bowser & Koopa Troopa Ambulance
+    if (bowser) {
+      const bPt = sampleTrackAt(bowser.s);
+      bowserKart.root.position.set(
+        bPt.x + bPt.rx * bowser.lateral,
+        bPt.y,
+        bPt.z + bPt.rz * bowser.lateral
+      );
+      const bHeading = Math.atan2(bPt.tx, bPt.tz);
+      const bSpinYaw = bowser.spinoutTimer > 0 ? bowser.spinoutTimer * 10 : 0;
+      bowserKart.root.rotation.y = bHeading + bSpinYaw;
+      bowserKart.bodyPivot.rotation.x = -Math.asin(
+        Math.max(-0.5, Math.min(0.5, bPt.ty))
+      );
+      bowserKart.bodyPivot.rotation.z = -bowser.steerAngle * 0.06;
+
+      const bWheelSpin = (bowser.speed * dt) / 0.58;
+      for (const w of bowserKart.wheels) {
+        w.children[0].rotation.x += bWheelSpin;
+      }
+
+      // Flashing red/blue ambulance sirens + rotating lightbar sweep
+      const redPhase = Math.sin(timeSec * 14) > 0;
+      bowserKart.sirenRedMat.emissiveIntensity = redPhase ? 2.6 : 0.15;
+      bowserKart.sirenBlueMat.emissiveIntensity = redPhase ? 0.15 : 2.6;
+      bowserKart.sirenBeamGroup.rotation.y = timeSec * 9;
+
+      // Koopa Troopa bouncy taunt & throw windup on rear step!
+      bowserKart.koopaGroup.position.y =
+        0.72 + Math.abs(Math.sin(timeSec * 6.5)) * 0.07;
+      bowserKart.koopaArmRight.rotation.x =
+        koopaAnimTimer > 0 ? -2.0 + Math.sin(koopaAnimTimer * 18) * 1.1 : -0.5;
+      bowserKart.bowserHead.rotation.y = Math.sin(timeSec * 2.2) * 0.16;
+    }
+
+    // Animate Dual-Layer '?' Item Boxes
+    for (const box of boxes) {
+      const grp = boxGroups.get(box.id);
+      if (!grp) continue;
+      grp.visible = box.respawnTimer <= 0;
+      if (grp.visible) {
+        grp.children[0].rotation.y = timeSec * 2.1;
+        grp.children[0].rotation.x = Math.sin(timeSec * 1.5) * 0.25;
+        grp.children[1].rotation.y = -timeSec * 1.5;
+        grp.children[1].rotation.z = timeSec * 1.1;
+      }
+    }
+
+    // Sync Projectile Meshes
+    const activeIds = new Set<number>();
+    for (const proj of projectiles) {
+      activeIds.add(proj.id);
+      let mesh = projectileMeshes.get(proj.id);
+      if (!mesh) {
+        mesh = createProjectileMesh(proj.kind);
+        projectileGroup.add(mesh);
+        projectileMeshes.set(proj.id, mesh);
+      }
+      const pt = sampleTrackAt(proj.s);
+      mesh.position.set(
+        pt.x + pt.rx * proj.lateral,
+        pt.y + 0.16,
+        pt.z + pt.rz * proj.lateral
+      );
+      mesh.rotation.y += dt * 11;
+    }
+
+    for (const [id, mesh] of projectileMeshes.entries()) {
+      if (!activeIds.has(id)) {
+        projectileGroup.remove(mesh);
+        projectileMeshes.delete(id);
+      }
+    }
+  };
+
+  return {
+    heroKart,
+    bowserKart,
+    extraRivalKarts,
+    boxGroups,
+    projectileGroup,
+    projectileMeshes,
+    updateVisuals,
+  };
+}
+
+export function disposeSceneResources(scene: THREE.Scene): void {
+  if (scene.background instanceof THREE.Texture) {
+    scene.background.dispose();
+  }
+  if (scene.environment instanceof THREE.Texture) {
+    scene.environment.dispose();
+  }
+  scene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+      obj.geometry?.dispose();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        const std = m as THREE.MeshStandardMaterial;
+        std.map?.dispose();
+        std.emissiveMap?.dispose();
+        std.alphaMap?.dispose();
+        std.dispose();
+      }
+    }
+  });
+}

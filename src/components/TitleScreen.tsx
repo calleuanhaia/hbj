@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, BookHeart, BookOpen, Gamepad2, Trophy } from 'lucide-react';
+import { Award, BookHeart, BookOpen, Gamepad2, Landmark, Trophy } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { playUiTick } from '../game/audio';
@@ -13,6 +13,7 @@ interface TitleScreenProps {
   albumCount?: number;
   isAlbumOpen?: boolean;
   isArcadeOpen?: boolean;
+  isMuseumOpen?: boolean;
   isEndingsOpen?: boolean;
   achievementsCount?: number;
   achievementsTotal?: number;
@@ -20,6 +21,7 @@ interface TitleScreenProps {
   onOpenFicNote?: () => void;
   onOpenAlbum?: () => void;
   onOpenArcade?: () => void;
+  onOpenMuseum?: () => void;
   onOpenEndings?: () => void;
   onOpenAchievements?: () => void;
   onStart: () => void;
@@ -33,6 +35,7 @@ export function TitleScreen({
   albumCount = 0,
   isAlbumOpen = false,
   isArcadeOpen = false,
+  isMuseumOpen = false,
   isEndingsOpen = false,
   achievementsCount = 0,
   achievementsTotal = ACHIEVEMENTS.length,
@@ -40,6 +43,7 @@ export function TitleScreen({
   onOpenFicNote,
   onOpenAlbum,
   onOpenArcade,
+  onOpenMuseum,
   onOpenEndings,
   onOpenAchievements,
   onStart,
@@ -52,6 +56,7 @@ export function TitleScreen({
         isFicNoteOpen ||
         isAlbumOpen ||
         isArcadeOpen ||
+        isMuseumOpen ||
         isEndingsOpen ||
         isAchievementsOpen
       )
@@ -75,6 +80,7 @@ export function TitleScreen({
     isFicNoteOpen,
     isAlbumOpen,
     isArcadeOpen,
+    isMuseumOpen,
     isEndingsOpen,
     isAchievementsOpen,
   ]);
@@ -221,6 +227,21 @@ export function TitleScreen({
               >
                 <Gamepad2 className="w-5 h-5" />
                 <span>Arcade</span>
+              </button>
+            )}
+
+            {onOpenMuseum && (
+              <button
+                type="button"
+                data-testid="open-museum-btn"
+                onClick={() => {
+                  playUiTick();
+                  onOpenMuseum();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#101c1a] hover:bg-[#162b26] text-[#34d399] font-display text-xl font-bold tracking-wider uppercase border border-[#10b981]/65 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0"
+              >
+                <Landmark className="w-5 h-5" />
+                <span>3D Museum</span>
               </button>
             )}
 

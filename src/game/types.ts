@@ -15,6 +15,7 @@ export type ChapterStage =
   | 'BATTLE_1'
   | 'CLINIC_ANNEX'
   | 'DR_BOWSER_PUZZLE'
+  | 'BOWSER_KART_CHASE'
   | 'STONE_BREACH'
   | 'WARIOWARE_MEDLEY'
   | 'TUCKER_INTRO'

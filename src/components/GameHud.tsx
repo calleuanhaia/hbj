@@ -26,6 +26,7 @@ const STAGE_TITLES: Record<ChapterStage, string> = {
   BATTLE_1: 'Chapter 2 · Ridge Differential',
   CLINIC_ANNEX: 'Chapter 2.5 · ??????’s Hospital',
   DR_BOWSER_PUZZLE: 'Chapter 2.6 · Dr. Bowser’s Pill Clash!',
+  BOWSER_KART_CHASE: 'Chapter 2.62 · 3D Ambulance Kart Chase!',
   STONE_BREACH: 'Chapter 2.65 · Ancient Stone Wall',
   WARIOWARE_MEDLEY: 'Chapter 2.7 · Wario-House Chaos Medley!',
   TUCKER_INTRO: 'Chapter 2.8 · The Alchemist Ambush',

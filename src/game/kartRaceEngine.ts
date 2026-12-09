@@ -1,0 +1,1049 @@
+export type KartItemId =
+  | 'vicodin_turbo'
+  | 'red_capsule'
+  | 'lupus_banana'
+  | 'steel_ball_aura';
+
+export interface KartTrackPoint {
+  x: number;
+  y: number;
+  z: number;
+  tx: number;
+  ty: number;
+  tz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  s: number; // normalized [0, 1)
+}
+
+export interface KartItemBoxState {
+  id: string;
+  s: number;
+  lateral: number;
+  respawnTimer: number;
+}
+
+export interface KartBoostPadState {
+  id: string;
+  s: number;
+  lateral: number;
+  isRamp?: boolean;
+}
+
+export type KartDriverId = 'julia_house' | 'cj_ps2' | 'bowser_koopa';
+
+export interface KartRacersConfig {
+  playerDriver?: KartDriverId;
+  extraRivalDrivers?: KartDriverId[];
+}
+
+export interface KartProjectileState {
+  id: number;
+  kind: 'koopa_green_shell' | 'red_capsule' | 'lupus_banana';
+  owner: string;
+  targetId?: string;
+  s: number;
+  lateral: number;
+  speedS: number;
+  lateralVel: number;
+  ttl: number;
+}
+
+export interface KartRacerState {
+  id: string;
+  driverId: KartDriverId;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number; // world-space heading (rad), forward = (sin(yaw), cos(yaw))
+  hopY: number; // vertical hop/jump offset above track
+  hopVel: number;
+  s: number; // continuous distance in laps + normalized progress, e.g. 1.35 = lap 2 at 35%
+  lateral: number; // signed offset from centerline [-TRACK_HALF_WIDTH, +TRACK_HALF_WIDTH]
+  speed: number; // forward speed (world units / sec)
+  steerAngle: number; // visual wheel steer [-1..+1], +1 = right
+  drifting: boolean;
+  driftDir: -1 | 0 | 1; // -1 = left drift, +1 = right drift
+  driftCharge: number; // seconds held while drifting
+  driftTier: 0 | 1 | 2 | 3;
+  boostTimer: number;
+  starAuraTimer: number;
+  spinoutTimer: number;
+  wallBumpCooldown: number;
+  heldItem: KartItemId | null;
+}
+
+export interface KartInputState {
+  accelerate: boolean;
+  brake: boolean;
+  left: boolean;
+  right: boolean;
+  drift: boolean;
+  useItem: boolean;
+}
+
+export type KartRaceEvent =
+  | 'countdown_tick'
+  | 'race_go'
+  | 'item_pickup'
+  | 'boost'
+  | 'hop'
+  | 'drift_tier_1'
+  | 'drift_tier_2'
+  | 'drift_tier_3'
+  | 'drift_turbo'
+  | 'wall_bump'
+  | 'ramp_jump'
+  | 'item_throw'
+  | 'koopa_throw'
+  | 'hit_player'
+  | 'hit_bowser'
+  | 'lap_complete'
+  | 'finish_win'
+  | 'finish_lose';
+
+export interface KartRaceState {
+  phase: 'countdown' | 'racing' | 'finished';
+  countdownTimer: number;
+  elapsedTime: number;
+  totalLaps: number;
+  trackLength: number;
+  playerDriver: KartDriverId;
+  player: KartRacerState;
+  bowser: KartRacerState;
+  rivals: KartRacerState[];
+  itemBoxes: KartItemBoxState[];
+  boostPads: KartBoostPadState[];
+  projectiles: KartProjectileState[];
+  nextProjectileId: number;
+  bowserShellCooldown: number;
+  miniTurbosLanded: number;
+  shellsHitRival: number;
+  winner: 'player' | 'bowser' | null;
+  winnerDriverId: KartDriverId | null;
+  bannerText: string | null;
+  bannerTimer: number;
+  events: KartRaceEvent[];
+}
+
+export const TRACK_HALF_WIDTH = 11.2;
+export const KART_TOTAL_LAPS = 2;
+
+// Dramatic Mt. Differential GP Circuit:
+// Start Straight -> Sunset Sweeper -> Mountain Hairpin -> S-Chicane -> Sky-Bridge Crest Jump -> Neon Speed Tunnel
+const RAW_WAYPOINTS: Array<[number, number, number]> = [
+  [0, 1.0, 0],
+  [0, 1.0, -78],
+  [34, 4.5, -142],
+  [104, 11.5, -166],
+  [178, 17.5, -142],
+  [210, 21.0, -78],
+  [162, 18.0, -28],
+  [106, 13.5, -18],
+  [96, 11.0, 34],
+  [158, 12.5, 76],
+  [190, 19.5, 130],
+  [144, 14.0, 182],
+  [66, 9.5, 194],
+  [-10, 6.0, 166],
+  [-54, 3.5, 112],
+  [-44, 1.5, 48],
+  [-12, 1.0, 22],
+];
+
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+export function buildKartTrackSamples(sampleCount = 440): {
+  samples: KartTrackPoint[];
+  trackLength: number;
+} {
+  const n = RAW_WAYPOINTS.length;
+  const rawPts: Array<{ x: number; y: number; z: number }> = [];
+
+  for (let i = 0; i < sampleCount; i++) {
+    const u = (i / sampleCount) * n;
+    const seg = Math.floor(u) % n;
+    const t = u - Math.floor(u);
+    const p0 = RAW_WAYPOINTS[(seg - 1 + n) % n];
+    const p1 = RAW_WAYPOINTS[seg];
+    const p2 = RAW_WAYPOINTS[(seg + 1) % n];
+    const p3 = RAW_WAYPOINTS[(seg + 2) % n];
+    rawPts.push({
+      x: catmullRom(p0[0], p1[0], p2[0], p3[0], t),
+      y: catmullRom(p0[1], p1[1], p2[1], p3[1], t),
+      z: catmullRom(p0[2], p1[2], p2[2], p3[2], t),
+    });
+  }
+
+  let totalLen = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const a = rawPts[i];
+    const b = rawPts[(i + 1) % sampleCount];
+    totalLen += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  }
+
+  const samples: KartTrackPoint[] = [];
+  for (let i = 0; i < sampleCount; i++) {
+    const prev = rawPts[(i - 1 + sampleCount) % sampleCount];
+    const curr = rawPts[i];
+    const next = rawPts[(i + 1) % sampleCount];
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    let tz = next.z - prev.z;
+    const tLen = Math.hypot(tx, ty, tz) || 1;
+    tx /= tLen;
+    ty /= tLen;
+    tz /= tLen;
+
+    // Right vector in X-Z plane = (-tz, 0, tx) normalized
+    let rx = -tz;
+    const ry = 0;
+    let rz = tx;
+    const rLen = Math.hypot(rx, rz) || 1;
+    rx /= rLen;
+    rz /= rLen;
+
+    samples.push({
+      x: curr.x,
+      y: curr.y,
+      z: curr.z,
+      tx,
+      ty,
+      tz,
+      rx,
+      ry,
+      rz,
+      s: i / sampleCount,
+    });
+  }
+
+  return { samples, trackLength: totalLen };
+}
+
+export const TRACK_DATA = buildKartTrackSamples(440);
+
+export function sampleTrackAt(
+  sContinuous: number,
+  samples: KartTrackPoint[] = TRACK_DATA.samples
+): KartTrackPoint {
+  const count = samples.length;
+  const wrapped = ((sContinuous % 1) + 1) % 1;
+  const exact = wrapped * count;
+  const i0 = Math.floor(exact) % count;
+  const i1 = (i0 + 1) % count;
+  const frac = exact - Math.floor(exact);
+  const a = samples[i0];
+  const b = samples[i1];
+
+  const tx = a.tx + (b.tx - a.tx) * frac;
+  const ty = a.ty + (b.ty - a.ty) * frac;
+  const tz = a.tz + (b.tz - a.tz) * frac;
+  const tLen = Math.hypot(tx, ty, tz) || 1;
+
+  const rx = a.rx + (b.rx - a.rx) * frac;
+  const rz = a.rz + (b.rz - a.rz) * frac;
+  const rLen = Math.hypot(rx, rz) || 1;
+
+  return {
+    x: a.x + (b.x - a.x) * frac,
+    y: a.y + (b.y - a.y) * frac,
+    z: a.z + (b.z - a.z) * frac,
+    tx: tx / tLen,
+    ty: ty / tLen,
+    tz: tz / tLen,
+    rx: rx / rLen,
+    ry: 0,
+    rz: rz / rLen,
+    s: wrapped,
+  };
+}
+
+export function normalizeAngle(rad: number): number {
+  let a = rad;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+/**
+ * Places a kart directly onto a track coordinate (s, lateral) and aligns heading with track tangent.
+ * Useful both at race start and in deterministic tests.
+ */
+export function placeKartAtSpline(
+  racer: KartRacerState,
+  sContinuous: number,
+  lateral: number
+): void {
+  const pt = sampleTrackAt(sContinuous);
+  racer.s = sContinuous;
+  racer.lateral = lateral;
+  racer.x = pt.x + pt.rx * lateral;
+  racer.z = pt.z + pt.rz * lateral;
+  racer.yaw = Math.atan2(pt.tx, pt.tz);
+  racer.vx = Math.sin(racer.yaw) * racer.speed;
+  racer.vz = Math.cos(racer.yaw) * racer.speed;
+}
+
+function projectWorldToTrack(
+  x: number,
+  z: number,
+  hintS: number
+): { wrappedS: number; lateral: number; pt: KartTrackPoint } {
+  const samples = TRACK_DATA.samples;
+  const count = samples.length;
+  const hintWrapped = ((hintS % 1) + 1) % 1;
+  const hintIdx = Math.floor(hintWrapped * count) % count;
+
+  let bestIdx = hintIdx;
+  let bestDistSq = Infinity;
+
+  // Fast local window search around previous s
+  const radius = 36;
+  for (let offset = -radius; offset <= radius; offset++) {
+    const idx = (hintIdx + offset + count) % count;
+    const p = samples[idx];
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestIdx = idx;
+    }
+  }
+
+  // Fallback global search if unexpectedly far from hint
+  if (bestDistSq > 45 * 45) {
+    for (let idx = 0; idx < count; idx++) {
+      const p = samples[idx];
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestIdx = idx;
+      }
+    }
+  }
+
+  const base = samples[bestIdx];
+  const dx = x - base.x;
+  const dz = z - base.z;
+  const segLen = TRACK_DATA.trackLength / count;
+  const along = dx * base.tx + dz * base.tz;
+  const subS = (bestIdx / count + along / TRACK_DATA.trackLength + 1) % 1;
+  const pt = sampleTrackAt(subS);
+  const lateral = (x - pt.x) * pt.rx + (z - pt.z) * pt.rz;
+  // Clamp wild tangents cleanly if along exceeded 1 segment
+  void segLen;
+  return { wrappedS: subS, lateral, pt };
+}
+
+export function getKartDriverDisplayName(
+  driverId: KartDriverId,
+  hasSteelBall = false
+): string {
+  switch (driverId) {
+    case 'cj_ps2':
+      return 'CJ';
+    case 'bowser_koopa':
+      return 'Dr. Bowser & Koopa';
+    case 'julia_house':
+    default:
+      return hasSteelBall ? 'Julia & Johnny-House' : 'Julia & House';
+  }
+}
+
+export function getKartStandings(state: KartRaceState): KartRacerState[] {
+  return [state.player, ...state.rivals].sort((a, b) => b.s - a.s);
+}
+
+function createRacerSlot(
+  id: string,
+  driverId: KartDriverId,
+  s: number,
+  lateral: number,
+  heldItem: KartItemId | null = null
+): KartRacerState {
+  const racer: KartRacerState = {
+    id,
+    driverId,
+    x: 0,
+    z: 0,
+    vx: 0,
+    vz: 0,
+    yaw: Math.PI,
+    hopY: 0,
+    hopVel: 0,
+    s,
+    lateral,
+    speed: 0,
+    steerAngle: 0,
+    drifting: false,
+    driftDir: 0,
+    driftCharge: 0,
+    driftTier: 0,
+    boostTimer: 0,
+    starAuraTimer: 0,
+    spinoutTimer: 0,
+    wallBumpCooldown: 0,
+    heldItem,
+  };
+  placeKartAtSpline(racer, s, lateral);
+  return racer;
+}
+
+export function createInitialKartRaceState(
+  hasSteelBall: boolean,
+  skipCountdown = false,
+  config?: KartRacersConfig
+): KartRaceState {
+  const playerDriver: KartDriverId = config?.playerDriver ?? 'julia_house';
+  const extraRivals = (config?.extraRivalDrivers ?? []).filter(
+    (d) => d !== playerDriver && d !== 'bowser_koopa'
+  );
+
+  const itemBoxes: KartItemBoxState[] = [];
+  const boxClusters = [0.13, 0.36, 0.61, 0.85];
+  const lanes = [-5.8, 0, 5.8];
+  boxClusters.forEach((s, ci) => {
+    lanes.forEach((lat, li) => {
+      itemBoxes.push({
+        id: `box_${ci}_${li}`,
+        s,
+        lateral: lat,
+        respawnTimer: 0,
+      });
+    });
+  });
+
+  const boostPads: KartBoostPadState[] = [
+    { id: 'pad_1', s: 0.08, lateral: -3.5 },
+    { id: 'pad_2', s: 0.28, lateral: 4.0 },
+    { id: 'pad_ramp', s: 0.56, lateral: 0, isRamp: true },
+    { id: 'pad_4', s: 0.78, lateral: -3.0 },
+    { id: 'pad_tunnel', s: 0.91, lateral: 2.8 },
+  ];
+
+  const isMultiGrid = extraRivals.length > 0;
+  const player = createRacerSlot(
+    'player',
+    playerDriver,
+    0.0,
+    isMultiGrid ? -4.4 : -3.2,
+    hasSteelBall ? 'steel_ball_aura' : null
+  );
+
+  const bowser = createRacerSlot(
+    'bowser',
+    'bowser_koopa',
+    isMultiGrid ? 0.026 : 0.022,
+    isMultiGrid ? 4.4 : 3.2,
+    null
+  );
+
+  const rivals: KartRacerState[] = [bowser];
+  extraRivals.forEach((driverId, idx) => {
+    const startS = 0.013 + idx * 0.008;
+    const startLat = idx % 2 === 0 ? 0.0 : -1.8;
+    rivals.push(
+      createRacerSlot(`npc_${driverId}`, driverId, startS, startLat, null)
+    );
+  });
+
+  return {
+    phase: skipCountdown ? 'racing' : 'countdown',
+    countdownTimer: skipCountdown ? 0 : 3.2,
+    elapsedTime: 0,
+    totalLaps: KART_TOTAL_LAPS,
+    trackLength: TRACK_DATA.trackLength,
+    playerDriver,
+    player,
+    bowser,
+    rivals,
+    itemBoxes,
+    boostPads,
+    projectiles: [],
+    nextProjectileId: 1,
+    bowserShellCooldown: 3.2,
+    miniTurbosLanded: 0,
+    shellsHitRival: 0,
+    winner: null,
+    winnerDriverId: null,
+    bannerText: skipCountdown
+      ? isMultiGrid
+        ? 'GO! ARCADE GRAND PRIX!'
+        : 'GO! CATCH THE AMBULANCE!'
+      : isMultiGrid
+      ? 'MT. DIFFERENTIAL ARCADE GRAND PRIX!'
+      : 'DR. BOWSER & KOOPA ARE ESCAPING!',
+    bannerTimer: 2.2,
+    events: [],
+  };
+}
+
+function rollKartItem(
+  behindRival: boolean,
+  hasSteelBall: boolean,
+  seed: number
+): KartItemId {
+  const pool: KartItemId[] = behindRival
+    ? hasSteelBall
+      ? ['red_capsule', 'vicodin_turbo', 'steel_ball_aura', 'red_capsule']
+      : ['red_capsule', 'vicodin_turbo', 'red_capsule', 'steel_ball_aura']
+    : ['vicodin_turbo', 'lupus_banana', 'red_capsule', 'steel_ball_aura'];
+  const idx = Math.abs(Math.floor(seed * 97)) % pool.length;
+  return pool[idx];
+}
+
+export function getKartItemLabel(item: KartItemId | null): string {
+  switch (item) {
+    case 'vicodin_turbo':
+      return 'Vicodin Turbo';
+    case 'red_capsule':
+      return 'Homing Capsule';
+    case 'lupus_banana':
+      return 'Lupus Trap';
+    case 'steel_ball_aura':
+      return 'Golden Spin';
+    default:
+      return 'Empty';
+  }
+}
+
+export function stepKartRace(
+  state: KartRaceState,
+  input: KartInputState,
+  dtRaw: number,
+  hasSteelBall = false
+): KartRaceState {
+  const dt = Math.min(Math.max(dtRaw, 0), 0.05);
+  state.events = [];
+
+  if (state.bannerTimer > 0) {
+    state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+    if (state.bannerTimer === 0) {
+      state.bannerText = null;
+    }
+  }
+
+  if (state.phase === 'countdown') {
+    const prevInt = Math.ceil(state.countdownTimer);
+    state.countdownTimer = Math.max(0, state.countdownTimer - dt);
+    const nextInt = Math.ceil(state.countdownTimer);
+    if (nextInt < prevInt && nextInt >= 1) {
+      state.events.push('countdown_tick');
+    }
+    if (state.countdownTimer === 0) {
+      state.phase = 'racing';
+      state.bannerText =
+        state.rivals.length > 1
+          ? 'GO! RACE TO 1ST PLACE!'
+          : 'GO! CATCH DR. BOWSER & KOOPA!';
+      state.bannerTimer = 1.6;
+      state.events.push('race_go');
+    }
+    return state;
+  }
+
+  if (state.phase === 'finished') {
+    return state;
+  }
+
+  state.elapsedTime += dt;
+  const p = state.player;
+  const b = state.bowser;
+  const trackLen = state.trackLength;
+  const isCjPlayer = p.driverId === 'cj_ps2';
+
+  // Tick status timers for player and all rivals
+  p.boostTimer = Math.max(0, p.boostTimer - dt);
+  p.starAuraTimer = Math.max(0, p.starAuraTimer - dt);
+  p.spinoutTimer = Math.max(0, p.spinoutTimer - dt);
+  p.wallBumpCooldown = Math.max(0, p.wallBumpCooldown - dt);
+  for (const r of state.rivals) {
+    r.boostTimer = Math.max(0, r.boostTimer - dt);
+    r.spinoutTimer = Math.max(0, r.spinoutTimer - dt);
+    r.wallBumpCooldown = Math.max(0, r.wallBumpCooldown - dt);
+  }
+
+  // ---------- TRUE WORLD-SPACE KART STEERING & DRIFT PHYSICS ----------
+  const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+  if (input.drift && p.speed > 20 && p.spinoutTimer <= 0) {
+    if (!p.drifting) {
+      // Initial Drift Hop! (CJ Lowrider jumps slightly higher on hydraulics)
+      if (p.hopY === 0) {
+        p.hopVel = isCjPlayer ? 6.6 : 5.4;
+        state.events.push('hop');
+      }
+      if (steerInput !== 0) {
+        p.drifting = true;
+        p.driftDir = steerInput > 0 ? 1 : -1;
+        p.driftCharge = 0;
+        p.driftTier = 0;
+      }
+    } else {
+      const prevTier = p.driftTier;
+      // Tighter inside steering charges mini-turbo faster!
+      const chargeRate = steerInput === p.driftDir ? 1.32 : 0.85;
+      p.driftCharge += dt * chargeRate;
+      if (p.driftCharge >= 1.55) p.driftTier = 3;
+      else if (p.driftCharge >= 0.88) p.driftTier = 2;
+      else if (p.driftCharge >= 0.38) p.driftTier = 1;
+
+      if (p.driftTier > prevTier) {
+        if (p.driftTier === 1) state.events.push('drift_tier_1');
+        else if (p.driftTier === 2) state.events.push('drift_tier_2');
+        else if (p.driftTier === 3) state.events.push('drift_tier_3');
+      }
+    }
+  } else if (p.drifting) {
+    if (p.driftTier > 0) {
+      const boostDur = p.driftTier === 3 ? 1.65 : p.driftTier === 2 ? 1.15 : 0.72;
+      p.boostTimer = Math.max(p.boostTimer, boostDur);
+      state.miniTurbosLanded += 1;
+      state.events.push('drift_turbo');
+      state.bannerText =
+        p.driftTier === 3
+          ? 'ULTRA MINI-TURBO!'
+          : p.driftTier === 2
+          ? 'SUPER MINI-TURBO!'
+          : 'MINI-TURBO!';
+      state.bannerTimer = 0.95;
+    }
+    p.drifting = false;
+    p.driftDir = 0;
+    p.driftCharge = 0;
+    p.driftTier = 0;
+  }
+
+  // Smooth steering visual wheel angle
+  const targetSteer = p.drifting
+    ? p.driftDir * 0.78 + steerInput * 0.32
+    : steerInput;
+  p.steerAngle += (targetSteer - p.steerAngle) * Math.min(1, dt * 14);
+
+  // Turning angular velocity (Note: in +Z forward, Y-up coordinates, right turn = decreasing yaw)
+  const turnSpeedFactor = Math.min(1, Math.abs(p.speed) / 14);
+  if (p.spinoutTimer > 0) {
+    p.speed = Math.max(12, p.speed - 45 * dt);
+  } else if (p.drifting) {
+    // Mario Kart Drift Carve: locked base curve + modulate tight/wide with A/D!
+    const driftTurnRate = p.driftDir * 1.15 + steerInput * 0.58;
+    p.yaw = normalizeAngle(p.yaw - driftTurnRate * turnSpeedFactor * dt);
+  } else if (steerInput !== 0) {
+    const reverseSign = p.speed < -1 ? -1 : 1;
+    const baseTurnRate = 1.65;
+    p.yaw = normalizeAngle(
+      p.yaw - steerInput * baseTurnRate * turnSpeedFactor * reverseSign * dt
+    );
+  }
+
+  // Forward Acceleration / Braking / Turbo
+  const baseTop = isCjPlayer ? 57.2 : 56;
+  const boostTop = isCjPlayer ? 72 : 71;
+  const topSpeed =
+    p.starAuraTimer > 0 ? 76 : p.boostTimer > 0 ? boostTop : baseTop;
+
+  if (p.spinoutTimer <= 0) {
+    if (p.boostTimer > 0 || p.starAuraTimer > 0) {
+      p.speed += (topSpeed - p.speed) * Math.min(1, dt * 7);
+    } else if (input.accelerate) {
+      p.speed = Math.min(topSpeed, p.speed + (isCjPlayer ? 44 : 42) * dt);
+    } else if (input.brake) {
+      p.speed = Math.max(-18, p.speed - 52 * dt);
+    } else {
+      p.speed = Math.max(0, p.speed - 20 * dt);
+    }
+  }
+
+  // Velocity Vector Integration with Grip vs Drift Slide!
+  const desiredVx = Math.sin(p.yaw) * p.speed;
+  const desiredVz = Math.cos(p.yaw) * p.speed;
+  const grip = p.drifting ? 4.4 : 11.5;
+  const gripBlend = Math.min(1, dt * grip);
+  p.vx += (desiredVx - p.vx) * gripBlend;
+  p.vz += (desiredVz - p.vz) * gripBlend;
+
+  p.x += p.vx * dt;
+  p.z += p.vz * dt;
+
+  // Project player's new world (x, z) back onto track centerline (s, lateral)
+  const prevWrappedS = ((p.s % 1) + 1) % 1;
+  const prevLap = Math.floor(p.s);
+  const proj = projectWorldToTrack(p.x, p.z, p.s);
+
+  let lapDelta = 0;
+  if (proj.wrappedS - prevWrappedS < -0.5) lapDelta = 1;
+  else if (proj.wrappedS - prevWrappedS > 0.5) lapDelta = -1;
+
+  const newLap = prevLap + lapDelta;
+  p.s = newLap + proj.wrappedS;
+  p.lateral = proj.lateral;
+
+  if (newLap > prevLap && newLap < state.totalLaps && lapDelta > 0) {
+    state.events.push('lap_complete');
+    state.bannerText =
+      state.rivals.length > 1
+        ? 'FINAL LAP! PUSH TO THE FINISH!'
+        : 'FINAL LAP! CATCH THAT AMBULANCE!';
+    state.bannerTimer = 1.8;
+  }
+
+  // Guardrail Wall Collision & Smooth Deflection
+  if (Math.abs(p.lateral) > TRACK_HALF_WIDTH) {
+    const sign = p.lateral > 0 ? 1 : -1;
+    p.lateral = sign * TRACK_HALF_WIDTH;
+    p.x = proj.pt.x + proj.pt.rx * p.lateral;
+    p.z = proj.pt.z + proj.pt.rz * p.lateral;
+
+    // Reflect outward radial velocity cleanly along the guardrail + keep momentum
+    const radialVel = p.vx * proj.pt.rx + p.vz * proj.pt.rz;
+    if (radialVel * sign > 0) {
+      p.vx -= proj.pt.rx * radialVel * 1.28;
+      p.vz -= proj.pt.rz * radialVel * 1.28;
+      p.speed *= 0.9;
+    }
+
+    // Gentle auto-align toward track tangent if nose hits wall steeply
+    const roadYaw = Math.atan2(proj.pt.tx, proj.pt.tz);
+    const diff = normalizeAngle(roadYaw - p.yaw);
+    if (Math.abs(diff) > 0.35) {
+      p.yaw = normalizeAngle(p.yaw + diff * Math.min(1, dt * 8));
+    }
+
+    if (p.wallBumpCooldown <= 0 && p.speed > 18) {
+      p.wallBumpCooldown = 0.35;
+      state.events.push('wall_bump');
+    }
+  } else {
+    // Prevent driving backwards completely into nowhere: gentle cap if >125deg wrong-way
+    const roadYaw = Math.atan2(proj.pt.tx, proj.pt.tz);
+    const angleOff = normalizeAngle(roadYaw - p.yaw);
+    if (Math.abs(angleOff) > 2.15) {
+      p.yaw = normalizeAngle(p.yaw + angleOff * Math.min(1, dt * 3.5));
+    }
+  }
+
+  // Helper to pick best rival target ahead (or closest overall)
+  const pickTargetRival = (): KartRacerState => {
+    const ahead = state.rivals
+      .filter((r) => r.s >= p.s)
+      .sort((a, c) => a.s - c.s);
+    if (ahead.length > 0) return ahead[0];
+    return [...state.rivals].sort(
+      (a, c) => Math.abs(a.s - p.s) - Math.abs(c.s - p.s)
+    )[0];
+  };
+
+  // ---------- PLAYER USE ITEM ----------
+  if (input.useItem && p.heldItem) {
+    const item = p.heldItem;
+    p.heldItem = null;
+    if (item === 'vicodin_turbo') {
+      p.boostTimer = Math.max(p.boostTimer, 2.2);
+      state.events.push('boost');
+      state.bannerText = isCjPlayer
+        ? 'CJ: GROVE STREET NITROUS!'
+        : 'HOUSE: VICODIN OVERDRIVE!';
+      state.bannerTimer = 1.2;
+    } else if (item === 'steel_ball_aura') {
+      p.starAuraTimer = Math.max(p.starAuraTimer, 4.2);
+      p.boostTimer = Math.max(p.boostTimer, 1.5);
+      state.events.push('boost');
+      state.bannerText = isCjPlayer
+        ? 'LOWRIDER INVINCIBLE HYDRAULICS!'
+        : 'GOLDEN SPIN SHIELD ACTIVE!';
+      state.bannerTimer = 1.3;
+    } else if (item === 'red_capsule') {
+      const target = pickTargetRival();
+      state.projectiles.push({
+        id: state.nextProjectileId++,
+        kind: 'red_capsule',
+        owner: 'player',
+        targetId: target.id,
+        s: p.s + 0.008,
+        lateral: p.lateral,
+        speedS: 108 / trackLen,
+        lateralVel: 0,
+        ttl: 4.5,
+      });
+      state.events.push('item_throw');
+      state.bannerText = 'HOMING CAPSULE FIRED!';
+      state.bannerTimer = 1.0;
+    } else if (item === 'lupus_banana') {
+      const target = pickTargetRival();
+      state.projectiles.push({
+        id: state.nextProjectileId++,
+        kind: 'lupus_banana',
+        owner: 'player',
+        targetId: target.id,
+        s: p.s + (p.s < target.s ? 0.015 : -0.014),
+        lateral: target.s > p.s ? target.lateral : p.lateral,
+        speedS: p.s < target.s ? 82 / trackLen : 0,
+        lateralVel: 0,
+        ttl: 6.5,
+      });
+      state.events.push('item_throw');
+      state.bannerText = 'LUPUS CHART TOSSED!';
+      state.bannerTimer = 1.0;
+    }
+  }
+
+  // ---------- RIVAL KART AI (BOWSER AMBULANCE + ANY ARCADE NPCs) ----------
+  for (let ri = 0; ri < state.rivals.length; ri++) {
+    const r = state.rivals[ri];
+    const isBowser = r.driverId === 'bowser_koopa';
+    const gap = p.s - r.s;
+    let targetSpeed = isBowser ? 52.5 : 53.2 + Math.sin(state.elapsedTime * 0.55 + ri * 1.9) * 1.4;
+    if (gap > 0.05) targetSpeed = isBowser ? 59.5 : 60.2;
+    else if (gap < -0.09) targetSpeed = isBowser ? 46.5 : 47.4;
+
+    if (r.spinoutTimer > 0) {
+      r.speed = Math.max(12, r.speed - 44 * dt);
+    } else {
+      r.speed += (targetSpeed - r.speed) * Math.min(1, dt * 4);
+    }
+
+    const baseLane = isBowser
+      ? Math.sin(state.elapsedTime * 0.92) * 6.2
+      : Math.sin(state.elapsedTime * 0.78 + 2.2 + ri) * 5.8 - 1.5;
+    const clampedLane = Math.max(
+      -TRACK_HALF_WIDTH + 1.2,
+      Math.min(TRACK_HALF_WIDTH - 1.2, baseLane)
+    );
+    r.lateral += (clampedLane - r.lateral) * Math.min(1, dt * 1.9);
+    r.steerAngle = Math.max(-1, Math.min(1, (clampedLane - r.lateral) * 0.25));
+    r.s += (r.speed * dt) / trackLen;
+    placeKartAtSpline(r, r.s, r.lateral);
+  }
+
+  // Gentle rival-to-rival separation so NPCs don't stack directly on top of each other
+  for (let i = 0; i < state.rivals.length; i++) {
+    for (let j = i + 1; j < state.rivals.length; j++) {
+      const rA = state.rivals[i];
+      const rB = state.rivals[j];
+      if (Math.abs(rA.s - rB.s) < 0.006 && Math.abs(rA.lateral - rB.lateral) < 2.9) {
+        const push = rA.lateral <= rB.lateral ? -1 : 1;
+        rA.lateral = Math.max(-TRACK_HALF_WIDTH, Math.min(TRACK_HALF_WIDTH, rA.lateral + push * 0.6));
+        rB.lateral = Math.max(-TRACK_HALF_WIDTH, Math.min(TRACK_HALF_WIDTH, rB.lateral - push * 0.6));
+        placeKartAtSpline(rA, rA.s, rA.lateral);
+        placeKartAtSpline(rB, rB.s, rB.lateral);
+      }
+    }
+  }
+
+  // Koopa Troopa throws Green Shells backward from Dr. Bowser's Ambulance!
+  state.bowserShellCooldown -= dt;
+  if (state.bowserShellCooldown <= 0 && b.spinoutTimer <= 0) {
+    state.bowserShellCooldown =
+      3.1 + ((Math.floor(state.elapsedTime * 10) % 3) * 0.55);
+    const playerBehind = b.s > p.s && b.s - p.s < 0.24;
+    if (playerBehind) {
+      const targetLat = p.lateral * 0.72 + b.lateral * 0.28;
+      state.projectiles.push({
+        id: state.nextProjectileId++,
+        kind: 'koopa_green_shell',
+        owner: 'bowser',
+        s: b.s - 0.012,
+        lateral: b.lateral,
+        speedS: -36 / trackLen,
+        lateralVel: (targetLat - b.lateral) * 0.78,
+        ttl: 3.6,
+      });
+      state.events.push('koopa_throw');
+      if (!state.bannerText) {
+        state.bannerText = 'KOOPA TROOPA TOSSED A GREEN SHELL!';
+        state.bannerTimer = 1.1;
+      }
+    }
+  }
+
+  // ---------- ITEM BOXES & BOOST PADS / RAMP JUMP ----------
+  const leadRivalS = state.rivals.reduce((maxS, r) => Math.max(maxS, r.s), b.s);
+  for (const box of state.itemBoxes) {
+    if (box.respawnTimer > 0) {
+      box.respawnTimer = Math.max(0, box.respawnTimer - dt);
+      continue;
+    }
+    const pWrapped = ((p.s % 1) + 1) % 1;
+    const ds = Math.min(
+      Math.abs(pWrapped - box.s),
+      1 - Math.abs(pWrapped - box.s)
+    );
+    if (ds < 0.014 && Math.abs(p.lateral - box.lateral) < 2.35) {
+      box.respawnTimer = 4.2;
+      if (!p.heldItem) {
+        p.heldItem = rollKartItem(
+          p.s < leadRivalS,
+          hasSteelBall,
+          state.elapsedTime + box.s
+        );
+        state.events.push('item_pickup');
+      }
+    }
+  }
+
+  for (const pad of state.boostPads) {
+    const pWrapped = ((p.s % 1) + 1) % 1;
+    const ds = Math.min(
+      Math.abs(pWrapped - pad.s),
+      1 - Math.abs(pWrapped - pad.s)
+    );
+    if (ds < 0.013 && Math.abs(p.lateral - pad.lateral) < 2.65) {
+      if (p.boostTimer < 0.9) {
+        p.boostTimer = 1.25;
+        state.events.push('boost');
+      }
+      if (pad.isRamp && p.hopY <= 0.15) {
+        p.hopVel = 12.5;
+        state.events.push('ramp_jump');
+        state.bannerText = 'SKY-BRIDGE TURBO JUMP!';
+        state.bannerTimer = 1.1;
+      }
+    }
+  }
+
+  // Vertical Hop / Jump Gravity Simulation (runs after hop/ramp impulses for immediate lift)
+  if (p.hopY > 0 || p.hopVel !== 0) {
+    p.hopY += p.hopVel * dt;
+    p.hopVel -= 32 * dt;
+    if (p.hopY <= 0) {
+      p.hopY = 0;
+      p.hopVel = 0;
+    }
+  }
+
+  // ---------- PROJECTILES & COLLISIONS ----------
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const item = state.projectiles[i];
+    item.ttl -= dt;
+    item.s += item.speedS * dt;
+
+    if (item.kind === 'red_capsule' && item.owner === 'player') {
+      const targetRival =
+        state.rivals.find((r) => r.id === item.targetId) ?? b;
+      item.lateral += (targetRival.lateral - item.lateral) * Math.min(1, dt * 5.0);
+    } else {
+      item.lateral += item.lateralVel * dt;
+      if (item.lateral < -TRACK_HALF_WIDTH || item.lateral > TRACK_HALF_WIDTH) {
+        item.lateral = Math.max(
+          -TRACK_HALF_WIDTH,
+          Math.min(TRACK_HALF_WIDTH, item.lateral)
+        );
+        item.lateralVel *= -0.9;
+      }
+    }
+
+    if (item.ttl <= 0) {
+      state.projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (item.owner === 'player') {
+      let hitRival: KartRacerState | null = null;
+      for (const r of state.rivals) {
+        const dsR = Math.abs(item.s - r.s);
+        if (dsR < 0.011 && Math.abs(item.lateral - r.lateral) < 2.8) {
+          hitRival = r;
+          break;
+        }
+      }
+      if (hitRival) {
+        hitRival.spinoutTimer = 1.8;
+        state.shellsHitRival += 1;
+        state.events.push('hit_bowser');
+        const label = getKartDriverDisplayName(hitRival.driverId, hasSteelBall).toUpperCase();
+        state.bannerText = `DIRECT HIT ON ${label}!`;
+        state.bannerTimer = 1.3;
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+    } else {
+      const dsP = Math.abs(item.s - p.s);
+      if (dsP < 0.009 && Math.abs(item.lateral - p.lateral) < 2.15 && p.hopY < 1.2) {
+        if (p.starAuraTimer > 0) {
+          state.projectiles.splice(i, 1);
+          continue;
+        }
+        p.spinoutTimer = 1.05;
+        state.events.push('hit_player');
+        state.bannerText = 'HIT BY KOOPA’S GREEN SHELL!';
+        state.bannerTimer = 1.1;
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+    }
+  }
+
+  // Kart-to-Kart Bump (Player vs every Rival)
+  for (const r of state.rivals) {
+    const kartDs = Math.abs(p.s - r.s);
+    if (kartDs < 0.0048 && Math.abs(p.lateral - r.lateral) < 2.55 && p.hopY < 1.5) {
+      if (p.starAuraTimer > 0 && r.spinoutTimer <= 0) {
+        r.spinoutTimer = 1.6;
+        state.shellsHitRival += 1;
+        state.events.push('hit_bowser');
+        const label = getKartDriverDisplayName(r.driverId, hasSteelBall).toUpperCase();
+        state.bannerText = `${isCjPlayer ? 'LOWRIDER' : 'GOLDEN SPIN'} RAMMED ${label}!`;
+        state.bannerTimer = 1.2;
+      } else {
+        const push = p.lateral < r.lateral ? -1 : 1;
+        const newLat = Math.max(
+          -TRACK_HALF_WIDTH,
+          Math.min(TRACK_HALF_WIDTH, p.lateral + push * 1.45)
+        );
+        const bumpPt = sampleTrackAt(p.s);
+        p.lateral = newLat;
+        p.x = bumpPt.x + bumpPt.rx * newLat;
+        p.z = bumpPt.z + bumpPt.rz * newLat;
+        r.lateral = Math.max(
+          -TRACK_HALF_WIDTH,
+          Math.min(TRACK_HALF_WIDTH, r.lateral - push * 1.0)
+        );
+        placeKartAtSpline(r, r.s, r.lateral);
+        if (p.wallBumpCooldown <= 0) {
+          p.wallBumpCooldown = 0.35;
+          state.events.push('wall_bump');
+        }
+      }
+    }
+  }
+
+  // ---------- CHECK FINISH LINE ----------
+  const standings = getKartStandings(state);
+  if (standings[0].s >= state.totalLaps) {
+    state.phase = 'finished';
+    const top = standings[0];
+    state.winnerDriverId = top.driverId;
+    if (top.id === 'player') {
+      state.winner = 'player';
+      state.events.push('finish_win');
+      state.bannerText = isCjPlayer
+        ? '1ST PLACE! GROVE STREET TAKES THE CROWN!'
+        : '1ST PLACE! JULIA & HOUSE CAUGHT BOWSER!';
+    } else {
+      state.winner = 'bowser';
+      state.events.push('finish_lose');
+      const rank = standings.findIndex((r) => r.id === 'player') + 1;
+      const ord = rank === 2 ? '2ND' : '3RD';
+      const winName = getKartDriverDisplayName(top.driverId, hasSteelBall).toUpperCase();
+      state.bannerText = `${ord} PLACE! ${winName} CROSSED FIRST!`;
+    }
+    state.bannerTimer = 4.0;
+  }
+
+  return state;
+}

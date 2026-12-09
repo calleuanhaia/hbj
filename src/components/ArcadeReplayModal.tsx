@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Cake, Clock, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
+import { Cake, Clock, Flag, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
 import { playUiTick } from '../game/audio';
 import { DrBowserRecord, loadDrBowserRecord } from '../game/drBowserEngine';
 import {
@@ -7,6 +7,7 @@ import {
   getRhythmTrackMeta,
   RhythmTrackId,
 } from '../game/ilVentoDoro';
+import { RetroCharacterId } from '../game/retroCharacters';
 import { StandId } from '../game/types';
 
 export type ArcadeGameId =
@@ -14,11 +15,13 @@ export type ArcadeGameId =
   | 'PIANO_RHYTHM'
   | 'FOREMAN_FIGHT'
   | 'DR_BOWSER_PUZZLE'
+  | 'BOWSER_KART_CHASE'
   | 'WARIOWARE_MEDLEY'
   | 'TUCKER_BATTLE'
   | 'BIRTHDAY_BAKERY';
 
 interface ArcadeReplayModalProps {
+  unlockedRetroChars?: RetroCharacterId[];
   onLaunchMinigame: (
     id: ArcadeGameId,
     trackId?: RhythmTrackId,
@@ -84,6 +87,14 @@ const ARCADE_LIST: Array<{
     icon: Pill,
   },
   {
+    id: 'BOWSER_KART_CHASE',
+    title: 'Mt. Differential 3D Kart',
+    genre: '3D Arcade Kart GP',
+    desc: 'Race Julia & Dr. House against Dr. Bowser & Koopa Troopa’s medical ambulance — plus unlockable cartridge drivers like CJ!',
+    accent: '#4ade80',
+    icon: Flag,
+  },
+  {
     id: 'TUCKER_BATTLE',
     title: 'Shou Tucker · THE WORLD',
     genre: 'Undertale Sans-Style Boss',
@@ -101,10 +112,12 @@ const TUCKER_ARCADE_STANDS: Array<{ id: StandId; label: string }> = [
 ];
 
 export function ArcadeReplayModal({
+  unlockedRetroChars = [],
   onLaunchMinigame,
   onClose,
 }: ArcadeReplayModalProps) {
   const [bowserRecord] = useState<DrBowserRecord>(() => loadDrBowserRecord());
+  const cjUnlocked = unlockedRetroChars.includes('cj_ps2');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -198,6 +211,22 @@ export function ArcadeReplayModal({
                           · BEST SCORE: {bowserRecord.bestScore}
                         </span>
                       )}
+                    </div>
+                  )}
+                  {item.id === 'BOWSER_KART_CHASE' && (
+                    <div
+                      data-testid="arcade-kart-cj-status"
+                      className={`mt-2 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 bg-[#141720] border font-mono text-[11px] ${
+                        cjUnlocked
+                          ? 'border-[#4ade80]/70 text-[#4ade80]'
+                          : 'border-[#64748b]/70 text-[#94a3b8]'
+                      }`}
+                    >
+                      <span className="font-bold">
+                        {cjUnlocked
+                          ? 'CJ UNLOCKED · GROVE LOWRIDER READY'
+                          : 'CJ LOCKED · Collect GTA: SA PS2 DVD in Hospital Annex'}
+                      </span>
                     </div>
                   )}
                 </div>

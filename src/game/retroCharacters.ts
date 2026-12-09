@@ -466,3 +466,40 @@ export const ANNEX_ENEMIES: RetroEnemyDef[] = [
 export function getRetroCharacterDef(id: RetroCharacterId): RetroCharacterDef {
   return RETRO_CHARACTERS[id];
 }
+
+export const ARCADE_RETRO_UNLOCKS_KEY = 'hbj_arcade_retro_unlocks_v1';
+
+export function loadPersistentArcadeRetroUnlocks(): RetroCharacterId[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(ARCADE_RETRO_UNLOCKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is RetroCharacterId =>
+      ALL_RETRO_CHARACTER_IDS.includes(id as RetroCharacterId)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function savePersistentArcadeRetroUnlock(
+  charId: RetroCharacterId
+): RetroCharacterId[] {
+  const current = loadPersistentArcadeRetroUnlocks();
+  if (current.includes(charId)) return current;
+  const next = [...current, charId];
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        ARCADE_RETRO_UNLOCKS_KEY,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+

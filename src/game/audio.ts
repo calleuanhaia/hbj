@@ -748,4 +748,310 @@ export function playAchievementSfx(): void {
   playTone(1174.66, 0.28, 'sine', 0.085, 0.22);
 }
 
+export function playKartCountdownBeep(isGo = false): void {
+  if (isGo) {
+    playTone(587.33, 0.1, 'sawtooth', 0.065, 0);
+    playTone(880, 0.12, 'sawtooth', 0.07, 0.05);
+    playTone(1174.66, 0.34, 'triangle', 0.095, 0.11);
+  } else {
+    playTone(440, 0.16, 'sawtooth', 0.05, 0);
+    playTone(220, 0.16, 'triangle', 0.04, 0);
+  }
+}
 
+export function playKartHopSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+    gain.gain.setValueAtTime(0.065, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  } catch {
+    playTone(360, 0.08, 'triangle', 0.05);
+  }
+}
+
+export function playKartDriftTierSfx(tier: 1 | 2 | 3): void {
+  const base = tier === 3 ? 987.77 : tier === 2 ? 739.99 : 554.37;
+  playTone(base, 0.09, 'triangle', 0.06, 0);
+  playTone(base * 1.25, 0.12, 'sine', 0.055, 0.045);
+}
+
+export function playKartBoostSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.24);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    playTone(587.33, 0.12, 'triangle', 0.065, 0.03);
+    playTone(880, 0.18, 'sine', 0.06, 0.09);
+  } catch {
+    playTone(540, 0.14, 'triangle', 0.065, 0);
+  }
+}
+
+export function playKartRampJumpSfx(): void {
+  playTone(440, 0.09, 'triangle', 0.065, 0);
+  playTone(659.25, 0.11, 'triangle', 0.065, 0.06);
+  playTone(880, 0.14, 'sine', 0.07, 0.12);
+  playTone(1318.5, 0.2, 'sine', 0.06, 0.18);
+}
+
+export function playKartItemSfx(): void {
+  playTone(659.25, 0.065, 'triangle', 0.065, 0);
+  playTone(880, 0.065, 'triangle', 0.065, 0.05);
+  playTone(1174.66, 0.14, 'sine', 0.075, 0.1);
+}
+
+export function playKartThrowSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.14);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  } catch {
+    playTone(480, 0.1, 'sine', 0.06);
+  }
+}
+
+export function playKartWallBumpSfx(): void {
+  playTone(115, 0.11, 'triangle', 0.075, 0);
+  playTone(72, 0.13, 'square', 0.055, 0.02);
+}
+
+export function playKartShellHitSfx(): void {
+  playTone(165, 0.18, 'sawtooth', 0.095, 0);
+  playTone(95, 0.25, 'square', 0.08, 0.05);
+  playTone(62, 0.28, 'triangle', 0.075, 0.1);
+}
+
+export function playKartLapSfx(): void {
+  playTone(523.25, 0.09, 'triangle', 0.07, 0);
+  playTone(659.25, 0.09, 'triangle', 0.07, 0.08);
+  playTone(783.99, 0.14, 'triangle', 0.08, 0.16);
+  playTone(1046.5, 0.26, 'sine', 0.085, 0.24);
+}
+
+// Continuous Web Audio Kart Engine + Tire Screech + Arcade Racing Groove
+interface KartAudioNodes {
+  engineOsc: OscillatorNode;
+  subOsc: OscillatorNode;
+  engineFilter: BiquadFilterNode;
+  engineGain: GainNode;
+  screechSource: AudioBufferSourceNode;
+  screechFilter: BiquadFilterNode;
+  screechGain: GainNode;
+  musicTimer: number;
+}
+
+let kartAudio: KartAudioNodes | null = null;
+let kartMusicStep = 0;
+
+export function startKartAudioEngine(): void {
+  stopKartAudioEngine();
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    // 1. Kart Engine Synth (Sawtooth + Sub Triangle through dynamic Lowpass)
+    const engineOsc = ctx.createOscillator();
+    engineOsc.type = 'sawtooth';
+    engineOsc.frequency.value = 68;
+
+    const subOsc = ctx.createOscillator();
+    subOsc.type = 'triangle';
+    subOsc.frequency.value = 34;
+
+    const engineFilter = ctx.createBiquadFilter();
+    engineFilter.type = 'lowpass';
+    engineFilter.frequency.value = 240;
+    engineFilter.Q.value = 3.2;
+
+    const engineGain = ctx.createGain();
+    engineGain.gain.value = 0.015;
+
+    engineOsc.connect(engineFilter);
+    subOsc.connect(engineFilter);
+    engineFilter.connect(engineGain);
+    engineGain.connect(ctx.destination);
+    engineOsc.start();
+    subOsc.start();
+
+    // 2. Drift Tire Screech (Bandpass filtered white noise buffer)
+    const bufferSize = ctx.sampleRate * 1.5;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      output[i] = Math.random() * 2 - 1;
+    }
+    const screechSource = ctx.createBufferSource();
+    screechSource.buffer = noiseBuffer;
+    screechSource.loop = true;
+
+    const screechFilter = ctx.createBiquadFilter();
+    screechFilter.type = 'bandpass';
+    screechFilter.frequency.value = 1450;
+    screechFilter.Q.value = 6.0;
+
+    const screechGain = ctx.createGain();
+    screechGain.gain.value = 0.0;
+
+    screechSource.connect(screechFilter);
+    screechFilter.connect(screechGain);
+    screechGain.connect(ctx.destination);
+    screechSource.start();
+
+    // 3. Upbeat Arcade Kart Groove Scheduler (150 BPM eighth notes)
+    const bassPattern = [130.81, 130.81, 155.56, 174.61, 130.81, 196.0, 174.61, 155.56];
+    const leadPattern = [523.25, 0, 622.25, 587.33, 523.25, 0, 783.99, 698.46];
+    kartMusicStep = 0;
+    const musicTimer = window.setInterval(() => {
+      if (!kartAudio) return;
+      const step = kartMusicStep % bassPattern.length;
+      kartMusicStep += 1;
+      playTone(bassPattern[step], 0.14, 'triangle', 0.024, 0);
+      if (leadPattern[step] > 0) {
+        playTone(leadPattern[step], 0.11, 'square', 0.015, 0.01);
+      }
+    }, 185);
+
+    kartAudio = {
+      engineOsc,
+      subOsc,
+      engineFilter,
+      engineGain,
+      screechSource,
+      screechFilter,
+      screechGain,
+      musicTimer,
+    };
+  } catch {
+    kartAudio = null;
+  }
+}
+
+export function updateKartAudioEngine(
+  speedRatio: number,
+  drifting: boolean,
+  driftTier: 0 | 1 | 2 | 3,
+  boosting: boolean,
+  active: boolean
+): void {
+  const ctx = getCtx();
+  if (!ctx || !kartAudio) return;
+  try {
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(1.4, speedRatio));
+    const targetFreq = 62 + clamped * 92 + (boosting ? 28 : 0);
+    kartAudio.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.04);
+    kartAudio.subOsc.frequency.setTargetAtTime(targetFreq * 0.5, now, 0.04);
+    kartAudio.engineFilter.frequency.setTargetAtTime(
+      220 + clamped * 560 + (boosting ? 350 : 0),
+      now,
+      0.05
+    );
+    kartAudio.engineGain.gain.setTargetAtTime(
+      active ? 0.02 + clamped * 0.022 : 0.008,
+      now,
+      0.06
+    );
+
+    // Drift tire screech & spark sizzle
+    kartAudio.screechFilter.frequency.setTargetAtTime(
+      1250 + driftTier * 320,
+      now,
+      0.04
+    );
+    kartAudio.screechGain.gain.setTargetAtTime(
+      active && drifting ? 0.024 + driftTier * 0.006 : 0,
+      now,
+      0.03
+    );
+  } catch {
+    // ignore transient web audio errors
+  }
+}
+
+export function stopKartAudioEngine(): void {
+  if (!kartAudio) return;
+  try {
+    clearInterval(kartAudio.musicTimer);
+    kartAudio.engineOsc.stop();
+    kartAudio.subOsc.stop();
+    kartAudio.screechSource.stop();
+    kartAudio.engineOsc.disconnect();
+    kartAudio.subOsc.disconnect();
+    kartAudio.engineGain.disconnect();
+    kartAudio.screechGain.disconnect();
+  } catch {
+    // ignore already-stopped nodes
+  }
+  kartAudio = null;
+}
+
+export function playCameraShutterSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    // Mechanical curtain click + quick crisp noise burst
+    const bufLen = Math.floor(ctx.sampleRate * 0.065);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.exp(-i / (bufLen * 0.22));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2400, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+
+    playTone(1320, 0.035, 'triangle', 0.05, 0);
+    playTone(880, 0.045, 'sine', 0.04, 0.045);
+  } catch {
+    // ignore audio errors
+  }
+}
