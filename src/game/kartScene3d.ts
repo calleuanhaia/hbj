@@ -1144,9 +1144,11 @@ export function buildHeroDoubleKart(
       return g;
     })(),
     big_smoke_ak47: createAk47FallbackGroup(),
+    big_smoke_molotov: new THREE.Group(),
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     tails_power_volley: createTailsChaosRingsGroup(),
     gyro_steel_ball: new THREE.Group(),
+    johnny_tusk_nails: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -1432,6 +1434,213 @@ function createSteelBallFallbackGroup(diameter = 0.64): THREE.Group {
   );
   spinRing.rotation.x = Math.PI / 3;
   g.add(ball, spinRing);
+  return g;
+}
+
+function createMolotovFlameTip(scale = 1): THREE.Group {
+  const f = new THREE.Group();
+  const outer = new THREE.Mesh(
+    new THREE.ConeGeometry(0.1 * scale, 0.28 * scale, 8),
+    new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.92,
+    })
+  );
+  outer.position.y = 0.1 * scale;
+  const inner = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055 * scale, 0.18 * scale, 7),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  inner.position.y = 0.08 * scale;
+  f.add(outer, inner);
+  return f;
+}
+
+function createMolotovFallbackGroup(targetHeight = 0.62): THREE.Group {
+  const g = new THREE.Group();
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x15803d,
+    emissive: 0x166534,
+    emissiveIntensity: 0.25,
+    roughness: 0.14,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const ragMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.9,
+  });
+  const fuelMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.12, 0.34, 12),
+    glassMat
+  );
+  body.position.y = 0.17;
+  const fuel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.095, 0.1, 0.2, 10),
+    fuelMat
+  );
+  fuel.position.y = 0.11;
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.095, 0.16, 10),
+    glassMat
+  );
+  neck.position.y = 0.41;
+  const rag = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.045, 0.036, 0.12, 8),
+    ragMat
+  );
+  rag.position.set(0.02, 0.51, 0);
+  rag.rotation.z = -0.3;
+
+  const flame = createMolotovFlameTip(1.0);
+  flame.position.set(0.04, 0.56, 0);
+
+  g.add(body, fuel, neck, rag, flame);
+  g.scale.setScalar(targetHeight / 0.68);
+  return g;
+}
+
+function normalizeAndStripLightsFromMolotov(
+  rawScene: THREE.Object3D,
+  targetHeight: number
+): THREE.Group {
+  const drop: THREE.Object3D[] = [];
+  rawScene.traverse((obj) => {
+    if (obj instanceof THREE.Light || obj instanceof THREE.Camera) {
+      drop.push(obj);
+    } else if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.frustumCulled = false;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.roughness = Math.min(Math.max(m.roughness, 0.2), 0.7);
+        }
+      }
+    }
+  });
+  for (const d of drop) {
+    d.parent?.remove(d);
+  }
+
+  rawScene.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(rawScene);
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
+  const scale = targetHeight / maxDim;
+  rawScene.scale.setScalar(scale);
+
+  rawScene.updateMatrixWorld(true);
+  const scaledBox = new THREE.Box3().setFromObject(rawScene);
+  const center = new THREE.Vector3();
+  scaledBox.getCenter(center);
+  rawScene.position.set(-center.x, -scaledBox.min.y, -center.z);
+
+  const wrapper = new THREE.Group();
+  wrapper.add(rawScene);
+
+  const flame = createMolotovFlameTip(Math.max(0.65, targetHeight * 1.45));
+  flame.position.set(0, Math.max(0.32, scaledBox.max.y - scaledBox.min.y - 0.04), 0);
+  wrapper.add(flame);
+  return wrapper;
+}
+
+function createTuskNailsGroup(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const nailMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: 0xec4899,
+    emissiveIntensity: 0.85,
+    roughness: 0.16,
+    metalness: 0.72,
+  });
+  const spinRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.86,
+  });
+  const goldRingMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.55,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+
+  const outerRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.048, 8, 24),
+    spinRingMat
+  );
+  const innerRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.036, 8, 20),
+    goldRingMat
+  );
+  innerRing.rotation.x = Math.PI / 3;
+  g.add(outerRing, innerRing);
+
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const nail = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.36, 8), nailMat);
+    nail.rotation.x = Math.PI / 2;
+    nail.position.set(Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.06);
+    g.add(nail);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function createMolotovBlastMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+  });
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xef4444,
+    transparent: true,
+    opacity: 0.76,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(2.1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    domeMat
+  );
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 12, 8),
+    coreMat
+  );
+  core.position.y = 0.55;
+
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 3.6, 26), ringMat);
+  shockRing.rotation.x = -Math.PI / 2;
+  shockRing.position.y = 0.06;
+
+  g.add(dome, core, shockRing);
+
+  const tongueGeo = new THREE.ConeGeometry(0.45, 2.1, 7);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const tongue = new THREE.Mesh(tongueGeo, i % 2 === 0 ? domeMat : coreMat);
+    tongue.position.set(Math.cos(a) * 1.45, 0.85, Math.sin(a) * 1.45);
+    tongue.rotation.z = -Math.cos(a) * 0.35;
+    tongue.rotation.x = Math.sin(a) * 0.35;
+    g.add(tongue);
+  }
   return g;
 }
 
@@ -2758,6 +2967,20 @@ export function buildCjConvertibleKart(
   muzzleFlashGroup.add(flashSphere, flashConeFwd, flashCrossA, flashCrossB);
   akPivot.add(muzzleFlashGroup);
 
+  // Lit Molotov Mount in Big Smoke's outer door-side hand (hidden until ? block grants big_smoke_molotov)
+  const smokeMolotovMount = new THREE.Group();
+  smokeMolotovMount.position.set(0.36, 0.34, 0.12);
+  smokeMolotovMount.visible = false;
+  bigSmokeAnchor.add(smokeMolotovMount);
+
+  const smokeMolotovPivot = new THREE.Group();
+  smokeMolotovMount.add(smokeMolotovPivot);
+  const smokeMolotovFallback = createMolotovFallbackGroup(0.44);
+  smokeMolotovPivot.add(smokeMolotovFallback);
+
+  const _ikMolotovTarget = new THREE.Vector3();
+  const _ikMolotovPole = new THREE.Vector3();
+
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     const gtaPropLoader = createCompatGltfLoader();
     gtaPropLoader.load(
@@ -2870,6 +3093,25 @@ export function buildCjConvertibleKart(
         // Keep stylized AK-47 fallback if offline
       }
     );
+
+    gtaPropLoader.load(
+      resolveAssetUrl('models/chicken_gun_molotov.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const molotovWrap = normalizeAndStripLightsFromMolotov(gltf.scene, 0.44);
+        smokeMolotovPivot.remove(smokeMolotovFallback);
+        smokeMolotovPivot.add(molotovWrap);
+      },
+      undefined,
+      () => {
+        // Keep stylized Molotov fallback if offline
+      }
+    );
   }
 
   const updateDriverPose = (
@@ -2892,11 +3134,19 @@ export function buildCjConvertibleKart(
     const boostLeanBack = boosting ? -0.12 : 0.03;
     const hopBounce = THREE.MathUtils.clamp(-racer.hopVel * 0.012, -0.12, 0.12);
 
-    // Big Smoke: only reveals AK-47 when grabbed from a ? block, draws -> aims -> fires burst!
+    // Big Smoke: reveals AK-47 when grabbed OR visibly holds & throws Molotov backward!
     const isDrawing = racer.smokeDrawTimer > 0;
     const isFiring = racer.smokeFireTimer > 0;
+    const isThrowingMolotov = racer.smokeMolotovThrowTimer > 0;
+    const molotovT = isThrowingMolotov
+      ? THREE.MathUtils.clamp(1 - racer.smokeMolotovThrowTimer / 0.72, 0, 1)
+      : 0;
+    const hasMolotovHeld = racer.heldItem === 'big_smoke_molotov';
+    const showMolotovInHand =
+      hasMolotovHeld || (isThrowingMolotov && molotovT < 0.46);
     const hasGunOut =
-      isDrawing || isFiring || racer.heldItem === 'big_smoke_ak47';
+      !isThrowingMolotov &&
+      (isDrawing || isFiring || racer.heldItem === 'big_smoke_ak47');
     const drawAlpha = isFiring
       ? 1
       : isDrawing
@@ -2927,6 +3177,36 @@ export function buildCjConvertibleKart(
       muzzleFlashGroup.visible = false;
     }
 
+    smokeMolotovMount.visible = showMolotovInHand;
+    if (showMolotovInHand) {
+      if (isThrowingMolotov) {
+        if (molotovT < 0.28) {
+          const w = molotovT / 0.28;
+          smokeMolotovMount.position.set(
+            THREE.MathUtils.lerp(0.36, 0.32, w),
+            THREE.MathUtils.lerp(0.34, 0.64, w),
+            THREE.MathUtils.lerp(0.12, 0.22, w)
+          );
+          smokeMolotovMount.rotation.set(-0.4 * w, 0, -0.25 * w);
+        } else {
+          const t = Math.min(1, (molotovT - 0.28) / 0.18);
+          smokeMolotovMount.position.set(
+            THREE.MathUtils.lerp(0.32, 0.48, t),
+            THREE.MathUtils.lerp(0.64, 0.44, t),
+            THREE.MathUtils.lerp(0.22, -0.46, t)
+          );
+          smokeMolotovMount.rotation.set(-0.4 - t * 1.4, 0, -0.25 - t * 0.5);
+        }
+      } else {
+        smokeMolotovMount.position.set(
+          0.36,
+          0.34 + Math.sin(timeSec * 6) * 0.025,
+          0.12
+        );
+        smokeMolotovMount.rotation.set(0.12, Math.sin(timeSec * 3) * 0.12, -0.15);
+      }
+    }
+
     // Update Big Smoke articulated skeleton (or fallback anchor if still loading)
     bigSmokeAnchor.position.y = 0.5 + idleBounce * 0.35;
     if (smokeSkeleton) {
@@ -2945,7 +3225,61 @@ export function buildCjConvertibleKart(
         boostLeanBack * 0.7 + hopBounce * 0.8 + idleBounce * 0.6
       );
 
-      if (hasGunOut) {
+      if (hasMolotovHeld || isThrowingMolotov) {
+        const twistYaw = isThrowingMolotov
+          ? molotovT < 0.28
+            ? THREE.MathUtils.lerp(0.15, -0.35, molotovT / 0.28)
+            : molotovT < 0.62
+            ? THREE.MathUtils.lerp(-0.35, 0.72, (molotovT - 0.28) / 0.34)
+            : THREE.MathUtils.lerp(0.72, 0, (molotovT - 0.62) / 0.38)
+          : 0.18;
+        rotateBoneInWorldSpace(
+          smokeSkeleton.chest,
+          _carUpWorld,
+          twistYaw - steer * 0.1
+        );
+        rotateBoneInWorldSpace(
+          smokeSkeleton.head,
+          _carUpWorld,
+          twistYaw * 0.9 - steer * 0.14
+        );
+
+        // Inner arm stays relaxed at lap while outer door-side arm (+X) holds & flings Molotov backward!
+        rotateBoneInWorldSpace(smokeSkeleton.rightShoulder, _carFwdWorld, 0.38);
+        rotateBoneInWorldSpace(smokeSkeleton.rightShoulder, _carRightWorld, -0.16);
+        rotateBoneInWorldSpace(smokeSkeleton.rightElbow, _carRightWorld, -0.95);
+        rotateBoneInWorldSpace(smokeSkeleton.rightElbow, _carUpWorld, 0.22);
+
+        bigSmokeAnchor.updateMatrixWorld(true);
+        smokeMolotovMount.updateMatrixWorld(true);
+
+        if (showMolotovInHand) {
+          smokeMolotovMount.getWorldPosition(_ikMolotovTarget);
+        } else if (molotovT < 0.65) {
+          const f = (molotovT - 0.46) / 0.19;
+          _ikMolotovTarget.set(0.48, 0.44 - 0.16 * f, -0.46 - 0.1 * f);
+          bigSmokeAnchor.localToWorld(_ikMolotovTarget);
+        } else {
+          const r = (molotovT - 0.65) / 0.35;
+          _ikMolotovTarget.set(
+            THREE.MathUtils.lerp(0.48, 0.2, r),
+            THREE.MathUtils.lerp(0.28, 0.12, r),
+            THREE.MathUtils.lerp(-0.56, 0.16, r)
+          );
+          bigSmokeAnchor.localToWorld(_ikMolotovTarget);
+        }
+
+        _ikMolotovPole.set(0.55, 0.18, -0.18);
+        bigSmokeAnchor.localToWorld(_ikMolotovPole);
+        rotateBoneInWorldSpace(smokeSkeleton.leftShoulder, _carFwdWorld, -0.45);
+        solveTwoBoneArmIK(
+          smokeSkeleton.leftShoulder,
+          smokeSkeleton.leftElbow,
+          smokeSkeleton.leftHand,
+          _ikMolotovTarget,
+          _ikMolotovPole
+        );
+      } else if (hasGunOut) {
         rotateBoneInWorldSpace(
           smokeSkeleton.chest,
           _carUpWorld,
@@ -3025,11 +3359,15 @@ export function buildCjConvertibleKart(
         rotateBoneInWorldSpace(smokeSkeleton.rightElbow, _carUpWorld, 0.22);
       }
     } else {
-      bigSmokeAnchor.rotation.y = hasGunOut
+      bigSmokeAnchor.rotation.y = isThrowingMolotov
+        ? Math.sin(molotovT * Math.PI) * 0.55
+        : hasGunOut
         ? 0.14 - steer * 0.08
         : -steer * 0.14;
       bigSmokeAnchor.rotation.z = -steer * 0.06;
-      smokeHeadPivot.rotation.y = -steer * 0.22;
+      smokeHeadPivot.rotation.y = isThrowingMolotov
+        ? Math.sin(molotovT * Math.PI) * 0.45
+        : -steer * 0.22;
     }
 
     if (!cjSkeleton) {
@@ -3174,11 +3512,13 @@ export function buildCjConvertibleKart(
       g.add(ball, orbit);
       return g;
     })(),
-    // Big Smoke visually wields his AK-47 in the passenger seat, keeping trunk anchor clean
+    // Big Smoke visually wields his AK-47 / Molotov in the passenger seat, keeping trunk anchor clean
     big_smoke_ak47: new THREE.Group(),
+    big_smoke_molotov: new THREE.Group(),
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     tails_power_volley: createTailsChaosRingsGroup(),
     gyro_steel_ball: new THREE.Group(),
+    johnny_tusk_nails: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -4184,10 +4524,12 @@ export function buildSonicSpeedStarKart(
       return g;
     })(),
     big_smoke_ak47: new THREE.Group(),
+    big_smoke_molotov: new THREE.Group(),
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     // Tails visibly holds the glowing Chaos Ring orb in his outstretched hand while flying!
     tails_power_volley: new THREE.Group(),
     gyro_steel_ball: new THREE.Group(),
+    johnny_tusk_nails: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -4731,6 +5073,12 @@ export function buildJohnnyWheelchairKart(
   let gyroRunPhase = 0;
   let disposed = false;
 
+  // Tusk Spin Muzzle Aura anchored beside Johnny's right firing hand
+  const johnnyTuskAura = createTuskNailsGroup(0.68);
+  johnnyTuskAura.position.set(-0.34, 0.36, 0.62);
+  johnnyTuskAura.visible = false;
+  johnnyAnchor.add(johnnyTuskAura);
+
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
     const loader = createCompatGltfLoader();
 
@@ -4936,6 +5284,12 @@ export function buildJohnnyWheelchairKart(
     _carUpWorld.setFromMatrixColumn(_carBasisMat, 1).normalize();
     _carFwdWorld.setFromMatrixColumn(_carBasisMat, 2).normalize();
 
+    const isFiringTusk = racer.johnnyNailTimer > 0;
+    johnnyTuskAura.visible = isFiringTusk;
+    if (isFiringTusk) {
+      johnnyTuskAura.rotation.z += dt * 24;
+    }
+
     // Update Johnny Joestar seated pose (riding relaxed/braced while Gyro pushes!)
     if (!johnnySkeleton) {
       johnnyHeadPivot.rotation.y = -steer * 0.28;
@@ -4965,19 +5319,28 @@ export function buildJohnnyWheelchairKart(
         -0.04 + idleBounce * 0.5
       );
 
-      // Johnny rests his hands neatly forward on his lap inside the wheelchair armrests while Gyro sprints!
+      // Johnny rests his hands on his lap normally, OR raises & aims his right hand forward when firing Tusk Nails!
       const swayL = Math.sin(timeSec * 4.2) * 0.025 * speedFactor;
+
       rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carFwdWorld, -1.42);
       rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carRightWorld, -0.32 + swayL);
       rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carUpWorld, -0.14);
       rotateBoneInWorldSpace(johnnySkeleton.leftElbow, _carRightWorld, -0.82);
       rotateBoneInWorldSpace(johnnySkeleton.leftElbow, _carUpWorld, -0.48);
 
-      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carFwdWorld, 1.42);
-      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carRightWorld, -0.32 - swayL);
-      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carUpWorld, 0.14);
-      rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carRightWorld, -0.82);
-      rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carUpWorld, 0.48);
+      if (isFiringTusk) {
+        const tuskPulse = Math.sin(timeSec * 36) * 0.08;
+        rotateBoneInWorldSpace(johnnySkeleton.chest, _carUpWorld, -0.16);
+        rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carFwdWorld, 1.32);
+        rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carRightWorld, -1.38 + tuskPulse);
+        rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carRightWorld, -0.18);
+      } else {
+        rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carFwdWorld, 1.42);
+        rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carRightWorld, -0.32 - swayL);
+        rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carUpWorld, 0.14);
+        rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carRightWorld, -0.82);
+        rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carUpWorld, 0.48);
+      }
     }
 
     // Update Gyro Zeppeli sprinting & one-arm Steel Ball throw!
@@ -5157,9 +5520,11 @@ export function buildJohnnyWheelchairKart(
     vicodin_turbo: new THREE.Group(),
     steel_ball_aura: new THREE.Group(),
     big_smoke_ak47: new THREE.Group(),
+    big_smoke_molotov: new THREE.Group(),
     sonic_chaos_boost: new THREE.Group(),
     tails_power_volley: new THREE.Group(),
     gyro_steel_ball: heldSteelBallGroup,
+    johnny_tusk_nails: createTuskNailsGroup(1.05),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -5646,7 +6011,8 @@ export function buildBowserAmbulanceKart(
 
 function createProjectileMesh(
   kind: KartProjectileState['kind'],
-  steelBallTemplate?: THREE.Group | null
+  steelBallTemplate?: THREE.Group | null,
+  molotovTemplate?: THREE.Group | null
 ): THREE.Group {
   const g = new THREE.Group();
   if (kind === 'koopa_green_shell') {
@@ -5715,6 +6081,14 @@ function createProjectileMesh(
     slugTip.rotation.x = Math.PI / 2;
     slugTip.position.set(0, 0.72, 0.68);
     g.add(tracerStreak, slugTip);
+  } else if (kind === 'molotov_bottle') {
+    const bottle = molotovTemplate
+      ? molotovTemplate.clone()
+      : createMolotovFallbackGroup(0.75);
+    bottle.position.y = -0.24;
+    g.add(bottle);
+  } else if (kind === 'molotov_fire_blast') {
+    return createMolotovBlastMesh();
   } else if (kind === 'tails_energy_orb') {
     const powerRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.62, 0.13, 10, 26),
@@ -5764,6 +6138,36 @@ function createProjectileMesh(
     spinAura.rotation.x = Math.PI / 3;
     spinAura.position.y = 0.76;
     g.add(ball, spinAura);
+  } else if (kind === 'tusk_nail') {
+    const nailSpinGroup = new THREE.Group();
+    nailSpinGroup.position.y = 0.72;
+    const nail = new THREE.Mesh(
+      new THREE.ConeGeometry(0.22, 1.08, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xec4899,
+        emissiveIntensity: 0.88,
+        roughness: 0.15,
+        metalness: 0.65,
+      })
+    );
+    nail.rotation.x = Math.PI / 2;
+    const spinRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.38, 0.055, 8, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    spinRing.position.z = -0.18;
+    const goldTrail = new THREE.Mesh(
+      new THREE.TorusGeometry(0.28, 0.04, 8, 18),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+    );
+    goldTrail.position.z = -0.4;
+    nailSpinGroup.add(nail, spinRing, goldTrail);
+    g.add(nailSpinGroup);
   } else {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.62, 1.05, 10),
@@ -6378,8 +6782,10 @@ export function buildKartWorld(
   scene.add(projectileGroup);
   const projectileMeshes = new Map<number, THREE.Group>();
   let steelBallTemplate: THREE.Group | null = null;
+  let molotovTemplate: THREE.Group | null = null;
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    createCompatGltfLoader().load(
+    const projLoader = createCompatGltfLoader();
+    projLoader.load(
       resolveAssetUrl('models/gyro_steel_ball.glb'),
       (gltf) => {
         steelBallTemplate = normalizeAndStripLightsFromSteelBall(gltf.scene, 0.92);
@@ -6387,6 +6793,16 @@ export function buildKartWorld(
       undefined,
       () => {
         // Fallback procedural Steel Ball used if offline
+      }
+    );
+    projLoader.load(
+      resolveAssetUrl('models/chicken_gun_molotov.glb'),
+      (gltf) => {
+        molotovTemplate = normalizeAndStripLightsFromMolotov(gltf.scene, 0.75);
+      },
+      undefined,
+      () => {
+        // Fallback procedural Molotov used if offline
       }
     );
   }
@@ -6567,18 +6983,42 @@ export function buildKartWorld(
       activeIds.add(proj.id);
       let mesh = projectileMeshes.get(proj.id);
       if (!mesh) {
-        mesh = createProjectileMesh(proj.kind, steelBallTemplate);
+        mesh = createProjectileMesh(proj.kind, steelBallTemplate, molotovTemplate);
         projectileGroup.add(mesh);
         projectileMeshes.set(proj.id, mesh);
       }
       const pt = sampleTrackAt(proj.s);
+      let arcOffsetY = 0.16;
+      if (proj.kind === 'molotov_bottle') {
+        const flightT = THREE.MathUtils.clamp(1 - proj.ttl / 0.46, 0, 1);
+        arcOffsetY = 1.05 + Math.sin(flightT * Math.PI) * 2.55;
+      } else if (proj.kind === 'molotov_fire_blast') {
+        arcOffsetY = 0.08;
+      }
       mesh.position.set(
         pt.x + pt.rx * proj.lateral,
-        pt.y + 0.16,
+        pt.y + arcOffsetY,
         pt.z + pt.rz * proj.lateral
       );
       if (proj.kind === 'ak47_bullet') {
         mesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+      } else if (proj.kind === 'tusk_nail') {
+        mesh.rotation.y =
+          Math.atan2(pt.tx, pt.tz) + (proj.speedS < 0 ? Math.PI : 0);
+        if (mesh.children[0]) {
+          mesh.children[0].rotation.z += dt * 32;
+        }
+      } else if (proj.kind === 'molotov_bottle') {
+        mesh.rotation.x += dt * 16;
+        mesh.rotation.z += dt * 10;
+      } else if (proj.kind === 'molotov_fire_blast') {
+        const blastT = THREE.MathUtils.clamp(1 - proj.ttl / 0.95, 0, 1);
+        const expand =
+          blastT < 0.25
+            ? THREE.MathUtils.lerp(0.45, 1.85, blastT / 0.25)
+            : THREE.MathUtils.lerp(1.85, 0.25, (blastT - 0.25) / 0.75);
+        mesh.scale.setScalar(expand);
+        mesh.rotation.y += dt * 7;
       } else if (proj.kind === 'tails_energy_orb') {
         mesh.rotation.y += dt * 15;
         mesh.rotation.z += dt * 10;

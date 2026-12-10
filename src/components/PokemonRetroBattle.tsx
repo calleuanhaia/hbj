@@ -5,13 +5,16 @@ import { unlockAchievement } from '../game/achievements';
 import {
   playCheatActivatedSfx,
   playEnemyHit,
+  playGtaVoiceClipById,
   playHeal,
   playLevelUp,
   playSonicVoiceClipById,
   playUiTick,
   playWeaknessHit,
   preloadCheatActivatedAudio,
+  preloadGtaKartVoices,
   preloadSonicKartVoices,
+  stopGtaKartVoices,
   stopSonicKartVoices,
 } from '../game/audio';
 import {
@@ -101,10 +104,14 @@ export function PokemonRetroBattle({
 
   useEffect(() => {
     preloadCheatActivatedAudio();
+    if (unlockedCharacterIds.includes('cj_ps2')) {
+      preloadGtaKartVoices();
+    }
     if (unlockedCharacterIds.includes('sonic_md')) {
       preloadSonicKartVoices();
     }
     return () => {
+      stopGtaKartVoices();
       stopSonicKartVoices();
       if (pendingMoveTimerRef.current !== null) {
         window.clearTimeout(pendingMoveTimerRef.current);
@@ -137,6 +144,8 @@ export function PokemonRetroBattle({
         playLevelUp();
         if (battleRef.current.activeCharacterId === 'sonic_md') {
           playSonicVoiceClipById('sonic_action_here_we_go');
+        } else if (battleRef.current.activeCharacterId === 'cj_ps2') {
+          playGtaVoiceClipById('cj_action_gravity');
         }
         setTurnAnimPhase('idle');
         setBattle((prev) => advancePokemonIntro(prev));
@@ -728,6 +737,8 @@ export function PokemonRetroBattle({
                           disabled={isCurrent || fighter.hp <= 0 || !commandsReady}
                           onClick={() => {
                             playUiTick();
+                            if (charId === 'sonic_md') preloadSonicKartVoices(true);
+                            else if (charId === 'cj_ps2') preloadGtaKartVoices(true);
                             setShowSwitchMenu(false);
                             setBattle((prev) => switchPokemonFighter(prev, charId));
                           }}

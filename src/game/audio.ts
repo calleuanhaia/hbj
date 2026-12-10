@@ -1,14 +1,11 @@
 import { resolveAssetUrl } from './assetUrl';
 import {
-  BIG_SMOKE_VOICE_ASSET_PATH,
-  CJ_VOICE_ASSET_PATH,
+  GTA_VOICE_CLIPS,
   GtaVoiceClipSpec,
 } from './gtaVoiceEngine';
 import {
-  SONIC_VOICE_ASSET_PATH,
   SONIC_VOICE_CLIPS,
   SonicVoiceClipSpec,
-  TAILS_VOICE_ASSET_PATH,
 } from './sonicVoiceEngine';
 import {
   beginExplicitStandRush,
@@ -49,6 +46,7 @@ export function setAudioMuted(muted: boolean): void {
   if (muted) {
     stopStandCry();
     stopGtaKartVoices();
+    stopSonicKartVoices();
   }
 }
 
@@ -367,23 +365,30 @@ function loadStandClip(relPath: string): void {
   }
 
   if (
-    audioCtx &&
-    audioCtx.state === 'running' &&
+    !isMuted &&
     !standAudioBuffers.has(relPath) &&
     !standBufferPromises.has(relPath) &&
     window.fetch
   ) {
-    const ctx = audioCtx;
-    const promise = window
-      .fetch(url)
-      .then((res) => res.arrayBuffer())
-      .then((buf) => ctx.decodeAudioData(buf))
-      .then((decoded) => {
-        standAudioBuffers.set(relPath, decoded);
-        return decoded;
-      })
-      .catch(() => null);
-    standBufferPromises.set(relPath, promise);
+    const ctx = getCtx();
+    if (ctx) {
+      const promise = window
+        .fetch(url)
+        .then((res) => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!res.ok || ct.includes('text/html')) return null;
+          return res.arrayBuffer();
+        })
+        .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) {
+            standAudioBuffers.set(relPath, decoded);
+          }
+          return decoded;
+        })
+        .catch(() => null);
+      standBufferPromises.set(relPath, promise);
+    }
   }
 }
 
@@ -958,6 +963,100 @@ export function playKartAk47ShotSfx(): void {
   }
 }
 
+export function playKartMolotovThrowSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(145, now + 0.22);
+    gain.gain.setValueAtTime(0.085, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  } catch {
+    playTone(280, 0.14, 'triangle', 0.07);
+  }
+}
+
+export function playKartMolotovExplodeSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    // Glass bottle shatter pings
+    playTone(1680, 0.055, 'triangle', 0.06, 0);
+    playTone(2340, 0.05, 'sine', 0.05, 0.025);
+
+    // Fiery explosion boom + crackling roar
+    const bufLen = Math.floor(ctx.sampleRate * 0.55);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      const env = Math.exp(-i / (bufLen * 0.34));
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1150, now);
+    filter.frequency.exponentialRampToValueAtTime(220, now + 0.52);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+
+    const subBoom = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subBoom.type = 'sawtooth';
+    subBoom.frequency.setValueAtTime(135, now);
+    subBoom.frequency.exponentialRampToValueAtTime(34, now + 0.38);
+    subGain.gain.setValueAtTime(0.16, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    subBoom.connect(subGain);
+    subGain.connect(ctx.destination);
+    subBoom.start(now);
+    subBoom.stop(now + 0.42);
+  } catch {
+    playTone(75, 0.3, 'sawtooth', 0.12);
+  }
+}
+
+export function playTuskNailShotSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const snap = ctx.createOscillator();
+    const snapGain = ctx.createGain();
+    snap.type = 'sawtooth';
+    snap.frequency.setValueAtTime(1420, now);
+    snap.frequency.exponentialRampToValueAtTime(340, now + 0.11);
+    snapGain.gain.setValueAtTime(0.11, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    snap.connect(snapGain);
+    snapGain.connect(ctx.destination);
+    snap.start(now);
+    snap.stop(now + 0.13);
+
+    playTone(1760, 0.06, 'sine', 0.065, 0.01);
+  } catch {
+    playTone(980, 0.09, 'sawtooth', 0.07);
+  }
+}
+
 export function playKartWallBumpSfx(): void {
   playTone(115, 0.11, 'triangle', 0.075, 0);
   playTone(72, 0.13, 'square', 0.055, 0.02);
@@ -1149,6 +1248,7 @@ interface ActiveGtaVoicePlayback {
 }
 
 let activeGtaVoice: ActiveGtaVoicePlayback | null = null;
+let gtaVoiceRequestSeq = 0;
 
 function fetchGtaVoiceArrayBuffer(relPath: string): Promise<ArrayBuffer | null> {
   if (typeof window === 'undefined' || !window.fetch) {
@@ -1159,7 +1259,12 @@ function fetchGtaVoiceArrayBuffer(relPath: string): Promise<ArrayBuffer | null> 
 
   const promise = window
     .fetch(resolveAssetUrl(relPath))
-    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((res) => {
+      if (!res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) return null;
+      return res.arrayBuffer();
+    })
     .catch(() => null);
   gtaVoiceRawBytes.set(relPath, promise);
   return promise;
@@ -1198,17 +1303,28 @@ function ensureGtaVoiceDecoded(relPath: string): Promise<AudioBuffer | null> {
   return decodePromise;
 }
 
-export function preloadGtaKartVoices(): void {
+function getGtaClipFastPath(clip: GtaVoiceClipSpec): string {
+  return `assets/gta_voices/${clip.id}.mp3`;
+}
+
+function getSonicClipFastPath(clip: SonicVoiceClipSpec): string {
+  return `assets/sonic_voices/${clip.id}.mp3`;
+}
+
+export function preloadGtaKartVoices(unlockCtx = false): void {
   if (typeof window === 'undefined') return;
-  void fetchGtaVoiceArrayBuffer(CJ_VOICE_ASSET_PATH);
-  void fetchGtaVoiceArrayBuffer(BIG_SMOKE_VOICE_ASSET_PATH);
-  if (!isMuted && audioCtx) {
-    void ensureGtaVoiceDecoded(CJ_VOICE_ASSET_PATH);
-    void ensureGtaVoiceDecoded(BIG_SMOKE_VOICE_ASSET_PATH);
+  const shouldDecode = !isMuted && Boolean(unlockCtx ? getCtx() : audioCtx);
+  for (const clip of GTA_VOICE_CLIPS) {
+    const fastPath = getGtaClipFastPath(clip);
+    void fetchGtaVoiceArrayBuffer(fastPath);
+    if (shouldDecode) {
+      void ensureGtaVoiceDecoded(fastPath);
+    }
   }
 }
 
 export function stopGtaKartVoices(): void {
+  gtaVoiceRequestSeq += 1;
   const active = activeGtaVoice;
   activeGtaVoice = null;
   if (!active) return;
@@ -1252,33 +1368,27 @@ export function updateGtaVoiceSpatialGain(
   }
 }
 
-export function playGtaVoiceClip(
+function playDecodedGtaBuffer(
+  ctx: AudioContext,
+  decoded: AudioBuffer,
   clip: GtaVoiceClipSpec,
   proximityVolume: number,
-  pan: number
+  pan: number,
+  isSlicedClip: boolean
 ): void {
-  if (typeof window === 'undefined' || isMuted || proximityVolume <= 0.015) {
-    return;
-  }
-
-  const ctx = getCtx();
-  if (!ctx) return;
-
-  const decoded = gtaVoiceBuffers.get(clip.assetPath);
-  if (!decoded) {
-    void ensureGtaVoiceDecoded(clip.assetPath);
-    return;
-  }
-
   stopGtaKartVoices();
 
   try {
     const now = ctx.currentTime;
-    const safeStart = Math.max(0, Math.min(clip.startSec, Math.max(0, decoded.duration - 0.1)));
-    const safeDur = Math.max(
-      0.12,
-      Math.min(clip.durationSec, decoded.duration - safeStart)
-    );
+    const safeStart = isSlicedClip
+      ? 0
+      : Math.max(
+          0,
+          Math.min(clip.startSec, Math.max(0, decoded.duration - 0.1))
+        );
+    const safeDur = isSlicedClip
+      ? Math.max(0.12, decoded.duration)
+      : Math.max(0.12, Math.min(clip.durationSec, decoded.duration - safeStart));
     const targetGain = Math.max(
       0.0001,
       Math.min(1.0, clip.baseGain * proximityVolume)
@@ -1336,21 +1446,132 @@ export function playGtaVoiceClip(
   }
 }
 
+export function playGtaVoiceClip(
+  clip: GtaVoiceClipSpec,
+  proximityVolume: number,
+  pan: number
+): void {
+  if (typeof window === 'undefined' || isMuted || proximityVolume <= 0.015) {
+    return;
+  }
+
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const fastPath = getGtaClipFastPath(clip);
+  const slicedDecoded = gtaVoiceBuffers.get(fastPath);
+  if (slicedDecoded) {
+    if (ctx.state === 'running') {
+      playDecodedGtaBuffer(ctx, slicedDecoded, clip, proximityVolume, pan, true);
+      return;
+    }
+    const reqSeq = ++gtaVoiceRequestSeq;
+    void ctx
+      .resume()
+      .then(() => {
+        if (isMuted || gtaVoiceRequestSeq !== reqSeq) return;
+        playDecodedGtaBuffer(
+          ctx,
+          slicedDecoded,
+          clip,
+          proximityVolume,
+          pan,
+          true
+        );
+      })
+      .catch(() => {});
+    return;
+  }
+
+  const fullDecoded = gtaVoiceBuffers.get(clip.assetPath);
+  if (fullDecoded) {
+    if (ctx.state === 'running') {
+      playDecodedGtaBuffer(ctx, fullDecoded, clip, proximityVolume, pan, false);
+      return;
+    }
+    const reqSeq = ++gtaVoiceRequestSeq;
+    void ctx
+      .resume()
+      .then(() => {
+        if (isMuted || gtaVoiceRequestSeq !== reqSeq) return;
+        playDecodedGtaBuffer(
+          ctx,
+          fullDecoded,
+          clip,
+          proximityVolume,
+          pan,
+          false
+        );
+      })
+      .catch(() => {});
+    return;
+  }
+
+  const reqSeq = ++gtaVoiceRequestSeq;
+  void ensureGtaVoiceDecoded(fastPath)
+    .then(async (buf) => {
+      if (buf) return { buf, isSliced: true };
+      const fallbackBuf = await ensureGtaVoiceDecoded(clip.assetPath);
+      return fallbackBuf ? { buf: fallbackBuf, isSliced: false } : null;
+    })
+    .then((resolved) => {
+      if (!resolved || isMuted || gtaVoiceRequestSeq !== reqSeq) return;
+      const latestCtx = getCtx();
+      if (!latestCtx) return;
+      if (latestCtx.state === 'running') {
+        playDecodedGtaBuffer(
+          latestCtx,
+          resolved.buf,
+          clip,
+          proximityVolume,
+          pan,
+          resolved.isSliced
+        );
+        return;
+      }
+      void latestCtx
+        .resume()
+        .then(() => {
+          if (isMuted || gtaVoiceRequestSeq !== reqSeq) return;
+          playDecodedGtaBuffer(
+            latestCtx,
+            resolved.buf,
+            clip,
+            proximityVolume,
+            pan,
+            resolved.isSliced
+          );
+        })
+        .catch(() => {});
+    });
+}
+
+export function playGtaVoiceClipById(clipId: string): void {
+  if (typeof window === 'undefined' || isMuted) return;
+  const clip = GTA_VOICE_CLIPS.find((c) => c.id === clipId);
+  if (!clip) return;
+  playGtaVoiceClip(clip, 1, 0);
+}
+
 // ================= SONIC & TAILS PROXIMITY VOICE SYSTEM =================
 
 let activeSonicVoice: ActiveGtaVoicePlayback | null = null;
+let sonicVoiceRequestSeq = 0;
 
-export function preloadSonicKartVoices(): void {
+export function preloadSonicKartVoices(unlockCtx = false): void {
   if (typeof window === 'undefined') return;
-  void fetchGtaVoiceArrayBuffer(SONIC_VOICE_ASSET_PATH);
-  void fetchGtaVoiceArrayBuffer(TAILS_VOICE_ASSET_PATH);
-  if (!isMuted && audioCtx) {
-    void ensureGtaVoiceDecoded(SONIC_VOICE_ASSET_PATH);
-    void ensureGtaVoiceDecoded(TAILS_VOICE_ASSET_PATH);
+  const shouldDecode = !isMuted && Boolean(unlockCtx ? getCtx() : audioCtx);
+  for (const clip of SONIC_VOICE_CLIPS) {
+    const fastPath = getSonicClipFastPath(clip);
+    void fetchGtaVoiceArrayBuffer(fastPath);
+    if (shouldDecode) {
+      void ensureGtaVoiceDecoded(fastPath);
+    }
   }
 }
 
 export function stopSonicKartVoices(): void {
+  sonicVoiceRequestSeq += 1;
   const active = activeSonicVoice;
   activeSonicVoice = null;
   if (!active) return;
@@ -1399,19 +1620,21 @@ function playDecodedSonicBuffer(
   decoded: AudioBuffer,
   clip: SonicVoiceClipSpec,
   proximityVolume: number,
-  pan: number
+  pan: number,
+  isSlicedClip: boolean
 ): void {
   stopSonicKartVoices();
   try {
     const now = ctx.currentTime;
-    const safeStart = Math.max(
-      0,
-      Math.min(clip.startSec, Math.max(0, decoded.duration - 0.1))
-    );
-    const safeDur = Math.max(
-      0.12,
-      Math.min(clip.durationSec, decoded.duration - safeStart)
-    );
+    const safeStart = isSlicedClip
+      ? 0
+      : Math.max(
+          0,
+          Math.min(clip.startSec, Math.max(0, decoded.duration - 0.1))
+        );
+    const safeDur = isSlicedClip
+      ? Math.max(0.12, decoded.duration)
+      : Math.max(0.12, Math.min(clip.durationSec, decoded.duration - safeStart));
     const targetGain = Math.max(
       0.0001,
       Math.min(1.0, clip.baseGain * proximityVolume)
@@ -1481,35 +1704,113 @@ export function playSonicVoiceClip(
   const ctx = getCtx();
   if (!ctx) return;
 
-  const decoded = gtaVoiceBuffers.get(clip.assetPath);
-  if (!decoded) {
-    void ensureGtaVoiceDecoded(clip.assetPath);
+  const fastPath = getSonicClipFastPath(clip);
+  const slicedDecoded = gtaVoiceBuffers.get(fastPath);
+  if (slicedDecoded) {
+    if (ctx.state === 'running') {
+      playDecodedSonicBuffer(
+        ctx,
+        slicedDecoded,
+        clip,
+        proximityVolume,
+        pan,
+        true
+      );
+      return;
+    }
+    const reqSeq = ++sonicVoiceRequestSeq;
+    void ctx
+      .resume()
+      .then(() => {
+        if (isMuted || sonicVoiceRequestSeq !== reqSeq) return;
+        playDecodedSonicBuffer(
+          ctx,
+          slicedDecoded,
+          clip,
+          proximityVolume,
+          pan,
+          true
+        );
+      })
+      .catch(() => {});
     return;
   }
 
-  playDecodedSonicBuffer(ctx, decoded, clip, proximityVolume, pan);
+  const fullDecoded = gtaVoiceBuffers.get(clip.assetPath);
+  if (fullDecoded) {
+    if (ctx.state === 'running') {
+      playDecodedSonicBuffer(
+        ctx,
+        fullDecoded,
+        clip,
+        proximityVolume,
+        pan,
+        false
+      );
+      return;
+    }
+    const reqSeq = ++sonicVoiceRequestSeq;
+    void ctx
+      .resume()
+      .then(() => {
+        if (isMuted || sonicVoiceRequestSeq !== reqSeq) return;
+        playDecodedSonicBuffer(
+          ctx,
+          fullDecoded,
+          clip,
+          proximityVolume,
+          pan,
+          false
+        );
+      })
+      .catch(() => {});
+    return;
+  }
+
+  const reqSeq = ++sonicVoiceRequestSeq;
+  void ensureGtaVoiceDecoded(fastPath)
+    .then(async (buf) => {
+      if (buf) return { buf, isSliced: true };
+      const fallbackBuf = await ensureGtaVoiceDecoded(clip.assetPath);
+      return fallbackBuf ? { buf: fallbackBuf, isSliced: false } : null;
+    })
+    .then((resolved) => {
+      if (!resolved || isMuted || sonicVoiceRequestSeq !== reqSeq) return;
+      const latestCtx = getCtx();
+      if (!latestCtx) return;
+      if (latestCtx.state === 'running') {
+        playDecodedSonicBuffer(
+          latestCtx,
+          resolved.buf,
+          clip,
+          proximityVolume,
+          pan,
+          resolved.isSliced
+        );
+        return;
+      }
+      void latestCtx
+        .resume()
+        .then(() => {
+          if (isMuted || sonicVoiceRequestSeq !== reqSeq) return;
+          playDecodedSonicBuffer(
+            latestCtx,
+            resolved.buf,
+            clip,
+            proximityVolume,
+            pan,
+            resolved.isSliced
+          );
+        })
+        .catch(() => {});
+    });
 }
 
 export function playSonicVoiceClipById(clipId: string): void {
   if (typeof window === 'undefined' || isMuted) return;
   const clip = SONIC_VOICE_CLIPS.find((c) => c.id === clipId);
   if (!clip) return;
-
-  const ctx = getCtx();
-  if (!ctx) return;
-
-  const decoded = gtaVoiceBuffers.get(clip.assetPath);
-  if (decoded) {
-    playDecodedSonicBuffer(ctx, decoded, clip, 1, 0);
-    return;
-  }
-
-  void ensureGtaVoiceDecoded(clip.assetPath).then((buf) => {
-    if (!buf || isMuted) return;
-    const latestCtx = getCtx();
-    if (!latestCtx) return;
-    playDecodedSonicBuffer(latestCtx, buf, clip, 1, 0);
-  });
+  playSonicVoiceClip(clip, 1, 0);
 }
 
 export function playCameraShutterSfx(): void {

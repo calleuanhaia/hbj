@@ -26,6 +26,7 @@ import { AlbumPhoto, createAlbumPhotoRecord } from '../game/albumStorage';
 import {
   playCameraShutterSfx,
   playGtaVoiceClip,
+  playGtaVoiceClipById,
   playGyroSteelBallThrowSfx,
   playKartAk47ShotSfx,
   playKartBoostSfx,
@@ -34,6 +35,8 @@ import {
   playKartHopSfx,
   playKartItemSfx,
   playKartLapSfx,
+  playKartMolotovExplodeSfx,
+  playKartMolotovThrowSfx,
   playKartRampJumpSfx,
   playKartShellHitSfx,
   playKartThrowSfx,
@@ -42,6 +45,7 @@ import {
   playSonicVoiceClip,
   playSonicVoiceClipById,
   playTailsPowerThrowSfx,
+  playTuskNailShotSfx,
   playUiTick,
   preloadGtaKartVoices,
   preloadSonicKartVoices,
@@ -422,13 +426,16 @@ export function BowserKartRace3D({
       activePlayerDriver === 'cj_ps2' ||
       extraRivalDrivers.includes('cj_ps2')
     ) {
-      preloadGtaKartVoices();
+      preloadGtaKartVoices(true);
+      if (skipCd && activePlayerDriver === 'cj_ps2') {
+        playGtaVoiceClipById('smoke_banter_pedal_right');
+      }
     }
     if (
       activePlayerDriver === 'sonic_md' ||
       extraRivalDrivers.includes('sonic_md')
     ) {
-      preloadSonicKartVoices();
+      preloadSonicKartVoices(true);
       if (skipCd && activePlayerDriver === 'sonic_md') {
         playSonicVoiceClipById('sonic_action_here_we_go');
       }
@@ -561,6 +568,16 @@ export function BowserKartRace3D({
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [startRace, isArcadeMode, openPhotoMode, closePhotoMode, takePhotoSnapshot]);
+
+  // Pre-fetch voice packs during briefing so they decode instantly when racing starts
+  useEffect(() => {
+    if (isCjUnlocked) {
+      preloadGtaKartVoices();
+    }
+    if (isSonicUnlocked) {
+      preloadSonicKartVoices();
+    }
+  }, [isCjUnlocked, isSonicUnlocked]);
 
   // Isolated Three.js WebGL Setup & Loop
   useEffect(() => {
@@ -841,6 +858,8 @@ export function BowserKartRace3D({
           else if (ev === 'item_pickup') playKartItemSfx();
           else if (ev === 'item_throw') playKartThrowSfx();
           else if (ev === 'ak47_fire') playKartAk47ShotSfx();
+          else if (ev === 'molotov_throw') playKartMolotovThrowSfx();
+          else if (ev === 'molotov_explode') playKartMolotovExplodeSfx();
           else if (ev === 'tails_power_throw') {
             playTailsPowerThrowSfx();
             if (sonicProximity) {
@@ -861,6 +880,8 @@ export function BowserKartRace3D({
             }
           } else if (ev === 'gyro_throw') {
             playGyroSteelBallThrowSfx();
+          } else if (ev === 'tusk_nail_fire') {
+            playTuskNailShotSfx();
           } else if (ev === 'wall_bump') playKartWallBumpSfx();
           else if (ev === 'koopa_throw') {
             koopaAnimTimerRef.current = 0.7;
@@ -1528,6 +1549,8 @@ export function BowserKartRace3D({
                     onClick={() => {
                       if (!isCjUnlocked) return;
                       playUiTick();
+                      preloadGtaKartVoices(true);
+                      playGtaVoiceClipById('smoke_banter_pedal_right');
                       setSelectedDriver('cj_ps2');
                     }}
                     className={`p-3 text-left border-2 transition-colors ${
@@ -1557,7 +1580,7 @@ export function BowserKartRace3D({
                     </div>
                     <div className="text-[#cbd5e1] leading-snug">
                       {isCjUnlocked
-                        ? 'GTA SA Exclusive: Big Smoke grabs his AK-47 from ? Blocks & opens fire automatically while CJ drives!'
+                        ? 'GTA SA Exclusive: Big Smoke unleashes AK-47 cover fire or tosses a flaming rear Molotov from ? Blocks while CJ drives!'
                         : 'Unlock by picking up the GTA: San Andreas PS2 DVD in the Hospital Annex.'}
                     </div>
                   </button>
@@ -1569,7 +1592,7 @@ export function BowserKartRace3D({
                     onClick={() => {
                       if (!isSonicUnlocked) return;
                       playUiTick();
-                      preloadSonicKartVoices();
+                      preloadSonicKartVoices(true);
                       playSonicVoiceClipById('sonic_action_here_we_go');
                       setSelectedDriver('sonic_md');
                     }}
@@ -1643,7 +1666,7 @@ export function BowserKartRace3D({
                     </div>
                     <div className="text-[#cbd5e1] leading-snug">
                       {isJohnnyDriverUnlocked
-                        ? 'Steel Ball Run: Gyro pushes Johnny at full sprint & throws Steel Balls at the racer ahead (or behind when in 1st)!'
+                        ? 'Steel Ball Run: Gyro throws Steel Balls and Johnny fires homing Tusk Nail barrages ahead (or behind when in 1st)!'
                         : 'Unlock by clearing the game with the Steel Ball.'}
                     </div>
                   </button>
@@ -1738,11 +1761,11 @@ export function BowserKartRace3D({
             <p className="text-sm text-[#cbd5e1] mb-4">
               {hud.winner === 'player'
                 ? activePlayerDriver === 'cj_ps2'
-                  ? 'CJ & Big Smoke tore up Mt. Differential in the green lowrider while Big Smoke laid down AK-47 cover fire!'
+                  ? 'CJ & Big Smoke tore up Mt. Differential in the green lowrider with AK-47 cover fire and flaming Molotov blasts!'
                   : activePlayerDriver === 'sonic_md'
                   ? 'Sonic tore through every curve with the Chaos Emerald while Tails flew wingman blasting rivals with Power Rings!'
                   : activePlayerDriver === 'johnny_sbr'
-                  ? 'Gyro Zeppeli pushed Johnny’s wheelchair at full sprint and slung Steel Balls straight through Mt. Differential!'
+                  ? 'Gyro Zeppeli and Johnny stormed Mt. Differential with Steel Balls and Tusk Nail Spin barrages!'
                   : 'Julia & House out-drifted Dr. Bowser’s ambulance and dodged Koopa Troopa’s green shells straight to the finish!'
                 : 'The rival kart crossed the checkered banner ahead—want a rematch for 1st place?'}
             </p>

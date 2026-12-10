@@ -6,9 +6,11 @@ export type KartItemId =
   | 'lupus_banana'
   | 'steel_ball_aura'
   | 'big_smoke_ak47'
+  | 'big_smoke_molotov'
   | 'sonic_chaos_boost'
   | 'tails_power_volley'
-  | 'gyro_steel_ball';
+  | 'gyro_steel_ball'
+  | 'johnny_tusk_nails';
 
 export type KartCharacterGenre =
   | 'house_md'
@@ -68,7 +70,10 @@ export const HOUSE_MD_KART_ITEMS: readonly KartItemId[] = [
   'steel_ball_aura',
 ];
 
-export const GTA_SA_KART_ITEMS: readonly KartItemId[] = ['big_smoke_ak47'];
+export const GTA_SA_KART_ITEMS: readonly KartItemId[] = [
+  'big_smoke_ak47',
+  'big_smoke_molotov',
+];
 
 export const SONIC_SEGA_KART_ITEMS: readonly KartItemId[] = [
   'tails_power_volley',
@@ -77,6 +82,7 @@ export const SONIC_SEGA_KART_ITEMS: readonly KartItemId[] = [
 
 export const SBR_JOHNNY_KART_ITEMS: readonly KartItemId[] = [
   'gyro_steel_ball',
+  'johnny_tusk_nails',
 ];
 
 export interface KartTrackPoint {
@@ -125,8 +131,11 @@ export interface KartProjectileState {
     | 'red_capsule'
     | 'lupus_banana'
     | 'ak47_bullet'
+    | 'molotov_bottle'
+    | 'molotov_fire_blast'
     | 'tails_energy_orb'
-    | 'gyro_steel_ball';
+    | 'gyro_steel_ball'
+    | 'tusk_nail';
   owner: string;
   targetId?: string;
   s: number;
@@ -163,10 +172,14 @@ export interface KartRacerState {
   akBurstCooldown: number;
   smokeDrawTimer: number;
   smokeFireTimer: number;
+  smokeMolotovThrowTimer: number;
   tailsBurstShotsRemaining: number;
   tailsBurstCooldown: number;
   tailsCastTimer: number;
   gyroThrowTimer: number;
+  johnnyNailShotsRemaining: number;
+  johnnyNailCooldown: number;
+  johnnyNailTimer: number;
 }
 
 export interface KartInputState {
@@ -192,8 +205,11 @@ export type KartRaceEvent =
   | 'ramp_jump'
   | 'item_throw'
   | 'ak47_fire'
+  | 'molotov_throw'
+  | 'molotov_explode'
   | 'tails_power_throw'
   | 'gyro_throw'
+  | 'tusk_nail_fire'
   | 'koopa_throw'
   | 'hit_player'
   | 'hit_bowser'
@@ -478,13 +494,13 @@ export function isKartItemAllowedForDriver(
 ): boolean {
   const genre = getKartDriverGenre(driverId);
   if (genre === 'gta_sa') {
-    return item === 'big_smoke_ak47';
+    return item === 'big_smoke_ak47' || item === 'big_smoke_molotov';
   }
   if (genre === 'sonic_sega') {
     return item === 'sonic_chaos_boost' || item === 'tails_power_volley';
   }
   if (genre === 'sbr_johnny') {
-    return item === 'gyro_steel_ball';
+    return item === 'gyro_steel_ball' || item === 'johnny_tusk_nails';
   }
   if (genre === 'house_md') {
     return (
@@ -578,10 +594,14 @@ function createRacerSlot(
     akBurstCooldown: 0,
     smokeDrawTimer: 0,
     smokeFireTimer: 0,
+    smokeMolotovThrowTimer: 0,
     tailsBurstShotsRemaining: 0,
     tailsBurstCooldown: 0,
     tailsCastTimer: 0,
     gyroThrowTimer: 0,
+    johnnyNailShotsRemaining: 0,
+    johnnyNailCooldown: 0,
+    johnnyNailTimer: 0,
   };
   placeKartAtSpline(racer, s, lateral);
   return racer;
@@ -686,8 +706,12 @@ export function rollKartItemForDriver(
 ): KartItemId | null {
   const genre = getKartDriverGenre(driverId);
   if (genre === 'gta_sa') {
-    // GTA SA genre exclusively pulls Big Smoke's AK-47 from ? blocks
-    return 'big_smoke_ak47';
+    // GTA SA genre rolls Big Smoke's AK-47 (offensive) or Molotov (rear explosion)
+    const pool: KartItemId[] = behindRival
+      ? ['big_smoke_ak47', 'big_smoke_ak47', 'big_smoke_molotov']
+      : ['big_smoke_molotov', 'big_smoke_molotov', 'big_smoke_ak47'];
+    const idx = Math.abs(Math.floor(seed * 97)) % pool.length;
+    return pool[idx];
   }
   if (genre === 'sonic_sega') {
     // Sonic & Tails pull Tails's Chaos Ring Volley or Sonic's Chaos Emerald Turbo
@@ -698,7 +722,11 @@ export function rollKartItemForDriver(
     return pool[idx];
   }
   if (genre === 'sbr_johnny') {
-    return 'gyro_steel_ball';
+    const pool: KartItemId[] = behindRival
+      ? ['gyro_steel_ball', 'johnny_tusk_nails', 'johnny_tusk_nails']
+      : ['gyro_steel_ball', 'johnny_tusk_nails'];
+    const idx = Math.abs(Math.floor(seed * 97)) % pool.length;
+    return pool[idx];
   }
   if (genre === 'mario_kart') {
     return null;
@@ -725,12 +753,16 @@ export function getKartItemLabel(item: KartItemId | null): string {
       return 'Golden Spin';
     case 'big_smoke_ak47':
       return 'Big Smoke AK-47';
+    case 'big_smoke_molotov':
+      return 'Molotov';
     case 'sonic_chaos_boost':
       return 'Chaos Emerald';
     case 'tails_power_volley':
       return 'Power Ring';
     case 'gyro_steel_ball':
       return 'Steel Ball';
+    case 'johnny_tusk_nails':
+      return 'Tusk Nails';
     default:
       return 'Empty';
   }
@@ -769,6 +801,8 @@ export function stepKartRace(
       state.events.push('race_go');
       if (state.player.driverId === 'sonic_md') {
         state.events.push('sonic_action');
+      } else if (state.player.driverId === 'cj_ps2') {
+        state.events.push('gta_action');
       }
     }
     return state;
@@ -793,20 +827,26 @@ export function stepKartRace(
   p.wallBumpCooldown = Math.max(0, p.wallBumpCooldown - dt);
   p.smokeDrawTimer = Math.max(0, p.smokeDrawTimer - dt);
   p.smokeFireTimer = Math.max(0, p.smokeFireTimer - dt);
+  p.smokeMolotovThrowTimer = Math.max(0, p.smokeMolotovThrowTimer - dt);
   p.akBurstCooldown = Math.max(0, p.akBurstCooldown - dt);
   p.tailsCastTimer = Math.max(0, p.tailsCastTimer - dt);
   p.tailsBurstCooldown = Math.max(0, p.tailsBurstCooldown - dt);
   p.gyroThrowTimer = Math.max(0, p.gyroThrowTimer - dt);
+  p.johnnyNailCooldown = Math.max(0, p.johnnyNailCooldown - dt);
+  p.johnnyNailTimer = Math.max(0, p.johnnyNailTimer - dt);
   for (const r of state.rivals) {
     r.boostTimer = Math.max(0, r.boostTimer - dt);
     r.spinoutTimer = Math.max(0, r.spinoutTimer - dt);
     r.wallBumpCooldown = Math.max(0, r.wallBumpCooldown - dt);
     r.smokeDrawTimer = Math.max(0, r.smokeDrawTimer - dt);
     r.smokeFireTimer = Math.max(0, r.smokeFireTimer - dt);
+    r.smokeMolotovThrowTimer = Math.max(0, r.smokeMolotovThrowTimer - dt);
     r.akBurstCooldown = Math.max(0, r.akBurstCooldown - dt);
     r.tailsCastTimer = Math.max(0, r.tailsCastTimer - dt);
     r.tailsBurstCooldown = Math.max(0, r.tailsBurstCooldown - dt);
     r.gyroThrowTimer = Math.max(0, r.gyroThrowTimer - dt);
+    r.johnnyNailCooldown = Math.max(0, r.johnnyNailCooldown - dt);
+    r.johnnyNailTimer = Math.max(0, r.johnnyNailTimer - dt);
   }
 
   // ---------- TRUE WORLD-SPACE KART STEERING & DRIFT PHYSICS ----------
@@ -1071,6 +1111,27 @@ export function stepKartRace(
     state.events.push('tails_power_throw');
   };
 
+  const spawnJohnnyTuskNail = (spreadIdx: number) => {
+    const { target, direction } = pickGyroSteelBallTarget(p, state.rivals);
+    const spreadLat = ((spreadIdx % 3) - 1) * 0.42;
+    const muzzleLateral = Math.max(
+      -TRACK_HALF_WIDTH,
+      Math.min(TRACK_HALF_WIDTH, p.lateral + spreadLat * 0.55)
+    );
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      kind: 'tusk_nail',
+      owner: 'player',
+      targetId: target?.id,
+      s: p.s + direction * 0.009,
+      lateral: muzzleLateral,
+      speedS: (direction * 144) / trackLen,
+      lateralVel: spreadLat * 2.2,
+      ttl: 2.8,
+    });
+    state.events.push('tusk_nail_fire');
+  };
+
   // ---------- PLAYER USE ITEM ----------
   if (input.useItem && p.heldItem) {
     const item = p.heldItem;
@@ -1085,6 +1146,37 @@ export function stepKartRace(
       p.akBurstCooldown = 0.11;
       p.smokeFireTimer = 0.65;
       state.bannerText = 'BIG SMOKE: GROVE STREET AK-47!';
+      state.bannerTimer = 1.25;
+    } else if (item === 'big_smoke_molotov') {
+      // Big Smoke tosses the lit Molotov backward behind the green lowrider!
+      const behindRivals = state.rivals
+        .filter((r) => r.s <= p.s)
+        .sort((a, c) => c.s - a.s);
+      const rearTarget = behindRivals[0];
+      const throwLat = Math.max(
+        -TRACK_HALF_WIDTH,
+        Math.min(TRACK_HALF_WIDTH, p.lateral + 0.35)
+      );
+      const flightSec = 0.46;
+      const rearGap = rearTarget ? p.s - rearTarget.s : 1;
+      const aimLatVel =
+        rearTarget && rearGap < 0.22
+          ? Math.max(-10, Math.min(10, (rearTarget.lateral - throwLat) / flightSec))
+          : 0;
+      state.projectiles.push({
+        id: state.nextProjectileId++,
+        kind: 'molotov_bottle',
+        owner: 'player',
+        s: p.s - 0.009,
+        lateral: throwLat,
+        speedS: -54 / trackLen,
+        lateralVel: aimLatVel,
+        ttl: flightSec,
+      });
+      p.smokeMolotovThrowTimer = 0.72;
+      state.events.push('molotov_throw');
+      state.events.push('gta_action');
+      state.bannerText = 'BIG SMOKE THREW A MOLOTOV!';
       state.bannerTimer = 1.25;
     } else if (item === 'tails_power_volley') {
       spawnTailsPowerOrb();
@@ -1116,6 +1208,15 @@ export function stepKartRace(
         direction > 0
           ? 'GYRO: STEEL BALL THROW!'
           : 'GYRO: BACK-SPIN STEEL BALL!';
+      state.bannerTimer = 1.3;
+    } else if (item === 'johnny_tusk_nails') {
+      // Johnny fires a 3-shot homing Tusk Nail barrage + brief Golden Spin surge!
+      spawnJohnnyTuskNail(0);
+      p.johnnyNailShotsRemaining = 2;
+      p.johnnyNailCooldown = 0.13;
+      p.johnnyNailTimer = 0.75;
+      p.boostTimer = Math.max(p.boostTimer, 0.85);
+      state.bannerText = 'JOHNNY: TUSK NAIL BARRAGE!';
       state.bannerTimer = 1.3;
     } else if (item === 'sonic_chaos_boost') {
       p.boostTimer = Math.max(p.boostTimer, 2.6);
@@ -1182,6 +1283,15 @@ export function stepKartRace(
     p.akBurstCooldown = 0.11;
     p.smokeFireTimer = Math.max(p.smokeFireTimer, 0.34);
     spawnBigSmokeAkBullet(shotIdx);
+  }
+
+  // Continue Johnny's 3-shot Tusk Nail Spin barrage
+  if (p.johnnyNailShotsRemaining > 0 && p.johnnyNailCooldown <= 0) {
+    const shotIdx = 3 - p.johnnyNailShotsRemaining;
+    p.johnnyNailShotsRemaining -= 1;
+    p.johnnyNailCooldown = 0.13;
+    p.johnnyNailTimer = Math.max(p.johnnyNailTimer, 0.42);
+    spawnJohnnyTuskNail(shotIdx);
   }
 
   // Continue Tails's wingman Power Ring follow-through if queued
@@ -1355,21 +1465,90 @@ export function stepKartRace(
   }
 
   // ---------- PROJECTILES & COLLISIONS ----------
+  const detonateMolotovAt = (blastS: number, blastLat: number) => {
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      kind: 'molotov_fire_blast',
+      owner: 'player',
+      s: blastS,
+      lateral: blastLat,
+      speedS: 0,
+      lateralVel: 0,
+      ttl: 0.95,
+    });
+    state.events.push('molotov_explode');
+    let blastedAny = false;
+    for (const r of state.rivals) {
+      if (Math.abs(r.s - blastS) < 0.022 && Math.abs(r.lateral - blastLat) < 6.8) {
+        r.spinoutTimer = Math.max(r.spinoutTimer, 1.95);
+        state.shellsHitRival += 1;
+        state.events.push('hit_bowser');
+        if (r.driverId === 'cj_ps2') {
+          state.events.push('gta_crash_scream');
+        } else if (r.driverId === 'sonic_md') {
+          state.events.push('sonic_crash_scream');
+        }
+        blastedAny = true;
+      }
+    }
+    if (blastedAny) {
+      state.bannerText = 'MOLOTOV EXPLOSION! RIVALS SPUN OUT!';
+      state.bannerTimer = 1.35;
+    }
+  };
+
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const item = state.projectiles[i];
     item.ttl -= dt;
 
+    if (item.kind === 'molotov_fire_blast') {
+      if (item.ttl <= 0) {
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+      for (const r of state.rivals) {
+        if (
+          r.spinoutTimer <= 0.2 &&
+          Math.abs(r.s - item.s) < 0.015 &&
+          Math.abs(r.lateral - item.lateral) < 5.0
+        ) {
+          r.spinoutTimer = 1.65;
+          state.shellsHitRival += 1;
+          state.events.push('hit_bowser');
+          if (r.driverId === 'cj_ps2') {
+            state.events.push('gta_crash_scream');
+          } else if (r.driverId === 'sonic_md') {
+            state.events.push('sonic_crash_scream');
+          }
+          const label = getKartDriverDisplayName(r.driverId, hasSteelBall).toUpperCase();
+          state.bannerText = `${label} HIT THE MOLOTOV FIRE!`;
+          state.bannerTimer = 1.2;
+        }
+      }
+      continue;
+    }
+
     if (
       (item.kind === 'red_capsule' ||
         item.kind === 'tails_energy_orb' ||
-        item.kind === 'gyro_steel_ball') &&
+        item.kind === 'gyro_steel_ball' ||
+        item.kind === 'tusk_nail') &&
       item.owner === 'player'
     ) {
       const targetRival =
         state.rivals.find((r) => r.id === item.targetId) ?? b;
-      if (item.kind === 'tails_energy_orb' || item.kind === 'gyro_steel_ball') {
+      if (
+        item.kind === 'tails_energy_orb' ||
+        item.kind === 'gyro_steel_ball' ||
+        item.kind === 'tusk_nail'
+      ) {
         const dsToTarget = targetRival.s - item.s;
-        const speedMag = item.kind === 'tails_energy_orb' ? 132 : 124;
+        const speedMag =
+          item.kind === 'tusk_nail'
+            ? 144
+            : item.kind === 'tails_energy_orb'
+            ? 132
+            : 124;
         const maxStepS = (speedMag / trackLen) * dt;
         item.s +=
           Math.abs(dsToTarget) <= maxStepS
@@ -1379,7 +1558,9 @@ export function stepKartRace(
         item.s += item.speedS * dt;
       }
       const trackRate =
-        item.kind === 'tails_energy_orb'
+        item.kind === 'tusk_nail'
+          ? 7.8
+          : item.kind === 'tails_energy_orb'
           ? 8.2
           : item.kind === 'gyro_steel_ball'
           ? 7.5
@@ -1399,6 +1580,13 @@ export function stepKartRace(
     }
 
     if (item.ttl <= 0) {
+      if (item.kind === 'molotov_bottle') {
+        const blastS = item.s;
+        const blastLat = item.lateral;
+        state.projectiles.splice(i, 1);
+        detonateMolotovAt(blastS, blastLat);
+        continue;
+      }
       state.projectiles.splice(i, 1);
       continue;
     }
@@ -1413,7 +1601,19 @@ export function stepKartRace(
         }
       }
       if (hitRival) {
-        hitRival.spinoutTimer = item.kind === 'gyro_steel_ball' ? 1.85 : 1.8;
+        if (item.kind === 'molotov_bottle') {
+          const blastS = item.s;
+          const blastLat = item.lateral;
+          state.projectiles.splice(i, 1);
+          detonateMolotovAt(blastS, blastLat);
+          continue;
+        }
+        hitRival.spinoutTimer =
+          item.kind === 'gyro_steel_ball'
+            ? 1.85
+            : item.kind === 'tusk_nail'
+            ? 1.45
+            : 1.8;
         state.shellsHitRival += 1;
         state.events.push('hit_bowser');
         if (hitRival.driverId === 'cj_ps2') {
@@ -1433,6 +1633,8 @@ export function stepKartRace(
             ? `TAILS POWER RING HIT ${label}!`
             : item.kind === 'gyro_steel_ball'
             ? `GYRO STEEL BALL NAILED ${label}!`
+            : item.kind === 'tusk_nail'
+            ? `TUSK ACT NAILED ${label}!`
             : `DIRECT HIT ON ${label}!`;
         state.bannerTimer = 1.3;
         state.projectiles.splice(i, 1);
