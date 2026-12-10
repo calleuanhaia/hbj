@@ -674,7 +674,7 @@ test('Stand Rush mash hits scale All-Out Attack burst damage up to 2.0x and log 
   assert.ok(highHits.logs.some((entry) => entry.text.includes('23x ORA! CHUMIMIN RUSH')));
 });
 
-test('Fic Note enforces unlock gate, renders 3 Death Note rules, and keeps gameplay stats unchanged as a pure extra feature', () => {
+test('Fic Note enforces unlock gate, renders 3 Death Note rules, keeps only exact written text without speeches, and leaves gameplay stats unchanged', () => {
   assert.equal(isFicNoteUnlocked([]), false);
   assert.equal(isFicNoteUnlocked(['differential_cure']), true);
   assert.equal(FIC_NOTE_RULES.length, 3);
@@ -683,15 +683,25 @@ test('Fic Note enforces unlock gate, renders 3 Death Note rules, and keeps gamep
   const kakyoin = createFicNoteEntry(
     'Make the fanfic where Kakyoin laid an egg 100% canon'
   );
-  assert.ok(kakyoin.fanficText.includes('Kakyoin'));
-  assert.ok(kakyoin.fanficText.includes('Charmy Green'));
+  assert.equal(
+    kakyoin.wish,
+    'Make the fanfic where Kakyoin laid an egg 100% canon'
+  );
+  assert.equal(kakyoin.fanficText, kakyoin.wish);
+  assert.equal(kakyoin.canonTitle, '');
+  assert.equal(kakyoin.realityEffect, '');
   assert.deepEqual(kakyoin.statBoost, {});
 
   const arbitrary = createFicNoteEntry(
+    'Everyone opens an intergalactic taco stand on Mars',
+    3
+  );
+  assert.equal(
+    arbitrary.wish,
     'Everyone opens an intergalactic taco stand on Mars'
   );
-  assert.ok(arbitrary.fanficText.includes('Everyone opens an intergalactic taco stand on Mars'));
-  assert.ok(arbitrary.realityEffect.includes('no gameplay impact'));
+  assert.equal(arbitrary.fanficText, arbitrary.wish);
+  assert.equal(arbitrary.pageIndex, 3);
 
   const base = createInitialStats();
   const afterFicNote = applyFicNoteBonusesToStats(base, [

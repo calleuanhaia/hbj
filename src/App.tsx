@@ -8,10 +8,10 @@ import { BirthdayAlbumModal } from './components/BirthdayAlbumModal';
 import { BirthdayBakeryMinigame } from './components/BirthdayBakeryMinigame';
 import { BirthdayFinale } from './components/BirthdayFinale';
 import { BowserKartRace3D } from './components/BowserKartRace3D';
-import { CharacterMuseumModal } from './components/CharacterMuseumModal';
 import { ClinicAnnexExplore } from './components/ClinicAnnexExplore';
 import { DialogueScene } from './components/DialogueScene';
 import { DrBowserPuzzle } from './components/DrBowserPuzzle';
+import { ElectronicsTycoonModal } from './components/ElectronicsTycoonModal';
 import { EndingsModal } from './components/EndingsModal';
 import { FicNoteModal } from './components/FicNoteModal';
 import { ForemanFighterArena } from './components/ForemanFighterArena';
@@ -20,6 +20,7 @@ import { GameHud } from './components/GameHud';
 import { HorseRaceMinigame } from './components/HorseRaceMinigame';
 import { HospitalExplore } from './components/HospitalExplore';
 import { HospitalLockerModal } from './components/HospitalLockerModal';
+import { IntroShowtimeOverlay } from './components/IntroShowtimeOverlay';
 import { JoJoMangaCutscene } from './components/JoJoMangaCutscene';
 import { OcarinaSpinModal } from './components/OcarinaSpinModal';
 import { PianoRhythmBattle } from './components/PianoRhythmBattle';
@@ -105,6 +106,8 @@ import {
   isFicNoteUnlocked,
   loadFicNoteEntries,
   removeFicNoteEntry,
+  saveFicNoteEntries,
+  updateFicNoteEntryText,
 } from './game/ficNote';
 import {
   FighterRosterUnlockTier,
@@ -229,6 +232,7 @@ export default function App() {
   });
   const [hasSeenHouse, setHasSeenHouse] = useState(false);
   const [hasShownChapterBanner, setHasShownChapterBanner] = useState(false);
+  const [showIntroCurtain, setShowIntroCurtain] = useState(false);
   const [drawnStandId, setDrawnStandId] = useState<StandId | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const s = params.get('stand');
@@ -422,9 +426,9 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('endings') === '1';
   });
-  const [isMuseumOpen, setIsMuseumOpen] = useState(() => {
+  const [isTycoonOpen, setIsTycoonOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('museum') === '1';
+    return params.get('tycoon') === '1';
   });
   const [toastQueue, setToastQueue] = useState<AchievementDefinition[]>([]);
   const [isMuted, setIsMuted] = useState(getAudioMuted());
@@ -483,6 +487,18 @@ export default function App() {
     document.body.dataset.state = shellState;
   }, [shellState, stage, finaleSubPhase, battle?.outcome]);
 
+  useEffect(() => {
+    if (!showIntroCurtain) return;
+    if (shellState === 'title') {
+      setShowIntroCurtain(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowIntroCurtain(false);
+    }, 1900);
+    return () => window.clearTimeout(timer);
+  }, [showIntroCurtain, shellState]);
+
   const startNewRun = useCallback(() => {
     setStats(createInitialStats());
     setHasSeenHouse(false);
@@ -500,7 +516,7 @@ export default function App() {
     setIsArcadeOpen(false);
     setIsAchievementsOpen(false);
     setIsEndingsOpen(false);
-    setIsMuseumOpen(false);
+    setIsTycoonOpen(false);
     setArcadeReplayStage(null);
     setArcadeTrackId(undefined);
     setArcadeStandId(null);
@@ -514,6 +530,7 @@ export default function App() {
     setTotalDamage(0);
     setFinaleSubPhase('intro');
     setStage('PROLOGUE');
+    setShowIntroCurtain(true);
     setShellState('playing');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -550,7 +567,7 @@ export default function App() {
         isArcadeOpen ||
         isAchievementsOpen ||
         isEndingsOpen ||
-        isMuseumOpen
+        isTycoonOpen
       )
         return;
 
@@ -582,7 +599,7 @@ export default function App() {
     isArcadeOpen,
     isAchievementsOpen,
     isEndingsOpen,
-    isMuseumOpen,
+    isTycoonOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -850,8 +867,8 @@ export default function App() {
   }, [resolvedStandId, hasSteelBall]);
 
   const handleInscribeFicWish = useCallback(
-    (wishText: string) => {
-      const res = appendFicNoteEntry(ficNoteEntries, wishText);
+    (wishText: string, pageIndex = 1) => {
+      const res = appendFicNoteEntry(ficNoteEntries, wishText, pageIndex);
       if (res.created) {
         setFicNoteEntries(res.entries);
       }
@@ -860,12 +877,21 @@ export default function App() {
     [ficNoteEntries]
   );
 
+  const handleUpdateFicEntry = useCallback((id: string, wishText: string) => {
+    setFicNoteEntries((prev) => updateFicNoteEntryText(prev, id, wishText));
+  }, []);
+
   const handleDeleteFicEntry = useCallback(
     (id: string) => {
       setFicNoteEntries((prev) => removeFicNoteEntry(prev, id));
     },
     []
   );
+
+  const handleReplaceFicEntries = useCallback((nextEntries: FicNoteEntry[]) => {
+    saveFicNoteEntries(nextEntries);
+    setFicNoteEntries(nextEntries);
+  }, []);
 
   const handleAddAlbumPhotos = useCallback((newPhotos: AlbumPhoto[]) => {
     setAlbumPhotos((prev) => {
@@ -1105,6 +1131,7 @@ export default function App() {
 
   const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
   const arcadeUnlocked = unlockedEndings.length > 0;
+  const tycoonUnlocked = unlockedEndings.length > 0;
   const isJohnnyKartUnlocked = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     if (
@@ -1128,7 +1155,7 @@ export default function App() {
           albumCount={albumPhotos.length}
           isAlbumOpen={isAlbumOpen}
           isArcadeOpen={isArcadeOpen}
-          isMuseumOpen={isMuseumOpen}
+          isTycoonOpen={isTycoonOpen}
           isEndingsOpen={isEndingsOpen}
           achievementsCount={unlockedAchievementsCount}
           achievementsTotal={ACHIEVEMENTS.length}
@@ -1139,7 +1166,7 @@ export default function App() {
             setIsAlbumOpen(true);
           }}
           onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
-          onOpenMuseum={() => setIsMuseumOpen(true)}
+          onOpenTycoon={tycoonUnlocked ? () => setIsTycoonOpen(true) : undefined}
           onOpenEndings={() => setIsEndingsOpen(true)}
           onOpenAchievements={() => setIsAchievementsOpen(true)}
           onStart={startNewRun}
@@ -1148,7 +1175,9 @@ export default function App() {
           <FicNoteModal
             entries={ficNoteEntries}
             onInscribeWish={handleInscribeFicWish}
+            onUpdateEntry={handleUpdateFicEntry}
             onDeleteEntry={handleDeleteFicEntry}
+            onReplaceEntries={handleReplaceFicEntries}
             onClose={() => setIsFicNoteOpen(false)}
           />
         )}
@@ -1184,11 +1213,8 @@ export default function App() {
             onClose={() => setIsArcadeOpen(false)}
           />
         )}
-        {isMuseumOpen && (
-          <CharacterMuseumModal
-            unlockedRetroChars={persistentArcadeRetroChars}
-            onClose={() => setIsMuseumOpen(false)}
-          />
+        {isTycoonOpen && (
+          <ElectronicsTycoonModal onClose={() => setIsTycoonOpen(false)} />
         )}
         {isEndingsOpen && (
           <EndingsModal
@@ -1235,6 +1261,10 @@ export default function App() {
           onComplete={() => setStage('HOSPITAL_EXPLORE')}
           continueLabel="Enter Hospital"
         />
+      )}
+
+      {showIntroCurtain && shellState === 'playing' && stage === 'PROLOGUE' && (
+        <IntroShowtimeOverlay />
       )}
 
       {stage === 'HOSPITAL_EXPLORE' && (
@@ -1836,7 +1866,9 @@ export default function App() {
         <FicNoteModal
           entries={ficNoteEntries}
           onInscribeWish={handleInscribeFicWish}
+          onUpdateEntry={handleUpdateFicEntry}
           onDeleteEntry={handleDeleteFicEntry}
+          onReplaceEntries={handleReplaceFicEntries}
           onClose={() => setIsFicNoteOpen(false)}
         />
       )}
@@ -1890,6 +1922,7 @@ export default function App() {
             setArcadeStandId(null);
             setActiveLockerId(null);
             setEvolutionCutscene(null);
+            setShowIntroCurtain(false);
             setShellState('title');
           }}
         />

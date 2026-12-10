@@ -1435,6 +1435,87 @@ function createSteelBallFallbackGroup(diameter = 0.64): THREE.Group {
   return g;
 }
 
+interface KhrSpecGlossDef {
+  diffuseFactor?: [number, number, number, number];
+  diffuseTexture?: { index: number; texCoord?: number; extensions?: Record<string, unknown> };
+  specularFactor?: [number, number, number];
+  glossinessFactor?: number;
+  specularGlossinessTexture?: {
+    index: number;
+    texCoord?: number;
+    extensions?: Record<string, unknown>;
+  };
+}
+
+function createCompatGltfLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.register((parser) => ({
+    name: 'KHR_materials_pbrSpecularGlossiness',
+    getMaterialType(materialIndex: number) {
+      const matDef = parser.json?.materials?.[materialIndex];
+      return matDef?.extensions?.KHR_materials_pbrSpecularGlossiness
+        ? THREE.MeshPhysicalMaterial
+        : null;
+    },
+    extendMaterialParams(
+      materialIndex: number,
+      materialParams: Record<string, unknown>
+    ) {
+      const ext = parser.json?.materials?.[materialIndex]?.extensions
+        ?.KHR_materials_pbrSpecularGlossiness as KhrSpecGlossDef | undefined;
+      if (!ext) return null;
+
+      const pending: Array<Promise<unknown>> = [];
+      materialParams.metalness = 0.0;
+
+      const diffuse = ext.diffuseFactor;
+      if (diffuse) {
+        materialParams.color = new THREE.Color(diffuse[0], diffuse[1], diffuse[2]);
+        if (diffuse[3] !== undefined && diffuse[3] < 1.0) {
+          materialParams.opacity = diffuse[3];
+        }
+      } else {
+        materialParams.color = new THREE.Color(1, 1, 1);
+      }
+
+      if (ext.diffuseTexture) {
+        pending.push(
+          parser.assignTexture(
+            materialParams,
+            'map',
+            ext.diffuseTexture,
+            THREE.SRGBColorSpace
+          )
+        );
+      }
+
+      const glossiness =
+        ext.glossinessFactor !== undefined ? ext.glossinessFactor : 1.0;
+      materialParams.roughness = THREE.MathUtils.clamp(1.0 - glossiness, 0.04, 1.0);
+
+      const spec = ext.specularFactor;
+      materialParams.specularColor = spec
+        ? new THREE.Color(spec[0], spec[1], spec[2])
+        : new THREE.Color(1, 1, 1);
+      materialParams.specularIntensity = 1.0;
+
+      if (ext.specularGlossinessTexture) {
+        pending.push(
+          parser.assignTexture(
+            materialParams,
+            'specularColorMap',
+            ext.specularGlossinessTexture,
+            THREE.SRGBColorSpace
+          )
+        );
+      }
+
+      return pending.length > 0 ? Promise.all(pending) : Promise.resolve();
+    },
+  }));
+  return loader;
+}
+
 function normalizeAndStripLightsFromSteelBall(
   rawScene: THREE.Object3D,
   diameter: number
@@ -1448,7 +1529,11 @@ function normalizeAndStripLightsFromSteelBall(
       obj.frustumCulled = false;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial) {
+        if (m instanceof THREE.MeshPhysicalMaterial && m.specularIntensity > 0) {
+          m.roughness = Math.min(Math.max(m.roughness, 0.08), 0.28);
+          m.clearcoat = Math.max(m.clearcoat, 0.45);
+          m.clearcoatRoughness = 0.1;
+        } else if (m instanceof THREE.MeshStandardMaterial) {
           m.roughness = Math.min(Math.max(m.roughness, 0.14), 0.35);
           m.metalness = Math.max(m.metalness, 0.78);
         }
@@ -1489,7 +1574,7 @@ function loadGyroSteelBallInto(
   targetGroup.add(fallback);
 
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
-  const loader = new GLTFLoader();
+  const loader = createCompatGltfLoader();
   loader.load(
     resolveAssetUrl('models/gyro_steel_ball.glb'),
     (gltf) => {
@@ -2460,7 +2545,7 @@ export function buildCjConvertibleKart(
   let disposed = false;
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    const loader = new GLTFLoader();
+    const loader = createCompatGltfLoader();
     loader.load(
       resolveAssetUrl('models/carl_johnson_cj.glb'),
       (gltf) => {
@@ -2674,7 +2759,7 @@ export function buildCjConvertibleKart(
   akPivot.add(muzzleFlashGroup);
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    const gtaPropLoader = new GLTFLoader();
+    const gtaPropLoader = createCompatGltfLoader();
     gtaPropLoader.load(
       resolveAssetUrl('models/gta_sa_big_smoke_cutscene_model.glb'),
       (gltf) => {
@@ -3456,7 +3541,7 @@ export function buildSonicSpeedStarKart(
   let tailsSkeleton: TailsSkeletonRig | null = null;
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    const loader = new GLTFLoader();
+    const loader = createCompatGltfLoader();
 
     // Load Speed Star kart chassis (Sketchfab node matrix already maps +Y up, +Z forward)
     loader.load(
@@ -4647,7 +4732,7 @@ export function buildJohnnyWheelchairKart(
   let disposed = false;
 
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    const loader = new GLTFLoader();
+    const loader = createCompatGltfLoader();
 
     // Load wheelchair model (raw backrest is +Z, footrests -Z -> rotate Y by PI so it drives +Z)
     loader.load(
@@ -6294,7 +6379,7 @@ export function buildKartWorld(
   const projectileMeshes = new Map<number, THREE.Group>();
   let steelBallTemplate: THREE.Group | null = null;
   if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    new GLTFLoader().load(
+    createCompatGltfLoader().load(
       resolveAssetUrl('models/gyro_steel_ball.glb'),
       (gltf) => {
         steelBallTemplate = normalizeAndStripLightsFromSteelBall(gltf.scene, 0.92);

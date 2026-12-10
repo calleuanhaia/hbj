@@ -1548,3 +1548,30 @@ export function playCameraShutterSfx(): void {
     // ignore audio errors
   }
 }
+
+// ================= ELECTRONICS TYCOON SFX =================
+
+export function playTycoonClickSfx(): void {
+  playTone(540, 0.045, 'triangle', 0.045, 0);
+  playTone(810, 0.04, 'sine', 0.035, 0.02);
+}
+
+export function playTycoonSaleSfx(): void {
+  // Crisp cash register ding + coin harmonic
+  playTone(987.77, 0.075, 'triangle', 0.065, 0);
+  playTone(1318.51, 0.16, 'sine', 0.075, 0.055);
+}
+
+export function playTycoonUpgradeSfx(): void {
+  playTone(440, 0.07, 'triangle', 0.055, 0);
+  playTone(587.33, 0.08, 'triangle', 0.06, 0.045);
+  playTone(880, 0.14, 'sine', 0.065, 0.09);
+}
+
+export function playTycoonFranchiseSfx(): void {
+  const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+  chord.forEach((freq, idx) => {
+    playTone(freq, 0.22, 'triangle', 0.075, idx * 0.06);
+  });
+}
+

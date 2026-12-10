@@ -115,11 +115,11 @@ export function DialogueScene({
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-[#0e1016] text-[#f8f6f0] flex flex-col justify-end pt-20 pb-6 px-4 sm:px-8">
       {/* Scene Backdrop */}
-      <div className="absolute inset-0">
+      <div className="absolute inset-0 overflow-hidden">
         <AssetImage
           src={backdropSrc}
           alt="Velvet Clinic midnight backdrop"
-          className="h-full w-full object-cover opacity-35"
+          className="h-full w-full object-cover opacity-35 animate-dialogue-backdrop"
           fallbackLabel="Midnight Clinic"
         />
         <div
@@ -143,7 +143,10 @@ export function DialogueScene({
         {/* Character Portrait + Meme Tag Stage */}
         <div className="flex flex-col md:flex-row items-center md:items-end justify-between gap-6">
           {portraitSrc ? (
-            <div className="w-56 sm:w-64 md:w-72 shrink-0 border-2 border-[#f8f6f0] bg-[#141720] shadow-[6px_6px_0px_#e11d48] overflow-hidden">
+            <div
+              key={`${currentLine.id}-${portraitSrc}`}
+              className="w-56 sm:w-64 md:w-72 shrink-0 border-2 border-[#f8f6f0] bg-[#141720] shadow-[6px_6px_0px_#e11d48] overflow-hidden animate-dialogue-portrait"
+            >
               <AssetImage
                 src={portraitSrc}
                 alt={displayedSpeaker}
@@ -157,7 +160,10 @@ export function DialogueScene({
               />
             </div>
           ) : (
-            <div className="w-56 sm:w-64 h-48 border-2 border-[#f59e0b] bg-[#141720]/90 flex flex-col items-center justify-center p-6 text-center shadow-[6px_6px_0px_#e11d48]">
+            <div
+              key={`${currentLine.id}-stage`}
+              className="w-56 sm:w-64 h-48 border-2 border-[#f59e0b] bg-[#141720]/90 flex flex-col items-center justify-center p-6 text-center shadow-[6px_6px_0px_#e11d48] animate-dialogue-portrait"
+            >
               <span className="font-display text-3xl font-bold uppercase tracking-wider text-[#f59e0b]">
                 ER Room 2
               </span>
@@ -170,12 +176,15 @@ export function DialogueScene({
           {/* Right-side callout / Rank-Up Banner */}
           <div className="flex flex-col items-start md:items-end gap-3 self-stretch justify-end">
             {currentLine.memeTag && !activeReply && (
-              <div className="bg-[#141720] border border-[#f59e0b] px-4 py-1.5 font-mono text-xs uppercase tracking-widest text-[#f59e0b]">
+              <div
+                key={`${currentLine.id}-tag`}
+                className="bg-[#141720] border border-[#f59e0b] px-4 py-1.5 font-mono text-xs uppercase tracking-widest text-[#f59e0b] animate-dialogue-portrait"
+              >
                 {currentLine.memeTag}
               </div>
             )}
             {activeReply?.rankUpLabel && (
-              <div className="bg-[#e11d48] border-2 border-[#f8f6f0] px-5 py-2.5 shadow-[4px_4px_0px_#f59e0b] font-display text-xl font-bold uppercase tracking-wider text-[#f8f6f0]">
+              <div className="bg-[#e11d48] border-2 border-[#f8f6f0] px-5 py-2.5 shadow-[4px_4px_0px_#f59e0b] font-display text-xl font-bold uppercase tracking-wider text-[#f8f6f0] animate-dialogue-portrait">
                 {activeReply.rankUpLabel}
               </div>
             )}
@@ -184,8 +193,9 @@ export function DialogueScene({
 
         {/* High-Contrast Ivory Persona Dialogue Card */}
         <section
+          key={currentLine.id}
           aria-live="polite"
-          className="relative bg-[#f8f6f0] text-[#11131a] border-2 border-[#11131a] shadow-[8px_8px_0px_#e11d48] p-5 sm:p-7"
+          className="relative bg-[#f8f6f0] text-[#11131a] border-2 border-[#11131a] shadow-[8px_8px_0px_#e11d48] p-5 sm:p-7 animate-dialogue-card"
         >
           {/* Speaker Nameplate */}
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">

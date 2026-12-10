@@ -217,4 +217,682 @@
   animation: albumFlipUnderShadow var(--flip-duration, 640ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes tycoonBeltScroll {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 40px 0;
+  }
+}
+
+@keyframes tycoonPackageSlide {
+  0% {
+    transform: translateX(-80px) scale(0.92);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    transform: translateX(20px) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translateX(390px) scale(1);
+  }
+  100% {
+    transform: translateX(480px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes tycoonGantrySweep {
+  0%,
+  100% {
+    transform: translateX(8%) rotate(-3deg);
+  }
+  25% {
+    transform: translateX(42%) rotate(2deg);
+  }
+  50% {
+    transform: translateX(78%) rotate(-2deg);
+  }
+  75% {
+    transform: translateX(38%) rotate(3deg);
+  }
+}
+
+@keyframes tycoonLaserScan {
+  0%,
+  100% {
+    transform: translateY(-100%);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(115%);
+    opacity: 0.95;
+  }
+}
+
+@keyframes tycoonBotBob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes tycoonDroneHover {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(-2deg);
+  }
+  33% {
+    transform: translate(3px, -5px) rotate(2deg);
+  }
+  66% {
+    transform: translate(-3px, -2px) rotate(-1deg);
+  }
+}
+
+@keyframes tycoonArmSwing {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes tycoonSparkBurst {
+  0% {
+    opacity: 1;
+    transform: scale(0.45) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.18) rotate(14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45) rotate(24deg);
+  }
+}
+
+@keyframes tycoonSoldFlash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.85);
+  }
+  50% {
+    box-shadow: 0 0 28px 6px rgba(250, 204, 21, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0);
+  }
+}
+
+@keyframes tycoonFloatCash {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, 0px) scale(0.9);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -16px) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -56px) scale(0.96);
+  }
+}
+
+.tycoon-belt-track {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #141c2b 0px,
+    #141c2b 20px,
+    #293548 20px,
+    #293548 40px
+  );
+  background-size: 40px 100%;
+  animation: tycoonBeltScroll 0.65s linear infinite;
+}
+
+.tycoon-package-glide {
+  animation: tycoonPackageSlide 3.8s linear infinite;
+}
+
+.tycoon-package-glide-delayed {
+  animation: tycoonPackageSlide 3.8s linear 1.9s infinite;
+  opacity: 0;
+}
+
+.tycoon-gantry-sweep {
+  animation: tycoonGantrySweep 6.4s ease-in-out infinite;
+}
+
+.tycoon-laser-scan {
+  animation: tycoonLaserScan 1.8s ease-in-out infinite;
+}
+
+.tycoon-bot-bob {
+  animation: tycoonBotBob 1.25s ease-in-out infinite;
+}
+
+.tycoon-drone-hover {
+  animation: tycoonDroneHover 2.1s ease-in-out infinite;
+}
+
+.tycoon-arm-swing {
+  animation: tycoonArmSwing 1.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.tycoon-spark-burst {
+  animation: tycoonSparkBurst 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.tycoon-sold-flash {
+  animation: tycoonSoldFlash 0.55s ease-out;
+}
+
+.tycoon-float-cash {
+  animation: tycoonFloatCash 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tycoon-belt-track,
+  .tycoon-package-glide,
+  .tycoon-package-glide-delayed,
+  .tycoon-gantry-sweep,
+  .tycoon-laser-scan,
+  .tycoon-bot-bob,
+  .tycoon-drone-hover,
+  .tycoon-arm-swing,
+  .tycoon-spark-burst,
+  .tycoon-sold-flash,
+  .tycoon-float-cash {
+    animation: none !important;
+  }
+}
+
+/* ================= TITLE SCREEN & INTRO SHOWTIME ANIMATIONS ================= */
+
+@keyframes titleKenBurns {
+  0% {
+    transform: scale(1.02) translate3d(0%, 0%, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-1.8%, -1.2%, 0);
+  }
+}
+
+@keyframes titleAuraPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes titleStripeDrift {
+  0% {
+    transform: translate3d(-6%, -2%, 0) skewX(-18deg);
+    opacity: 0.12;
+  }
+  50% {
+    transform: translate3d(4%, 2%, 0) skewX(-18deg);
+    opacity: 0.24;
+  }
+  100% {
+    transform: translate3d(-6%, -2%, 0) skewX(-18deg);
+    opacity: 0.12;
+  }
+}
+
+@keyframes tarotDriftA {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0) rotate(-8deg);
+  }
+  50% {
+    transform: translate3d(-10px, -18px, 0) rotate(5deg);
+  }
+}
+
+@keyframes tarotDriftB {
+  0%,
+  100% {
+    transform: translate3d(0px, 0px, 0) rotate(9deg);
+  }
+  50% {
+    transform: translate3d(12px, -14px, 0) rotate(-4deg);
+  }
+}
+
+@keyframes emberRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.6);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, -96px, 0) scale(1.15);
+  }
+}
+
+@keyframes jojoGlyphFloat {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0) rotate(-6deg) scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(-4px, -12px, 0) rotate(4deg) scale(1.06);
+  }
+}
+
+@keyframes titleHeroReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 16px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes titleEmblemSlam {
+  0% {
+    opacity: 0;
+    transform: translate3d(-36px, 18px, 0) scale(0.88) rotate(-3deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(4px, -2px, 0) scale(1.02) rotate(0.6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes crestSpinPulse {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+    filter: drop-shadow(0 0 0px rgba(245, 158, 11, 0.3));
+  }
+  50% {
+    transform: rotate(18deg) scale(1.12);
+    filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.85));
+  }
+}
+
+@keyframes plaqueSheenSweep {
+  0%,
+  18% {
+    transform: translate3d(-160px, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  32% {
+    opacity: 0.42;
+  }
+  52% {
+    transform: translate3d(620px, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(620px, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes startBtnAura {
+  0%,
+  100% {
+    box-shadow: 4px 4px 0px #f59e0b, 0 0 0 rgba(225, 29, 72, 0);
+  }
+  50% {
+    box-shadow: 6px 6px 0px #fde047, 0 0 24px rgba(225, 29, 72, 0.55);
+  }
+}
+
+@keyframes introCurtainLeft {
+  0% {
+    transform: translate3d(0%, 0, 0) skewX(-8deg);
+  }
+  22% {
+    transform: translate3d(-4%, 0, 0) skewX(-8deg);
+  }
+  100% {
+    transform: translate3d(-118%, 0, 0) skewX(-8deg);
+  }
+}
+
+@keyframes introCurtainRight {
+  0% {
+    transform: translate3d(0%, 0, 0) skewX(-8deg);
+  }
+  22% {
+    transform: translate3d(4%, 0, 0) skewX(-8deg);
+  }
+  100% {
+    transform: translate3d(118%, 0, 0) skewX(-8deg);
+  }
+}
+
+@keyframes introSlashBanner {
+  0% {
+    opacity: 0;
+    transform: translate3d(-65%, 0, 0) skewX(-14deg) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0%, 0, 0) skewX(-14deg) scale(1.03);
+  }
+  74% {
+    opacity: 1;
+    transform: translate3d(2%, 0, 0) skewX(-14deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(65%, 0, 0) skewX(-14deg) scale(1.06);
+  }
+}
+
+@keyframes introStarBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-45deg);
+  }
+  24% {
+    opacity: 1;
+    transform: scale(1.12) rotate(12deg);
+  }
+  70% {
+    opacity: 0.9;
+    transform: scale(1) rotate(35deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55) rotate(80deg);
+  }
+}
+
+@keyframes introConfettiBurst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.3) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 80px), var(--ty, -80px), 0) scale(1.1)
+      rotate(var(--rot, 160deg));
+  }
+}
+
+@keyframes dialogueBackdropDrift {
+  0% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-1%, -1%, 0);
+  }
+}
+
+@keyframes dialoguePortraitPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(-20px, 16px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dialogueCardSlide {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-title-ken-burns {
+  animation: titleKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.animate-title-aura {
+  animation: titleAuraPulse 5.5s ease-in-out infinite;
+}
+
+.animate-title-stripe {
+  animation: titleStripeDrift 10s ease-in-out infinite;
+}
+
+.animate-tarot-a {
+  animation: tarotDriftA 6.4s ease-in-out infinite;
+}
+
+.animate-tarot-b {
+  animation: tarotDriftB 7.6s ease-in-out infinite;
+}
+
+.animate-ember-rise {
+  animation: emberRise var(--ember-dur, 4.5s) ease-out var(--ember-delay, 0s)
+    infinite;
+}
+
+.animate-jojo-glyph {
+  animation: jojoGlyphFloat var(--glyph-dur, 3.8s) ease-in-out
+    var(--glyph-delay, 0s) infinite;
+}
+
+.animate-title-reveal {
+  animation: titleHeroReveal 0.65s cubic-bezier(0.16, 1, 0.3, 1)
+    var(--reveal-delay, 0ms) both;
+}
+
+.animate-title-emblem {
+  animation: titleEmblemSlam 0.72s cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.animate-crest-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: crestSpinPulse 4.6s ease-in-out infinite;
+}
+
+.animate-plaque-sheen {
+  animation: plaqueSheenSweep 5.4s cubic-bezier(0.22, 1, 0.36, 1) 0.9s infinite;
+}
+
+.animate-start-cta {
+  animation: startBtnAura 2.6s ease-in-out infinite;
+}
+
+.animate-intro-curtain-left {
+  animation: introCurtainLeft 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards;
+}
+
+.animate-intro-curtain-right {
+  animation: introCurtainRight 0.95s cubic-bezier(0.7, 0, 0.2, 1) forwards;
+}
+
+.animate-intro-slash-banner {
+  animation: introSlashBanner 1.7s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+}
+
+.animate-intro-star-burst {
+  animation: introStarBurst 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+}
+
+.animate-intro-confetti {
+  animation: introConfettiBurst 1.45s cubic-bezier(0.16, 1, 0.3, 1)
+    var(--c-delay, 0.1s) both;
+}
+
+.animate-dialogue-backdrop {
+  animation: dialogueBackdropDrift 20s ease-in-out infinite alternate;
+}
+
+.animate-dialogue-portrait {
+  animation: dialoguePortraitPop 0.48s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-dialogue-card {
+  animation: dialogueCardSlide 0.52s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.reveal-delay-0 {
+  --reveal-delay: 0ms;
+}
+.reveal-delay-1 {
+  --reveal-delay: 140ms;
+}
+.reveal-delay-2 {
+  --reveal-delay: 240ms;
+}
+.reveal-delay-3 {
+  --reveal-delay: 340ms;
+}
+.reveal-delay-4 {
+  --reveal-delay: 440ms;
+}
+
+.ember-slot-1 {
+  --ember-dur: 4.1s;
+  --ember-delay: 0s;
+}
+.ember-slot-2 {
+  --ember-dur: 5.2s;
+  --ember-delay: 0.9s;
+}
+.ember-slot-3 {
+  --ember-dur: 4.6s;
+  --ember-delay: 1.7s;
+}
+.ember-slot-4 {
+  --ember-dur: 5.8s;
+  --ember-delay: 0.4s;
+}
+.ember-slot-5 {
+  --ember-dur: 4.4s;
+  --ember-delay: 2.3s;
+}
+.ember-slot-6 {
+  --ember-dur: 5.5s;
+  --ember-delay: 1.3s;
+}
+
+.glyph-slot-1 {
+  --glyph-dur: 3.4s;
+  --glyph-delay: 0s;
+}
+.glyph-slot-2 {
+  --glyph-dur: 4.2s;
+  --glyph-delay: 0.8s;
+}
+.glyph-slot-3 {
+  --glyph-dur: 3.8s;
+  --glyph-delay: 1.5s;
+}
+
+.confetti-ray-1 {
+  --tx: -240px;
+  --ty: -160px;
+  --rot: -210deg;
+  --c-delay: 0.06s;
+}
+.confetti-ray-2 {
+  --tx: -120px;
+  --ty: -230px;
+  --rot: 180deg;
+  --c-delay: 0.1s;
+}
+.confetti-ray-3 {
+  --tx: 130px;
+  --ty: -220px;
+  --rot: -170deg;
+  --c-delay: 0.08s;
+}
+.confetti-ray-4 {
+  --tx: 255px;
+  --ty: -145px;
+  --rot: 225deg;
+  --c-delay: 0.12s;
+}
+.confetti-ray-5 {
+  --tx: 270px;
+  --ty: 90px;
+  --rot: -240deg;
+  --c-delay: 0.09s;
+}
+.confetti-ray-6 {
+  --tx: 165px;
+  --ty: 210px;
+  --rot: 195deg;
+  --c-delay: 0.14s;
+}
+.confetti-ray-7 {
+  --tx: -155px;
+  --ty: 205px;
+  --rot: -195deg;
+  --c-delay: 0.11s;
+}
+.confetti-ray-8 {
+  --tx: -265px;
+  --ty: 85px;
+  --rot: 215deg;
+  --c-delay: 0.07s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-title-ken-burns,
+  .animate-title-aura,
+  .animate-title-stripe,
+  .animate-tarot-a,
+  .animate-tarot-b,
+  .animate-ember-rise,
+  .animate-jojo-glyph,
+  .animate-title-reveal,
+  .animate-title-emblem,
+  .animate-crest-star,
+  .animate-plaque-sheen,
+  .animate-start-cta,
+  .animate-intro-curtain-left,
+  .animate-intro-curtain-right,
+  .animate-intro-slash-banner,
+  .animate-intro-star-burst,
+  .animate-intro-confetti,
+  .animate-dialogue-backdrop,
+  .animate-dialogue-portrait,
+  .animate-dialogue-card {
+    animation: none !important;
+  }
+}
+
 
