@@ -1,4 +1,5 @@
 import {
+  formatKartOrdinal,
   getKartDriverDisplayName,
   KartDriverId,
   KartRacerState,
@@ -193,8 +194,7 @@ export function composeKartSnapshotDataUrl(
     options.driverId,
     options.hasSteelBall
   );
-  const posTag =
-    options.position === 1 ? '1ST' : options.position === 2 ? '2ND' : '3RD';
+  const posTag = formatKartOrdinal(options.position);
 
   if (isPolaroid) {
     ctx.strokeStyle = '#cbd5e1';

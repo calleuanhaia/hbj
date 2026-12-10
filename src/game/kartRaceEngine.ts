@@ -3,9 +3,11 @@ export type KartItemId =
   | 'red_capsule'
   | 'lupus_banana'
   | 'steel_ball_aura'
-  | 'big_smoke_ak47';
+  | 'big_smoke_ak47'
+  | 'sonic_chaos_boost'
+  | 'tails_power_volley';
 
-export type KartCharacterGenre = 'house_md' | 'mario_kart' | 'gta_sa';
+export type KartCharacterGenre = 'house_md' | 'mario_kart' | 'gta_sa' | 'sonic_sega';
 
 export const HOUSE_MD_KART_ITEMS: readonly KartItemId[] = [
   'vicodin_turbo',
@@ -15,6 +17,11 @@ export const HOUSE_MD_KART_ITEMS: readonly KartItemId[] = [
 ];
 
 export const GTA_SA_KART_ITEMS: readonly KartItemId[] = ['big_smoke_ak47'];
+
+export const SONIC_SEGA_KART_ITEMS: readonly KartItemId[] = [
+  'tails_power_volley',
+  'sonic_chaos_boost',
+];
 
 export interface KartTrackPoint {
   x: number;
@@ -43,7 +50,7 @@ export interface KartBoostPadState {
   isRamp?: boolean;
 }
 
-export type KartDriverId = 'julia_house' | 'cj_ps2' | 'bowser_koopa';
+export type KartDriverId = 'julia_house' | 'cj_ps2' | 'sonic_md' | 'bowser_koopa';
 
 export interface KartRacersConfig {
   playerDriver?: KartDriverId;
@@ -52,7 +59,12 @@ export interface KartRacersConfig {
 
 export interface KartProjectileState {
   id: number;
-  kind: 'koopa_green_shell' | 'red_capsule' | 'lupus_banana' | 'ak47_bullet';
+  kind:
+    | 'koopa_green_shell'
+    | 'red_capsule'
+    | 'lupus_banana'
+    | 'ak47_bullet'
+    | 'tails_energy_orb';
   owner: string;
   targetId?: string;
   s: number;
@@ -89,6 +101,9 @@ export interface KartRacerState {
   akBurstCooldown: number;
   smokeDrawTimer: number;
   smokeFireTimer: number;
+  tailsBurstShotsRemaining: number;
+  tailsBurstCooldown: number;
+  tailsCastTimer: number;
 }
 
 export interface KartInputState {
@@ -114,6 +129,7 @@ export type KartRaceEvent =
   | 'ramp_jump'
   | 'item_throw'
   | 'ak47_fire'
+  | 'tails_power_throw'
   | 'koopa_throw'
   | 'hit_player'
   | 'hit_bowser'
@@ -374,6 +390,8 @@ export function getKartDriverGenre(driverId: KartDriverId): KartCharacterGenre {
   switch (driverId) {
     case 'cj_ps2':
       return 'gta_sa';
+    case 'sonic_md':
+      return 'sonic_sega';
     case 'bowser_koopa':
       return 'mario_kart';
     case 'julia_house':
@@ -389,6 +407,9 @@ export function isKartItemAllowedForDriver(
   const genre = getKartDriverGenre(driverId);
   if (genre === 'gta_sa') {
     return item === 'big_smoke_ak47';
+  }
+  if (genre === 'sonic_sega') {
+    return item === 'sonic_chaos_boost' || item === 'tails_power_volley';
   }
   if (genre === 'house_md') {
     return (
@@ -408,12 +429,21 @@ export function getKartDriverDisplayName(
   switch (driverId) {
     case 'cj_ps2':
       return 'CJ & Big Smoke';
+    case 'sonic_md':
+      return 'Sonic & Tails';
     case 'bowser_koopa':
       return 'Dr. Bowser & Koopa';
     case 'julia_house':
     default:
       return hasSteelBall ? 'Julia & Johnny-House' : 'Julia & House';
   }
+}
+
+export function formatKartOrdinal(rank: number): string {
+  if (rank === 1) return '1ST';
+  if (rank === 2) return '2ND';
+  if (rank === 3) return '3RD';
+  return `${rank}TH`;
 }
 
 export function getKartStandings(state: KartRaceState): KartRacerState[] {
@@ -454,6 +484,9 @@ function createRacerSlot(
     akBurstCooldown: 0,
     smokeDrawTimer: 0,
     smokeFireTimer: 0,
+    tailsBurstShotsRemaining: 0,
+    tailsBurstCooldown: 0,
+    tailsCastTimer: 0,
   };
   placeKartAtSpline(racer, s, lateral);
   return racer;
@@ -512,8 +545,8 @@ export function createInitialKartRaceState(
 
   const rivals: KartRacerState[] = [bowser];
   extraRivals.forEach((driverId, idx) => {
-    const startS = 0.013 + idx * 0.008;
-    const startLat = idx % 2 === 0 ? 0.0 : -1.8;
+    const startS = 0.011 + idx * 0.008;
+    const startLat = idx % 2 === 0 ? 1.4 : -2.2;
     rivals.push(
       createRacerSlot(`npc_${driverId}`, driverId, startS, startLat, null)
     );
@@ -561,6 +594,14 @@ export function rollKartItemForDriver(
     // GTA SA genre exclusively pulls Big Smoke's AK-47 from ? blocks
     return 'big_smoke_ak47';
   }
+  if (genre === 'sonic_sega') {
+    // Sonic & Tails pull Tails's Chaos Ring Volley or Sonic's Chaos Emerald Turbo
+    const pool: KartItemId[] = behindRival
+      ? ['tails_power_volley', 'tails_power_volley', 'sonic_chaos_boost']
+      : ['tails_power_volley', 'sonic_chaos_boost'];
+    const idx = Math.abs(Math.floor(seed * 97)) % pool.length;
+    return pool[idx];
+  }
   if (genre === 'mario_kart') {
     return null;
   }
@@ -586,6 +627,10 @@ export function getKartItemLabel(item: KartItemId | null): string {
       return 'Golden Spin';
     case 'big_smoke_ak47':
       return 'Big Smoke AK-47';
+    case 'sonic_chaos_boost':
+      return 'Chaos Emerald';
+    case 'tails_power_volley':
+      return 'Power Ring';
     default:
       return 'Empty';
   }
@@ -635,6 +680,7 @@ export function stepKartRace(
   const b = state.bowser;
   const trackLen = state.trackLength;
   const isCjPlayer = p.driverId === 'cj_ps2';
+  const isSonicPlayer = p.driverId === 'sonic_md';
 
   // Tick status timers for player and all rivals
   p.boostTimer = Math.max(0, p.boostTimer - dt);
@@ -644,6 +690,8 @@ export function stepKartRace(
   p.smokeDrawTimer = Math.max(0, p.smokeDrawTimer - dt);
   p.smokeFireTimer = Math.max(0, p.smokeFireTimer - dt);
   p.akBurstCooldown = Math.max(0, p.akBurstCooldown - dt);
+  p.tailsCastTimer = Math.max(0, p.tailsCastTimer - dt);
+  p.tailsBurstCooldown = Math.max(0, p.tailsBurstCooldown - dt);
   for (const r of state.rivals) {
     r.boostTimer = Math.max(0, r.boostTimer - dt);
     r.spinoutTimer = Math.max(0, r.spinoutTimer - dt);
@@ -651,6 +699,8 @@ export function stepKartRace(
     r.smokeDrawTimer = Math.max(0, r.smokeDrawTimer - dt);
     r.smokeFireTimer = Math.max(0, r.smokeFireTimer - dt);
     r.akBurstCooldown = Math.max(0, r.akBurstCooldown - dt);
+    r.tailsCastTimer = Math.max(0, r.tailsCastTimer - dt);
+    r.tailsBurstCooldown = Math.max(0, r.tailsBurstCooldown - dt);
   }
 
   // ---------- TRUE WORLD-SPACE KART STEERING & DRIFT PHYSICS ----------
@@ -727,16 +777,25 @@ export function stepKartRace(
   }
 
   // Forward Acceleration / Braking / Turbo
-  const baseTop = isCjPlayer ? 57.2 : 56;
-  const boostTop = isCjPlayer ? 72 : 71;
+  const baseTop = isSonicPlayer ? 58.2 : isCjPlayer ? 57.2 : 56;
+  const boostTop = isSonicPlayer ? 74 : isCjPlayer ? 72 : 71;
   const topSpeed =
-    p.starAuraTimer > 0 ? 76 : p.boostTimer > 0 ? boostTop : baseTop;
+    p.starAuraTimer > 0
+      ? isSonicPlayer
+        ? 78
+        : 76
+      : p.boostTimer > 0
+      ? boostTop
+      : baseTop;
 
   if (p.spinoutTimer <= 0) {
     if (p.boostTimer > 0 || p.starAuraTimer > 0) {
       p.speed += (topSpeed - p.speed) * Math.min(1, dt * 7);
     } else if (input.accelerate) {
-      p.speed = Math.min(topSpeed, p.speed + (isCjPlayer ? 44 : 42) * dt);
+      p.speed = Math.min(
+        topSpeed,
+        p.speed + (isSonicPlayer ? 47 : isCjPlayer ? 44 : 42) * dt
+      );
     } else if (input.brake) {
       p.speed = Math.max(-18, p.speed - 52 * dt);
     } else {
@@ -855,12 +914,45 @@ export function stepKartRace(
     state.events.push('ak47_fire');
   };
 
+  const spawnTailsPowerOrb = () => {
+    if (state.rivals.length === 0) return;
+    // Target the strictly nearest enemy by world-space distance (whether ahead, beside, or behind)
+    let target = state.rivals[0];
+    let bestDistSq = Infinity;
+    for (const r of state.rivals) {
+      const dx = r.x - p.x;
+      const dz = r.z - p.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        target = r;
+      }
+    }
+    const wingLateral = Math.max(
+      -TRACK_HALF_WIDTH,
+      Math.min(TRACK_HALF_WIDTH, p.lateral + 1.85)
+    );
+    const dirSign = target.s >= p.s ? 1 : -1;
+    state.projectiles.push({
+      id: state.nextProjectileId++,
+      kind: 'tails_energy_orb',
+      owner: 'player',
+      targetId: target.id,
+      s: p.s + dirSign * 0.008,
+      lateral: wingLateral,
+      speedS: (dirSign * 132) / trackLen,
+      lateralVel: 0,
+      ttl: 4.0,
+    });
+    state.events.push('tails_power_throw');
+  };
+
   // ---------- PLAYER USE ITEM ----------
   if (input.useItem && p.heldItem) {
     const item = p.heldItem;
     p.heldItem = null;
     if (!isKartItemAllowedForDriver(p.driverId, item)) {
-      // Strict genre isolation: GTA drivers cannot activate House/Mario items
+      // Strict genre isolation: drivers cannot activate items from other universes
     } else if (item === 'big_smoke_ak47') {
       // If pressed manually during draw, fire immediately while CJ keeps driving!
       p.smokeDrawTimer = 0;
@@ -870,6 +962,18 @@ export function stepKartRace(
       p.smokeFireTimer = 0.65;
       state.bannerText = 'BIG SMOKE: GROVE STREET AK-47!';
       state.bannerTimer = 1.25;
+    } else if (item === 'tails_power_volley') {
+      spawnTailsPowerOrb();
+      p.tailsBurstShotsRemaining = 0;
+      p.tailsCastTimer = 0.72;
+      state.bannerText = 'TAILS THROWS POWER RING!';
+      state.bannerTimer = 1.3;
+    } else if (item === 'sonic_chaos_boost') {
+      p.boostTimer = Math.max(p.boostTimer, 2.6);
+      p.starAuraTimer = Math.max(p.starAuraTimer, 2.6);
+      state.events.push('boost');
+      state.bannerText = 'SONIC: CHAOS EMERALD TURBO!';
+      state.bannerTimer = 1.3;
     } else if (item === 'vicodin_turbo') {
       p.boostTimer = Math.max(p.boostTimer, 2.2);
       state.events.push('boost');
@@ -928,6 +1032,14 @@ export function stepKartRace(
     p.akBurstCooldown = 0.11;
     p.smokeFireTimer = Math.max(p.smokeFireTimer, 0.34);
     spawnBigSmokeAkBullet(shotIdx);
+  }
+
+  // Continue Tails's wingman Power Ring follow-through if queued
+  if (p.tailsBurstShotsRemaining > 0 && p.tailsBurstCooldown <= 0) {
+    p.tailsBurstShotsRemaining -= 1;
+    p.tailsBurstCooldown = 0.16;
+    p.tailsCastTimer = Math.max(p.tailsCastTimer, 0.45);
+    spawnTailsPowerOrb();
   }
 
   // ---------- RIVAL KART AI (BOWSER AMBULANCE + ANY ARCADE NPCs) ----------
@@ -1085,13 +1197,28 @@ export function stepKartRace(
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
     const item = state.projectiles[i];
     item.ttl -= dt;
-    item.s += item.speedS * dt;
 
-    if (item.kind === 'red_capsule' && item.owner === 'player') {
+    if (
+      (item.kind === 'red_capsule' || item.kind === 'tails_energy_orb') &&
+      item.owner === 'player'
+    ) {
       const targetRival =
         state.rivals.find((r) => r.id === item.targetId) ?? b;
-      item.lateral += (targetRival.lateral - item.lateral) * Math.min(1, dt * 5.0);
+      if (item.kind === 'tails_energy_orb') {
+        const dsToTarget = targetRival.s - item.s;
+        const maxStepS = (132 / trackLen) * dt;
+        item.s +=
+          Math.abs(dsToTarget) <= maxStepS
+            ? dsToTarget
+            : Math.sign(dsToTarget || 1) * maxStepS;
+      } else {
+        item.s += item.speedS * dt;
+      }
+      const trackRate = item.kind === 'tails_energy_orb' ? 8.2 : 5.0;
+      item.lateral +=
+        (targetRival.lateral - item.lateral) * Math.min(1, dt * trackRate);
     } else {
+      item.s += item.speedS * dt;
       item.lateral += item.lateralVel * dt;
       if (item.lateral < -TRACK_HALF_WIDTH || item.lateral > TRACK_HALF_WIDTH) {
         item.lateral = Math.max(
@@ -1129,6 +1256,8 @@ export function stepKartRace(
         state.bannerText =
           item.kind === 'ak47_bullet'
             ? `BIG SMOKE BLASTED ${label}!`
+            : item.kind === 'tails_energy_orb'
+            ? `TAILS POWER RING HIT ${label}!`
             : `DIRECT HIT ON ${label}!`;
         state.bannerTimer = 1.3;
         state.projectiles.splice(i, 1);
@@ -1184,7 +1313,9 @@ export function stepKartRace(
           state.events.push('gta_crash_scream');
         }
         const label = getKartDriverDisplayName(r.driverId, hasSteelBall).toUpperCase();
-        state.bannerText = `${isCjPlayer ? 'LOWRIDER' : 'GOLDEN SPIN'} RAMMED ${label}!`;
+        state.bannerText = `${
+          isSonicPlayer ? 'SPEED STAR' : isCjPlayer ? 'LOWRIDER' : 'GOLDEN SPIN'
+        } RAMMED ${label}!`;
         state.bannerTimer = 1.2;
       } else {
         const push = p.lateral < r.lateral ? -1 : 1;
@@ -1221,14 +1352,16 @@ export function stepKartRace(
     if (top.id === 'player') {
       state.winner = 'player';
       state.events.push('finish_win');
-      state.bannerText = isCjPlayer
+      state.bannerText = isSonicPlayer
+        ? '1ST PLACE! SONIC & TAILS RULE THE TRACK!'
+        : isCjPlayer
         ? '1ST PLACE! GROVE STREET TAKES THE CROWN!'
         : '1ST PLACE! JULIA & HOUSE CAUGHT BOWSER!';
     } else {
       state.winner = 'bowser';
       state.events.push('finish_lose');
       const rank = standings.findIndex((r) => r.id === 'player') + 1;
-      const ord = rank === 2 ? '2ND' : '3RD';
+      const ord = formatKartOrdinal(rank);
       const winName = getKartDriverDisplayName(top.driverId, hasSteelBall).toUpperCase();
       state.bannerText = `${ord} PLACE! ${winName} CROSSED FIRST!`;
     }

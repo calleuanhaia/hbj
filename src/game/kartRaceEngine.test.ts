@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createInitialKartRaceState,
+  formatKartOrdinal,
+  getKartDriverDisplayName,
   getKartDriverGenre,
+  getKartItemLabel,
   getKartStandings,
   HOUSE_MD_KART_ITEMS,
   isKartItemAllowedForDriver,
@@ -11,6 +14,7 @@ import {
   placeKartAtSpline,
   rollKartItemForDriver,
   sampleTrackAt,
+  SONIC_SEGA_KART_ITEMS,
   stepKartRace,
   TRACK_DATA,
 } from './kartRaceEngine';
@@ -330,5 +334,120 @@ test('CJ and Big Smoke emit gta_crash_scream on shell spinouts and gta_bump on c
   assert.ok(asCj.events.includes('gta_crash_scream'));
   assert.ok(asCj.player.spinoutTimer > 0);
 });
+
+test('Sonic & Tails Speed Star: Chaos Emerald only boosts car, Power Ring waits for click and hits nearest enemy', () => {
+  assert.equal(formatKartOrdinal(1), '1ST');
+  assert.equal(formatKartOrdinal(2), '2ND');
+  assert.equal(formatKartOrdinal(3), '3RD');
+  assert.equal(formatKartOrdinal(4), '4TH');
+  assert.equal(getKartDriverGenre('sonic_md'), 'sonic_sega');
+  assert.equal(getKartDriverDisplayName('sonic_md', true), 'Sonic & Tails');
+  assert.equal(getKartItemLabel('sonic_chaos_boost'), 'Chaos Emerald');
+  assert.equal(getKartItemLabel('tails_power_volley'), 'Power Ring');
+  assert.deepEqual([...SONIC_SEGA_KART_ITEMS], [
+    'tails_power_volley',
+    'sonic_chaos_boost',
+  ]);
+
+  const state = createInitialKartRaceState(true, true, {
+    playerDriver: 'sonic_md',
+    extraRivalDrivers: ['julia_house', 'cj_ps2'],
+  });
+  assert.equal(state.playerDriver, 'sonic_md');
+  assert.equal(state.rivals.length, 3);
+  assert.deepEqual(
+    [state.player.driverId, ...state.rivals.map((r) => r.driverId)],
+    ['sonic_md', 'bowser_koopa', 'julia_house', 'cj_ps2']
+  );
+  // Sonic & Tails do not start with House's Steel Ball Aura
+  assert.equal(state.player.heldItem, null);
+
+  // ? Boxes only roll Sonic/Tails SEGA items and genre guard rejects other universes
+  const rolledSet = new Set<string>();
+  for (let i = 0; i < 24; i++) {
+    const rolled = rollKartItemForDriver('sonic_md', i % 2 === 0, true, i * 0.23);
+    assert.ok(rolled !== null);
+    assert.ok(SONIC_SEGA_KART_ITEMS.includes(rolled));
+    rolledSet.add(rolled);
+  }
+  assert.ok(rolledSet.has('tails_power_volley'));
+  assert.ok(rolledSet.has('sonic_chaos_boost'));
+  assert.equal(isKartItemAllowedForDriver('sonic_md', 'tails_power_volley'), true);
+  assert.equal(isKartItemAllowedForDriver('sonic_md', 'sonic_chaos_boost'), true);
+  assert.equal(isKartItemAllowedForDriver('sonic_md', 'big_smoke_ak47'), false);
+  assert.equal(isKartItemAllowedForDriver('sonic_md', 'vicodin_turbo'), false);
+  assert.equal(isKartItemAllowedForDriver('julia_house', 'tails_power_volley'), false);
+  assert.equal(isKartItemAllowedForDriver('cj_ps2', 'sonic_chaos_boost'), false);
+
+  // Picking up Power Ring on a ? Box stores it without auto-firing
+  placeKartAtSpline(state.player, 0.2, 0);
+  const box = state.itemBoxes[0];
+  box.respawnTimer = 0;
+  box.s = state.player.s;
+  box.lateral = state.player.lateral;
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  assert.ok(
+    state.player.heldItem === 'tails_power_volley' ||
+      state.player.heldItem === 'sonic_chaos_boost'
+  );
+  assert.equal(
+    state.projectiles.some((proj) => proj.kind === 'tails_energy_orb'),
+    false
+  );
+
+  // Activating sonic_chaos_boost ONLY accelerates the car (no Power Ring thrown)
+  state.projectiles = [];
+  state.player.heldItem = 'sonic_chaos_boost';
+  stepKartRace(
+    state,
+    { ...IDLE_INPUT, accelerate: true, useItem: true },
+    0.05,
+    true
+  );
+  assert.equal(state.player.heldItem, null);
+  assert.ok(state.events.includes('boost'));
+  assert.equal(state.events.includes('tails_power_throw'), false);
+  assert.ok(state.player.boostTimer > 2.0);
+  assert.ok(state.player.starAuraTimer > 2.0);
+  assert.equal(state.bannerText, 'SONIC: CHAOS EMERALD TURBO!');
+  assert.equal(
+    state.projectiles.some((proj) => proj.kind === 'tails_energy_orb'),
+    false
+  );
+
+  // Clicking / useItem with tails_power_volley throws 1 Power Ring at the strictly nearest rival
+  state.projectiles = [];
+  state.player.boostTimer = 0;
+  state.player.starAuraTimer = 0;
+  placeKartAtSpline(state.player, 0.3, 0);
+  placeKartAtSpline(state.bowser, 0.38, 0); // further ahead
+  const cjRival = state.rivals.find((r) => r.driverId === 'cj_ps2')!;
+  const juliaRival = state.rivals.find((r) => r.driverId === 'julia_house')!;
+  placeKartAtSpline(juliaRival, 0.42, 0); // far ahead
+  placeKartAtSpline(cjRival, 0.285, 0); // closest enemy (slightly behind)
+  state.player.heldItem = 'tails_power_volley';
+
+  let sawTailsThrow = 0;
+  let sawHitBanner: string | null = null;
+  for (let i = 0; i < 30; i++) {
+    stepKartRace(
+      state,
+      { ...IDLE_INPUT, accelerate: true, useItem: i === 0 },
+      0.05,
+      true
+    );
+    sawTailsThrow += state.events.filter((e) => e === 'tails_power_throw').length;
+    if (state.bannerText?.startsWith('TAILS POWER RING HIT ')) {
+      sawHitBanner = state.bannerText;
+    }
+  }
+  assert.equal(sawTailsThrow, 1);
+  assert.ok(state.shellsHitRival >= 1);
+  assert.ok(cjRival.spinoutTimer > 0);
+  assert.equal(state.bowser.spinoutTimer, 0);
+  assert.ok(sawHitBanner?.startsWith('TAILS POWER RING HIT '));
+});
+
+
 
 

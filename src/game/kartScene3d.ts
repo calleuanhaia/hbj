@@ -1144,6 +1144,8 @@ export function buildHeroDoubleKart(
       return g;
     })(),
     big_smoke_ak47: createAk47FallbackGroup(),
+    sonic_chaos_boost: createChaosEmeraldBoostGroup(),
+    tails_power_volley: createTailsChaosRingsGroup(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -1342,6 +1344,155 @@ function createAk47FallbackGroup(): THREE.Group {
 
   g.add(receiver, barrel, handguard, stock, mag, grip);
   return g;
+}
+
+function createChaosEmeraldBoostGroup(): THREE.Group {
+  const g = new THREE.Group();
+  const emerald = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.75,
+      roughness: 0.14,
+      metalness: 0.82,
+    })
+  );
+  emerald.scale.set(0.95, 1.25, 0.95);
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.48, 0.065, 8, 22),
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.5,
+      roughness: 0.2,
+      metalness: 0.9,
+    })
+  );
+  ring.rotation.x = Math.PI / 3;
+  g.add(emerald, ring);
+  return g;
+}
+
+function createTailsChaosRingsGroup(): THREE.Group {
+  const g = new THREE.Group();
+  const powerRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.088, 10, 26),
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.72,
+      roughness: 0.14,
+      metalness: 0.92,
+    })
+  );
+  const innerRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.28, 0.032, 8, 22),
+    new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.85,
+    })
+  );
+  const sparkCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.16, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xfef9c3,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.95,
+      roughness: 0.12,
+      metalness: 0.4,
+    })
+  );
+  g.add(powerRing, innerRim, sparkCore);
+  return g;
+}
+
+const _ikSPos = new THREE.Vector3();
+const _ikEPos = new THREE.Vector3();
+const _ikWPos = new THREE.Vector3();
+const _ikToTarget = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikPoleVec = new THREE.Vector3();
+const _ikProjPole = new THREE.Vector3();
+const _ikDesiredElbow = new THREE.Vector3();
+const _ikCurDir = new THREE.Vector3();
+const _ikWantDir = new THREE.Vector3();
+const _ikRotWorld = new THREE.Quaternion();
+const _ikParentWorldQuat = new THREE.Quaternion();
+const _ikInvParent = new THREE.Quaternion();
+const _ikLocalDelta = new THREE.Quaternion();
+
+function aimBoneTowardWorld(
+  bone: THREE.Object3D,
+  childBone: THREE.Object3D,
+  targetWorldPos: THREE.Vector3
+): void {
+  if (!bone.parent) return;
+  bone.parent.updateMatrixWorld(true);
+  bone.getWorldPosition(_ikSPos);
+  childBone.getWorldPosition(_ikEPos);
+
+  _ikCurDir.copy(_ikEPos).sub(_ikSPos);
+  _ikWantDir.copy(targetWorldPos).sub(_ikSPos);
+  if (_ikCurDir.lengthSq() < 1e-8 || _ikWantDir.lengthSq() < 1e-8) return;
+  _ikCurDir.normalize();
+  _ikWantDir.normalize();
+
+  _ikRotWorld.setFromUnitVectors(_ikCurDir, _ikWantDir);
+  bone.parent.getWorldQuaternion(_ikParentWorldQuat);
+  _ikInvParent.copy(_ikParentWorldQuat).invert();
+  _ikLocalDelta.copy(_ikInvParent).multiply(_ikRotWorld).multiply(_ikParentWorldQuat);
+  bone.quaternion.premultiply(_ikLocalDelta);
+  bone.updateMatrixWorld(true);
+}
+
+function solveTwoBoneArmIK(
+  shoulder: THREE.Object3D,
+  elbow: THREE.Object3D,
+  wrist: THREE.Object3D,
+  targetWorld: THREE.Vector3,
+  poleWorld: THREE.Vector3
+): void {
+  if (!shoulder.parent) return;
+  shoulder.parent.updateMatrixWorld(true);
+  shoulder.getWorldPosition(_ikSPos);
+  elbow.getWorldPosition(_ikEPos);
+  wrist.getWorldPosition(_ikWPos);
+
+  const len1 = _ikSPos.distanceTo(_ikEPos);
+  const len2 = _ikEPos.distanceTo(_ikWPos);
+  if (len1 < 1e-4 || len2 < 1e-4) return;
+
+  _ikToTarget.copy(targetWorld).sub(_ikSPos);
+  const dist = THREE.MathUtils.clamp(
+    _ikToTarget.length(),
+    Math.abs(len1 - len2) + 0.01,
+    len1 + len2 - 0.004
+  );
+  _ikDir.copy(_ikToTarget).normalize();
+
+  _ikPoleVec.copy(poleWorld).sub(_ikSPos);
+  _ikProjPole.copy(_ikPoleVec).addScaledVector(_ikDir, -_ikPoleVec.dot(_ikDir));
+  if (_ikProjPole.lengthSq() < 1e-6) {
+    _ikProjPole.set(0, -1, 0);
+  } else {
+    _ikProjPole.normalize();
+  }
+
+  const cosAngle = THREE.MathUtils.clamp(
+    (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist),
+    -1,
+    1
+  );
+  const sinAngle = Math.sqrt(Math.max(0, 1 - cosAngle * cosAngle));
+  _ikDesiredElbow
+    .copy(_ikSPos)
+    .addScaledVector(_ikDir, len1 * cosAngle)
+    .addScaledVector(_ikProjPole, len1 * sinAngle);
+
+  aimBoneTowardWorld(shoulder, elbow, _ikDesiredElbow);
+  aimBoneTowardWorld(elbow, wrist, targetWorld);
 }
 
 interface BigSmokeSkeletonRig {
@@ -2068,96 +2219,10 @@ export function buildCjConvertibleKart(
   const _ikTargetR = new THREE.Vector3();
   const _ikPoleL = new THREE.Vector3();
   const _ikPoleR = new THREE.Vector3();
-  const _ikSPos = new THREE.Vector3();
-  const _ikEPos = new THREE.Vector3();
-  const _ikWPos = new THREE.Vector3();
-  const _ikToTarget = new THREE.Vector3();
-  const _ikDir = new THREE.Vector3();
-  const _ikPoleVec = new THREE.Vector3();
-  const _ikProjPole = new THREE.Vector3();
-  const _ikDesiredElbow = new THREE.Vector3();
-  const _ikCurDir = new THREE.Vector3();
-  const _ikWantDir = new THREE.Vector3();
-  const _ikRotWorld = new THREE.Quaternion();
-  const _ikParentWorldQuat = new THREE.Quaternion();
-  const _ikInvParent = new THREE.Quaternion();
-  const _ikLocalDelta = new THREE.Quaternion();
   const _carRightWorld = new THREE.Vector3();
   const _carUpWorld = new THREE.Vector3();
   const _carFwdWorld = new THREE.Vector3();
   const _carBasisMat = new THREE.Matrix4();
-
-  const aimBoneTowardWorld = (
-    bone: THREE.Object3D,
-    childBone: THREE.Object3D,
-    targetWorldPos: THREE.Vector3
-  ) => {
-    if (!bone.parent) return;
-    bone.parent.updateMatrixWorld(true);
-    bone.getWorldPosition(_ikSPos);
-    childBone.getWorldPosition(_ikEPos);
-
-    _ikCurDir.copy(_ikEPos).sub(_ikSPos);
-    _ikWantDir.copy(targetWorldPos).sub(_ikSPos);
-    if (_ikCurDir.lengthSq() < 1e-8 || _ikWantDir.lengthSq() < 1e-8) return;
-    _ikCurDir.normalize();
-    _ikWantDir.normalize();
-
-    _ikRotWorld.setFromUnitVectors(_ikCurDir, _ikWantDir);
-    bone.parent.getWorldQuaternion(_ikParentWorldQuat);
-    _ikInvParent.copy(_ikParentWorldQuat).invert();
-    _ikLocalDelta.copy(_ikInvParent).multiply(_ikRotWorld).multiply(_ikParentWorldQuat);
-    bone.quaternion.premultiply(_ikLocalDelta);
-    bone.updateMatrixWorld(true);
-  };
-
-  const solveTwoBoneArmIK = (
-    shoulder: THREE.Object3D,
-    elbow: THREE.Object3D,
-    wrist: THREE.Object3D,
-    targetWorld: THREE.Vector3,
-    poleWorld: THREE.Vector3
-  ) => {
-    if (!shoulder.parent) return;
-    shoulder.parent.updateMatrixWorld(true);
-    shoulder.getWorldPosition(_ikSPos);
-    elbow.getWorldPosition(_ikEPos);
-    wrist.getWorldPosition(_ikWPos);
-
-    const len1 = _ikSPos.distanceTo(_ikEPos);
-    const len2 = _ikEPos.distanceTo(_ikWPos);
-    if (len1 < 1e-4 || len2 < 1e-4) return;
-
-    _ikToTarget.copy(targetWorld).sub(_ikSPos);
-    const dist = THREE.MathUtils.clamp(
-      _ikToTarget.length(),
-      Math.abs(len1 - len2) + 0.01,
-      len1 + len2 - 0.004
-    );
-    _ikDir.copy(_ikToTarget).normalize();
-
-    _ikPoleVec.copy(poleWorld).sub(_ikSPos);
-    _ikProjPole.copy(_ikPoleVec).addScaledVector(_ikDir, -_ikPoleVec.dot(_ikDir));
-    if (_ikProjPole.lengthSq() < 1e-6) {
-      _ikProjPole.set(0, -1, 0);
-    } else {
-      _ikProjPole.normalize();
-    }
-
-    const cosAngle = THREE.MathUtils.clamp(
-      (len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist),
-      -1,
-      1
-    );
-    const sinAngle = Math.sqrt(Math.max(0, 1 - cosAngle * cosAngle));
-    _ikDesiredElbow
-      .copy(_ikSPos)
-      .addScaledVector(_ikDir, len1 * cosAngle)
-      .addScaledVector(_ikProjPole, len1 * sinAngle);
-
-    aimBoneTowardWorld(shoulder, elbow, _ikDesiredElbow);
-    aimBoneTowardWorld(elbow, wrist, targetWorld);
-  };
 
   interface CjSkeletonRig {
     spineLower?: THREE.Object3D;
@@ -2812,6 +2877,8 @@ export function buildCjConvertibleKart(
     })(),
     // Big Smoke visually wields his AK-47 in the passenger seat, keeping trunk anchor clean
     big_smoke_ak47: new THREE.Group(),
+    sonic_chaos_boost: createChaosEmeraldBoostGroup(),
+    tails_power_volley: createTailsChaosRingsGroup(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -2865,6 +2932,1014 @@ export function buildCjConvertibleKart(
     sparkMat,
     auraRing,
     juliaHead: cjHeadPivot,
+    houseGroup: null,
+    heldItemAnchor,
+    heldItemVisuals,
+    updateDriverPose,
+    disposeAsync: () => {
+      disposed = true;
+    },
+  };
+}
+
+// ---------- SONIC'S SPEED STAR + REAL .GLB SONIC UNLEASHED & SPEED STAR MODELS ----------
+
+export function buildSonicSpeedStarKart(
+  _maxAnisotropy: number,
+  standAccentHex: string
+): HeroKartRig {
+  const root = new THREE.Group();
+  const shadowMesh = createContactShadowMesh(1.65, 2.55);
+  root.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const speedStarBlueMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1d4ed8,
+    roughness: 0.16,
+    metalness: 0.55,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+  });
+  const whiteTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.25,
+    metalness: 0.3,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.14,
+    metalness: 0.94,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const standAccentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(standAccentHex),
+    emissive: new THREE.Color(standAccentHex),
+    emissiveIntensity: 0.45,
+    roughness: 0.24,
+    metalness: 0.78,
+  });
+
+  // Stylish low-poly fallback chassis shown instantaneously until Speed Star .glb finishes loading
+  const carFallbackGroup = new THREE.Group();
+  const fbHull = new THREE.Mesh(
+    new THREE.BoxGeometry(1.68, 0.34, 3.85),
+    speedStarBlueMat
+  );
+  fbHull.position.set(0, 0.42, 0);
+  const fbNose = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.26, 0.95),
+    whiteTrimMat
+  );
+  fbNose.position.set(0, 0.38, 1.82);
+  const fbWing = new THREE.Mesh(
+    new THREE.BoxGeometry(1.92, 0.12, 0.48),
+    speedStarBlueMat
+  );
+  fbWing.position.set(0, 1.24, -1.65);
+  carFallbackGroup.add(fbHull, fbNose, fbWing);
+  bodyPivot.add(carFallbackGroup);
+
+  // Invisible wheel spin pivots (Speed Star .glb includes its own sculpted tires)
+  const makeDummyWheel = () => {
+    const g = new THREE.Group();
+    g.add(new THREE.Group());
+    return g;
+  };
+  const frontLeftWheel = makeDummyWheel();
+  const frontRightWheel = makeDummyWheel();
+  const rearLeftWheel = makeDummyWheel();
+  const rearRightWheel = makeDummyWheel();
+  bodyPivot.add(frontLeftWheel, frontRightWheel, rearLeftWheel, rearRightWheel);
+
+  // Steering grip rig positioned at Speed Star's cockpit steering wheel
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(0, 0.8, 0.42);
+  steeringWheel.rotation.x = 0.44;
+  bodyPivot.add(steeringWheel);
+
+  const leftGripMarker = new THREE.Object3D();
+  leftGripMarker.position.set(0.16, 0.015, -0.02);
+  const rightGripMarker = new THREE.Object3D();
+  rightGripMarker.position.set(-0.16, 0.015, -0.02);
+  steeringWheel.add(leftGripMarker, rightGripMarker);
+
+  // Twin-core supersonic exhaust boost flames right behind Speed Star's rear thruster
+  const outerFlameGeo = new THREE.ConeGeometry(0.22, 1.15, 12);
+  outerFlameGeo.rotateX(-Math.PI / 2);
+  const innerFlameGeo = new THREE.ConeGeometry(0.12, 0.78, 10);
+  innerFlameGeo.rotateX(-Math.PI / 2);
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+  const flameLeft = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameRight = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameCoreLeft = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  const flameCoreRight = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  flameLeft.visible = false;
+  flameRight.visible = false;
+  flameCoreLeft.visible = false;
+  flameCoreRight.visible = false;
+
+  flameLeft.position.set(-0.13, 0.37, -1.92);
+  flameRight.position.set(0.13, 0.37, -1.92);
+  flameCoreLeft.position.set(-0.13, 0.37, -1.78);
+  flameCoreRight.position.set(0.13, 0.37, -1.78);
+  bodyPivot.add(flameLeft, flameRight, flameCoreLeft, flameCoreRight);
+
+  // Driver Anchor (Cockpit Seat): Loads Sonic Unleashed .glb & poses skeleton!
+  const sonicAnchor = new THREE.Group();
+  sonicAnchor.position.set(0, 0.50, 0.02);
+  bodyPivot.add(sonicAnchor);
+
+  const sonicHeadPivot = new THREE.Group();
+  sonicHeadPivot.position.set(0, 0.54, 0);
+  sonicAnchor.add(sonicHeadPivot);
+
+  const sonicFallbackGroup = new THREE.Group();
+  const sonicFurMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 });
+  const sonicPeachMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.65 });
+  const fbTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.28, 4, 10), sonicFurMat);
+  fbTorso.position.set(0, 0.22, 0);
+  const fbHead = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), sonicFurMat);
+  fbHead.position.set(0, 0.04, 0.02);
+  const fbMuzzle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), sonicPeachMat);
+  fbMuzzle.position.set(0, -0.02, 0.16);
+  sonicHeadPivot.add(fbHead, fbMuzzle);
+  sonicFallbackGroup.add(fbTorso);
+  sonicAnchor.add(sonicFallbackGroup);
+
+  const _ikTargetL = new THREE.Vector3();
+  const _ikTargetR = new THREE.Vector3();
+  const _ikPoleL = new THREE.Vector3();
+  const _ikPoleR = new THREE.Vector3();
+  const _carRightWorld = new THREE.Vector3();
+  const _carUpWorld = new THREE.Vector3();
+  const _carFwdWorld = new THREE.Vector3();
+  const _carBasisMat = new THREE.Matrix4();
+
+  interface SonicSkeletonRig {
+    spine?: THREE.Object3D;
+    spine1?: THREE.Object3D;
+    neck?: THREE.Object3D;
+    head?: THREE.Object3D;
+    shoulderL?: THREE.Object3D;
+    upperArmL?: THREE.Object3D;
+    foreArmL?: THREE.Object3D;
+    handL?: THREE.Object3D;
+    shoulderR?: THREE.Object3D;
+    upperArmR?: THREE.Object3D;
+    foreArmR?: THREE.Object3D;
+    handR?: THREE.Object3D;
+    bindQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  }
+
+  let sonicSkeleton: SonicSkeletonRig | null = null;
+  let disposed = false;
+
+  // Wingman Flying Anchor (Right Flank): Tails flies alongside Speed Star & throws powers!
+  const tailsShadowMesh = createContactShadowMesh(0.58, 0.78);
+  tailsShadowMesh.position.set(1.98, 0.03, -0.22);
+  root.add(tailsShadowMesh);
+
+  const tailsAnchor = new THREE.Group();
+  tailsAnchor.position.set(1.98, 1.48, -0.22);
+  bodyPivot.add(tailsAnchor);
+
+  const tailsFallbackGroup = new THREE.Group();
+  const tailsFurMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.58 });
+  const tailsCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.65 });
+  const tailsShoeMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 });
+  const tailsFbBody = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.16, 0.26, 4, 10),
+    tailsFurMat
+  );
+  tailsFbBody.position.set(0, -0.02, 0);
+  const tailsFbBelly = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 10, 8),
+    tailsCreamMat
+  );
+  tailsFbBelly.position.set(0, -0.02, 0.08);
+  const tailsFbHead = new THREE.Mesh(
+    new THREE.SphereGeometry(0.2, 12, 10),
+    tailsFurMat
+  );
+  tailsFbHead.position.set(0, 0.28, 0.02);
+  const tailsFbShoeL = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.09, 0.2),
+    tailsShoeMat
+  );
+  tailsFbShoeL.position.set(0.09, -0.28, -0.1);
+  const tailsFbShoeR = tailsFbShoeL.clone();
+  tailsFbShoeR.position.set(-0.09, -0.28, -0.1);
+  const tailsFbRotor = new THREE.Group();
+  tailsFbRotor.position.set(0, 0.02, -0.22);
+  const fbTailBladeL = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.075, 0.34, 4, 8),
+    tailsFurMat
+  );
+  fbTailBladeL.rotation.z = Math.PI / 2;
+  fbTailBladeL.position.set(0.18, 0, 0);
+  const fbTailBladeR = fbTailBladeL.clone();
+  fbTailBladeR.position.set(-0.18, 0, 0);
+  tailsFbRotor.add(fbTailBladeL, fbTailBladeR);
+  tailsFallbackGroup.add(
+    tailsFbBody,
+    tailsFbBelly,
+    tailsFbHead,
+    tailsFbShoeL,
+    tailsFbShoeR,
+    tailsFbRotor
+  );
+  tailsAnchor.add(tailsFallbackGroup);
+
+  // Crisp Sonic-style translucent motion-streak arcs behind Tails's spinning twin tails
+  const tailsPropBlurGroup = new THREE.Group();
+  tailsPropBlurGroup.position.set(0, -0.02, -0.27);
+  tailsPropBlurGroup.rotation.x = 0.14;
+  const propBlurMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.06,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const propBlurRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.56, 28),
+    propBlurMat
+  );
+  const propStreakMat = new THREE.MeshBasicMaterial({
+    color: 0xfef9c3,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const propArcA = new THREE.Mesh(
+    new THREE.RingGeometry(0.34, 0.54, 16, 1, 0, Math.PI * 0.36),
+    propStreakMat
+  );
+  const propArcB = new THREE.Mesh(
+    new THREE.RingGeometry(0.34, 0.54, 16, 1, Math.PI, Math.PI * 0.36),
+    propStreakMat
+  );
+  tailsPropBlurGroup.add(propBlurRing, propArcA, propArcB);
+  tailsAnchor.add(tailsPropBlurGroup);
+
+  // Glowing golden Power Ring held in Tails's hand when ready or throwing at nearest enemy
+  const tailsPowerOrbMount = createTailsChaosRingsGroup();
+  tailsPowerOrbMount.scale.setScalar(0.36);
+  tailsPowerOrbMount.position.set(-0.14, 0.02, 0.34);
+  tailsPowerOrbMount.visible = false;
+  tailsAnchor.add(tailsPowerOrbMount);
+
+  const _tailsRotorAxis = new THREE.Vector3();
+  const _tailsThrowTarget = new THREE.Vector3();
+  const _tailsThrowPole = new THREE.Vector3();
+  const _tailsHandPos = new THREE.Vector3();
+
+  interface TailsSkeletonRig {
+    spine?: THREE.Object3D;
+    spine1?: THREE.Object3D;
+    neck?: THREE.Object3D;
+    head?: THREE.Object3D;
+    earL?: THREE.Object3D;
+    earR?: THREE.Object3D;
+    shoulderL?: THREE.Object3D;
+    upperArmL?: THREE.Object3D;
+    foreArmL?: THREE.Object3D;
+    handL?: THREE.Object3D;
+    shoulderR?: THREE.Object3D;
+    upperArmR?: THREE.Object3D;
+    foreArmR?: THREE.Object3D;
+    handR?: THREE.Object3D;
+    thighL?: THREE.Object3D;
+    calfL?: THREE.Object3D;
+    footL?: THREE.Object3D;
+    thighR?: THREE.Object3D;
+    calfR?: THREE.Object3D;
+    footR?: THREE.Object3D;
+    handOrbMarker: THREE.Object3D;
+    tail1L?: THREE.Object3D;
+    tail2L?: THREE.Object3D;
+    tail3L?: THREE.Object3D;
+    tail1R?: THREE.Object3D;
+    tail2R?: THREE.Object3D;
+    tail3R?: THREE.Object3D;
+    bindQuats: Map<THREE.Object3D, THREE.Quaternion>;
+  }
+
+  let tailsSkeleton: TailsSkeletonRig | null = null;
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    const loader = new GLTFLoader();
+
+    // Load Speed Star kart chassis (Sketchfab node matrix already maps +Y up, +Z forward)
+    loader.load(
+      resolveAssetUrl('models/speed_star_sonic_and_sega_all-_stars_racing.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const carModel = gltf.scene;
+        carModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.min(Math.max(m.roughness, 0.25), 0.72);
+              }
+            }
+          }
+        });
+
+        carModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(carModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+
+        const targetLen = 4.28;
+        const scale = size.z > 0.01 ? targetLen / size.z : 1.0;
+        carModel.scale.setScalar(scale);
+
+        carModel.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(carModel);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        carModel.position.set(
+          -scaledCenter.x,
+          -scaledBox.min.y,
+          -scaledCenter.z
+        );
+
+        bodyPivot.remove(carFallbackGroup);
+        bodyPivot.add(carModel);
+      },
+      undefined,
+      () => {
+        // Keep stylized Speed Star fallback if offline
+      }
+    );
+
+    // Load Sonic Unleashed rigged character (.glb) & seat cleanly inside Speed Star cockpit
+    loader.load(
+      resolveAssetUrl('models/xbox_360_-_sonic_unleashed_-_sonic_the_hedgehog.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const sonicModel = gltf.scene;
+        sonicModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.58);
+                m.metalness = Math.min(m.metalness, 0.14);
+              }
+            }
+          }
+        });
+
+        sonicModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(sonicModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetH = 1.28;
+        const scale = size.y > 0.01 ? targetH / size.y : 1.16;
+        sonicModel.scale.setScalar(scale);
+
+        sonicModel.position.set(0, -0.44, 0.02);
+        sonicAnchor.remove(sonicFallbackGroup);
+        sonicHeadPivot.clear();
+        sonicAnchor.add(sonicModel);
+        sonicAnchor.updateMatrixWorld(true);
+
+        const hips = sonicModel.getObjectByName('Hips_02');
+        const thighL = sonicModel.getObjectByName('Thigh_L_091');
+        const calfL = sonicModel.getObjectByName('Calf_L_092');
+        const thighR = sonicModel.getObjectByName('Thigh_R_097');
+        const calfR = sonicModel.getObjectByName('Calf_R_098');
+
+        const spine = sonicModel.getObjectByName('Spine_04');
+        const spine1 = sonicModel.getObjectByName('Spine1_01');
+        const neck = sonicModel.getObjectByName('Neck_05');
+        const head = sonicModel.getObjectByName('Head_06');
+
+        const shoulderL = sonicModel.getObjectByName('Shoulder_L_048');
+        const upperArmL = sonicModel.getObjectByName('UpperArm_L_049');
+        const foreArmL = sonicModel.getObjectByName('ForeArm_L_050');
+        const handL = sonicModel.getObjectByName('Hand_L_051');
+
+        const shoulderR = sonicModel.getObjectByName('Shoulder_R_068');
+        const upperArmR = sonicModel.getObjectByName('UpperArm_R_069');
+        const foreArmR = sonicModel.getObjectByName('ForeArm_R_070');
+        const handR = sonicModel.getObjectByName('Hand_R_071');
+
+        const axisX = new THREE.Vector3(1, 0, 0);
+        const axisY = new THREE.Vector3(0, 1, 0);
+        const axisZ = new THREE.Vector3(0, 0, 1);
+
+        // Seat Sonic cleanly inside the cockpit bucket with knees bent forward into footwell
+        rotateBoneInWorldSpace(hips, axisX, -0.14);
+        rotateBoneInWorldSpace(thighL, axisX, -1.16);
+        rotateBoneInWorldSpace(thighR, axisX, -1.16);
+        rotateBoneInWorldSpace(thighL, axisY, 0.14);
+        rotateBoneInWorldSpace(thighR, axisY, -0.14);
+        rotateBoneInWorldSpace(calfL, axisX, 1.24);
+        rotateBoneInWorldSpace(calfR, axisX, 1.24);
+
+        const curlLeftFingers = [
+          'Index1_L_055',
+          'Middle1_L_058',
+          'Ring1_L_061',
+          'Pinky1_L_064',
+        ];
+        const curlRightFingers = [
+          'Index1_R_075',
+          'Middle1_R_078',
+          'Ring1_R_081',
+          'Pinky1_R_084',
+        ];
+        for (const fn of curlLeftFingers) {
+          rotateBoneInWorldSpace(sonicModel.getObjectByName(fn), axisZ, -0.62);
+        }
+        for (const fn of curlRightFingers) {
+          rotateBoneInWorldSpace(sonicModel.getObjectByName(fn), axisZ, 0.62);
+        }
+
+        const bindQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+        for (const bone of [
+          spine,
+          spine1,
+          neck,
+          head,
+          shoulderL,
+          upperArmL,
+          foreArmL,
+          handL,
+          shoulderR,
+          upperArmR,
+          foreArmR,
+          handR,
+        ]) {
+          if (bone) {
+            bindQuats.set(bone, bone.quaternion.clone());
+          }
+        }
+
+        sonicSkeleton = {
+          spine,
+          spine1,
+          neck,
+          head,
+          shoulderL,
+          upperArmL,
+          foreArmL,
+          handL,
+          shoulderR,
+          upperArmR,
+          foreArmR,
+          handR,
+          bindQuats,
+        };
+      },
+      undefined,
+      () => {
+        // Keep stylized Sonic fallback if offline
+      }
+    );
+
+    // Load Tails (.glb) flying alongside Sonic's Speed Star with spinning twin tails!
+    loader.load(
+      resolveAssetUrl('models/tails_sonic_the_hedgehog.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const tailsModel = gltf.scene;
+
+        // Strip embedded Sketchfab camera / LightPreset lights so scene lighting stays clean
+        const extraneous: THREE.Object3D[] = [];
+        tailsModel.traverse((obj) => {
+          if (
+            obj instanceof THREE.Light ||
+            obj instanceof THREE.Camera ||
+            obj.name === 'LightPreset' ||
+            obj.name === 'Camera'
+          ) {
+            extraneous.push(obj);
+          }
+        });
+        for (const extra of extraneous) {
+          extra.parent?.remove(extra);
+        }
+
+        tailsModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.56);
+                m.metalness = Math.min(m.metalness, 0.12);
+              }
+            }
+          }
+        });
+
+        tailsModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(tailsModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetH = 1.08;
+        const scale = size.y > 0.01 ? targetH / size.y : 1.26;
+        tailsModel.scale.setScalar(scale);
+
+        tailsModel.position.set(0, -0.52, 0.06);
+        tailsAnchor.remove(tailsFallbackGroup);
+        tailsAnchor.add(tailsModel);
+        tailsAnchor.updateMatrixWorld(true);
+
+        const hips = tailsModel.getObjectByName('Hips_090');
+        const thighL = tailsModel.getObjectByName('Thigh_L_096');
+        const calfL = tailsModel.getObjectByName('Calf_L_097');
+        const footL = tailsModel.getObjectByName('Foot_L_098');
+        const thighR = tailsModel.getObjectByName('Thigh_R_0102');
+        const calfR = tailsModel.getObjectByName('Calf_R_0103');
+        const footR = tailsModel.getObjectByName('Foot_R_0104');
+
+        const spine = tailsModel.getObjectByName('Spine_03');
+        const spine1 = tailsModel.getObjectByName('Spine1_04');
+        const neck = tailsModel.getObjectByName('Neck_05');
+        const head = tailsModel.getObjectByName('Head_06');
+        const earL = tailsModel.getObjectByName('Ear_L_09');
+        const earR = tailsModel.getObjectByName('Ear_R_046');
+
+        const shoulderL = tailsModel.getObjectByName('Shoulder_L_048');
+        const upperArmL = tailsModel.getObjectByName('UpperArm_L_049');
+        const foreArmL = tailsModel.getObjectByName('ForeArm_L_050');
+        const handL = tailsModel.getObjectByName('Hand_L_052');
+
+        const shoulderR = tailsModel.getObjectByName('Shoulder_R_069');
+        const upperArmR = tailsModel.getObjectByName('UpperArm_R_070');
+        const foreArmR = tailsModel.getObjectByName('ForeArm_R_071');
+        const handR = tailsModel.getObjectByName('Hand_R_072');
+
+        const tail1L = tailsModel.getObjectByName('Tail1_L_091');
+        const tail2L = tailsModel.getObjectByName('Tail2_L_092');
+        const tail3L = tailsModel.getObjectByName('Tail3_L_093');
+        const tail1R = tailsModel.getObjectByName('Tail1_R_0107');
+        const tail2R = tailsModel.getObjectByName('Tail2_R_0108');
+        const tail3R = tailsModel.getObjectByName('Tail3_R_0109');
+
+        const axisX = new THREE.Vector3(1, 0, 0);
+        const axisY = new THREE.Vector3(0, 1, 0);
+
+        // Pose Tails in a superhero flight posture & splay twin tails symmetrically behind his back for true 360 propeller spin!
+        rotateBoneInWorldSpace(hips, axisX, 0.24);
+        rotateBoneInWorldSpace(thighL, axisX, 0.42);
+        rotateBoneInWorldSpace(thighR, axisX, 0.28);
+        rotateBoneInWorldSpace(calfL, axisX, 0.42);
+        rotateBoneInWorldSpace(calfR, axisX, 0.34);
+
+        rotateBoneInWorldSpace(tail2L, axisX, 0.25);
+        rotateBoneInWorldSpace(tail3L, axisX, 0.28);
+        rotateBoneInWorldSpace(tail2R, axisX, 0.25);
+        rotateBoneInWorldSpace(tail3R, axisX, 0.28);
+        rotateBoneInWorldSpace(tail1L, axisX, 0.42);
+        rotateBoneInWorldSpace(tail1R, axisX, 0.42);
+        rotateBoneInWorldSpace(tail1L, axisY, -0.92);
+        rotateBoneInWorldSpace(tail1R, axisY, 0.92);
+
+        const handOrbMarker = new THREE.Object3D();
+        handOrbMarker.position.set(2.4, 0, 0);
+        if (handR) {
+          handR.add(handOrbMarker);
+        } else {
+          tailsAnchor.add(handOrbMarker);
+        }
+
+        const bindQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+        for (const bone of [
+          spine,
+          spine1,
+          neck,
+          head,
+          earL,
+          earR,
+          shoulderL,
+          upperArmL,
+          foreArmL,
+          handL,
+          shoulderR,
+          upperArmR,
+          foreArmR,
+          handR,
+          thighL,
+          calfL,
+          footL,
+          thighR,
+          calfR,
+          footR,
+          tail1L,
+          tail2L,
+          tail3L,
+          tail1R,
+          tail2R,
+          tail3R,
+        ]) {
+          if (bone) {
+            bindQuats.set(bone, bone.quaternion.clone());
+          }
+        }
+
+        tailsSkeleton = {
+          spine,
+          spine1,
+          neck,
+          head,
+          earL,
+          earR,
+          shoulderL,
+          upperArmL,
+          foreArmL,
+          handL,
+          shoulderR,
+          upperArmR,
+          foreArmR,
+          handR,
+          thighL,
+          calfL,
+          footL,
+          thighR,
+          calfR,
+          footR,
+          handOrbMarker,
+          tail1L,
+          tail2L,
+          tail3L,
+          tail1R,
+          tail2R,
+          tail3R,
+          bindQuats,
+        };
+      },
+      undefined,
+      () => {
+        // Keep stylized Tails fallback if offline
+      }
+    );
+  }
+
+  const updateDriverPose = (
+    racer: KartRacerState,
+    timeSec: number,
+    _dt: number
+  ) => {
+    const steer = THREE.MathUtils.clamp(racer.steerAngle, -1, 1);
+    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(racer.speed) / 52, 0, 1.25);
+    const idleBounce = Math.sin(timeSec * 13) * 0.02 * speedFactor;
+
+    bodyPivot.updateMatrixWorld(true);
+    _carBasisMat.extractRotation(bodyPivot.matrixWorld);
+    _carRightWorld.setFromMatrixColumn(_carBasisMat, 0).normalize();
+    _carUpWorld.setFromMatrixColumn(_carBasisMat, 1).normalize();
+    _carFwdWorld.setFromMatrixColumn(_carBasisMat, 2).normalize();
+
+    // Update Flying Tails accompanying Sonic alongside Speed Star!
+    const hoverBob = Math.sin(timeSec * 5.8) * 0.22;
+    const sideSway = Math.sin(timeSec * 2.9) * 0.26;
+    const forwardSurge = Math.cos(timeSec * 2.2) * 0.16;
+    const tailCastAlpha =
+      racer.tailsCastTimer > 0
+        ? Math.sin(
+            (1 - THREE.MathUtils.clamp(racer.tailsCastTimer / 0.72, 0, 1)) * Math.PI
+          )
+        : 0;
+    const showPowerOrb =
+      racer.tailsCastTimer > 0 || racer.heldItem === 'tails_power_volley';
+
+    tailsAnchor.position.set(
+      1.92 + sideSway - steer * 0.2,
+      1.52 + hoverBob + tailCastAlpha * 0.18,
+      -0.2 + forwardSurge + (boosting ? 0.34 : speedFactor * 0.14) + tailCastAlpha * 0.28
+    );
+    tailsAnchor.rotation.set(
+      0.22 + speedFactor * 0.22 + (boosting ? 0.16 : 0) + Math.sin(timeSec * 4.4) * 0.08,
+      -steer * 0.22 + tailCastAlpha * 0.34 + Math.sin(timeSec * 2.4) * 0.1,
+      -steer * 0.34 - Math.cos(timeSec * 2.9) * 0.16
+    );
+    tailsShadowMesh.position.set(
+      tailsAnchor.position.x,
+      0.03,
+      tailsAnchor.position.z
+    );
+    tailsShadowMesh.scale.setScalar(
+      THREE.MathUtils.clamp(1.0 - (tailsAnchor.position.y - 1.3) * 0.18, 0.55, 1.05)
+    );
+
+    const rotorSpinAngle = timeSec * (21 + speedFactor * 11 + (boosting ? 9 : 0));
+    tailsPropBlurGroup.rotation.z = -rotorSpinAngle;
+    propBlurMat.opacity = 0.04 + speedFactor * 0.05 + (boosting ? 0.06 : 0);
+    propStreakMat.opacity = 0.16 + speedFactor * 0.12 + (boosting ? 0.1 : 0);
+
+    if (tailsSkeleton) {
+      for (const [bone, bindQ] of tailsSkeleton.bindQuats.entries()) {
+        bone.quaternion.copy(bindQ);
+      }
+      tailsAnchor.updateMatrixWorld(true);
+
+      // True 360-degree game-accurate Twin-Tail Propeller spinning cleanly behind Tails's back!
+      _tailsRotorAxis
+        .copy(_carFwdWorld)
+        .multiplyScalar(-0.99)
+        .addScaledVector(_carUpWorld, 0.14)
+        .normalize();
+      rotateBoneInWorldSpace(tailsSkeleton.tail1L, _tailsRotorAxis, rotorSpinAngle);
+      rotateBoneInWorldSpace(tailsSkeleton.tail1R, _tailsRotorAxis, rotorSpinAngle);
+
+      // Lively kicking legs & shoes so Tails floats actively like Sonic Adventure / Sonic Heroes!
+      const legKick = Math.sin(timeSec * 8.4) * (0.24 + speedFactor * 0.1);
+      const kneeKick = Math.cos(timeSec * 8.4) * (0.2 + speedFactor * 0.08);
+      rotateBoneInWorldSpace(tailsSkeleton.thighL, _carRightWorld, legKick);
+      rotateBoneInWorldSpace(tailsSkeleton.thighR, _carRightWorld, -legKick);
+      rotateBoneInWorldSpace(tailsSkeleton.calfL, _carRightWorld, kneeKick);
+      rotateBoneInWorldSpace(tailsSkeleton.calfR, _carRightWorld, -kneeKick);
+      rotateBoneInWorldSpace(tailsSkeleton.footL, _carRightWorld, -kneeKick * 0.65);
+      rotateBoneInWorldSpace(tailsSkeleton.footR, _carRightWorld, kneeKick * 0.65);
+
+      // Expressive torso twist, head look-around & wind-fluttering fox ears!
+      rotateBoneInWorldSpace(
+        tailsSkeleton.spine,
+        _carRightWorld,
+        Math.sin(timeSec * 5.8) * 0.08
+      );
+      rotateBoneInWorldSpace(
+        tailsSkeleton.spine1,
+        _carUpWorld,
+        -steer * 0.2 + tailCastAlpha * 0.4 + Math.sin(timeSec * 3.2) * 0.09
+      );
+      rotateBoneInWorldSpace(
+        tailsSkeleton.head,
+        _carUpWorld,
+        -steer * 0.28 + tailCastAlpha * 0.2 + Math.sin(timeSec * 2.6) * 0.14
+      );
+      rotateBoneInWorldSpace(
+        tailsSkeleton.head,
+        _carRightWorld,
+        -0.16 - speedFactor * 0.08 + Math.cos(timeSec * 5.8) * 0.07
+      );
+      rotateBoneInWorldSpace(
+        tailsSkeleton.earL,
+        _carRightWorld,
+        Math.sin(timeSec * 14) * 0.09
+      );
+      rotateBoneInWorldSpace(
+        tailsSkeleton.earR,
+        _carRightWorld,
+        Math.cos(timeSec * 14) * 0.09
+      );
+
+      // Animated flight balancing arms (left arm waves dynamically; right arm prepares/throws Power Ring!)
+      const armWave = Math.sin(timeSec * 6.5) * 0.24;
+      rotateBoneInWorldSpace(tailsSkeleton.upperArmL, _carFwdWorld, -0.68 + armWave);
+      rotateBoneInWorldSpace(tailsSkeleton.upperArmL, _carUpWorld, 0.36 + armWave * 0.5);
+      rotateBoneInWorldSpace(tailsSkeleton.foreArmL, _carUpWorld, 0.35 + armWave * 0.6);
+
+      if (showPowerOrb) {
+        // Aim Tails's casting arm forward & launch the golden Power Ring!
+        rotateBoneInWorldSpace(tailsSkeleton.shoulderR, _carUpWorld, 0.26);
+        _tailsThrowTarget.set(
+          -0.24 - tailCastAlpha * 0.3,
+          0.14 + tailCastAlpha * 0.22,
+          0.66 + tailCastAlpha * 0.38
+        );
+        tailsAnchor.localToWorld(_tailsThrowTarget);
+        _tailsThrowPole.set(-0.65, -0.25, -0.1);
+        tailsAnchor.localToWorld(_tailsThrowPole);
+
+        if (
+          tailsSkeleton.upperArmR &&
+          tailsSkeleton.foreArmR &&
+          tailsSkeleton.handR
+        ) {
+          solveTwoBoneArmIK(
+            tailsSkeleton.upperArmR,
+            tailsSkeleton.foreArmR,
+            tailsSkeleton.handR,
+            _tailsThrowTarget,
+            _tailsThrowPole
+          );
+        }
+
+        tailsSkeleton.handOrbMarker.getWorldPosition(_tailsHandPos);
+        tailsAnchor.worldToLocal(_tailsHandPos);
+        tailsPowerOrbMount.visible = true;
+        tailsPowerOrbMount.position.copy(_tailsHandPos);
+        tailsPowerOrbMount.rotation.y = timeSec * 10;
+        tailsPowerOrbMount.rotation.x = timeSec * 4.5;
+        tailsPowerOrbMount.scale.setScalar(0.32 + tailCastAlpha * 0.14);
+      } else {
+        rotateBoneInWorldSpace(tailsSkeleton.upperArmR, _carFwdWorld, 0.68 + armWave);
+        rotateBoneInWorldSpace(tailsSkeleton.upperArmR, _carUpWorld, -0.36 + armWave * 0.5);
+        rotateBoneInWorldSpace(tailsSkeleton.foreArmR, _carUpWorld, -0.35 + armWave * 0.6);
+        tailsPowerOrbMount.visible = false;
+      }
+    } else {
+      tailsFbRotor.rotation.z = rotorSpinAngle;
+      tailsPowerOrbMount.visible = showPowerOrb;
+      if (showPowerOrb) {
+        tailsPowerOrbMount.position.set(-0.22, 0.04, 0.42 + tailCastAlpha * 0.24);
+        tailsPowerOrbMount.scale.setScalar(0.36);
+        tailsPowerOrbMount.rotation.y = timeSec * 10;
+      }
+    }
+
+    if (!sonicSkeleton) {
+      sonicHeadPivot.rotation.y = -steer * 0.28;
+      return;
+    }
+
+    for (const [bone, bindQ] of sonicSkeleton.bindQuats.entries()) {
+      bone.quaternion.copy(bindQ);
+    }
+
+    const lateralLean = steer * 0.16 + (racer.drifting ? racer.driftDir * 0.12 : 0);
+    const boostLean = boosting ? -0.1 : 0.05;
+    const hopBounce = THREE.MathUtils.clamp(-racer.hopVel * 0.012, -0.1, 0.1);
+
+    rotateBoneInWorldSpace(sonicSkeleton.spine, _carFwdWorld, lateralLean * 0.5);
+    rotateBoneInWorldSpace(
+      sonicSkeleton.spine,
+      _carRightWorld,
+      boostLean + hopBounce + idleBounce
+    );
+    rotateBoneInWorldSpace(sonicSkeleton.spine1, _carUpWorld, -steer * 0.2);
+    rotateBoneInWorldSpace(sonicSkeleton.spine1, _carFwdWorld, lateralLean * 0.4);
+
+    // Dynamic gaze into corners and boost tilt
+    rotateBoneInWorldSpace(sonicSkeleton.neck, _carUpWorld, -steer * 0.2);
+    rotateBoneInWorldSpace(sonicSkeleton.head, _carUpWorld, -steer * 0.26);
+    rotateBoneInWorldSpace(sonicSkeleton.head, _carFwdWorld, -steer * 0.07);
+    rotateBoneInWorldSpace(
+      sonicSkeleton.head,
+      _carRightWorld,
+      boosting ? 0.06 : -0.02 + idleBounce * 0.5
+    );
+
+    // Pre-drop shoulders forward/down before 2-bone IK to avoid elbow twist
+    rotateBoneInWorldSpace(sonicSkeleton.shoulderL, _carUpWorld, -0.16);
+    rotateBoneInWorldSpace(sonicSkeleton.shoulderL, _carFwdWorld, -0.14);
+    rotateBoneInWorldSpace(sonicSkeleton.shoulderR, _carUpWorld, 0.16);
+    rotateBoneInWorldSpace(sonicSkeleton.shoulderR, _carFwdWorld, 0.14);
+
+    rotateBoneInWorldSpace(sonicSkeleton.upperArmL, _carFwdWorld, -0.88);
+    rotateBoneInWorldSpace(sonicSkeleton.upperArmR, _carFwdWorld, 0.88);
+
+    sonicAnchor.updateMatrixWorld(true);
+    steeringWheel.updateMatrixWorld(true);
+    leftGripMarker.getWorldPosition(_ikTargetL);
+    rightGripMarker.getWorldPosition(_ikTargetR);
+
+    _ikPoleL.set(0.46 + steer * 0.05, -0.02, 0.02);
+    _ikPoleR.set(-0.46 + steer * 0.05, -0.02, 0.02);
+    sonicAnchor.localToWorld(_ikPoleL);
+    sonicAnchor.localToWorld(_ikPoleR);
+
+    if (sonicSkeleton.upperArmL && sonicSkeleton.foreArmL && sonicSkeleton.handL) {
+      solveTwoBoneArmIK(
+        sonicSkeleton.upperArmL,
+        sonicSkeleton.foreArmL,
+        sonicSkeleton.handL,
+        _ikTargetL,
+        _ikPoleL
+      );
+      rotateBoneInWorldSpace(sonicSkeleton.handL, _carFwdWorld, -steer * 0.24);
+    }
+
+    if (sonicSkeleton.upperArmR && sonicSkeleton.foreArmR && sonicSkeleton.handR) {
+      solveTwoBoneArmIK(
+        sonicSkeleton.upperArmR,
+        sonicSkeleton.foreArmR,
+        sonicSkeleton.handR,
+        _ikTargetR,
+        _ikPoleR
+      );
+      rotateBoneInWorldSpace(sonicSkeleton.handR, _carFwdWorld, -steer * 0.24);
+    }
+  };
+
+  // Held Item 3D Display Anchor hovering behind Speed Star wing!
+  const heldItemAnchor = new THREE.Group();
+  heldItemAnchor.position.set(0, 1.56, -2.35);
+  bodyPivot.add(heldItemAnchor);
+
+  const heldItemVisuals: Record<KartItemId, THREE.Group> = {
+    red_capsule: createProjectileMesh('red_capsule'),
+    lupus_banana: createProjectileMesh('lupus_banana'),
+    vicodin_turbo: (() => {
+      const g = new THREE.Group();
+      const bottle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.28, 0.65, 12),
+        standAccentMat
+      );
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.16, 12),
+        chromeMat
+      );
+      cap.position.y = 0.38;
+      g.add(bottle, cap);
+      return g;
+    })(),
+    steel_ball_aura: (() => {
+      const g = new THREE.Group();
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), goldMat);
+      g.add(ball);
+      return g;
+    })(),
+    big_smoke_ak47: new THREE.Group(),
+    sonic_chaos_boost: createChaosEmeraldBoostGroup(),
+    // Tails visibly holds the glowing Chaos Ring orb in his outstretched hand while flying!
+    tails_power_volley: new THREE.Group(),
+  };
+
+  (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
+    grp.visible = false;
+    heldItemAnchor.add(grp);
+  });
+
+  // Drift Spark Clusters at Speed Star rear tires
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const createSparkCluster = () => {
+    const g = new THREE.Group();
+    const s1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), sparkMat);
+    const s2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), sparkMat);
+    s2.position.set(0.22, 0.18, -0.15);
+    const s3 = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), sparkMat);
+    s3.position.set(-0.18, 0.24, -0.1);
+    g.add(s1, s2, s3);
+    g.visible = false;
+    return g;
+  };
+  const sparkLeft = createSparkCluster();
+  sparkLeft.position.set(-1.1, 0.24, -1.08);
+  const sparkRight = createSparkCluster();
+  sparkRight.position.set(1.1, 0.24, -1.08);
+  bodyPivot.add(sparkLeft, sparkRight);
+
+  const auraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.38, 0.11, 10, 36),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  auraRing.rotation.x = Math.PI / 2;
+  auraRing.position.y = 0.56;
+  auraRing.visible = false;
+  bodyPivot.add(auraRing);
+
+  return {
+    root,
+    bodyPivot,
+    shadowMesh,
+    frontLeftWheel,
+    frontRightWheel,
+    rearLeftWheel,
+    rearRightWheel,
+    steeringWheel,
+    flameLeft,
+    flameRight,
+    flameCoreLeft,
+    flameCoreRight,
+    sparkLeft,
+    sparkRight,
+    sparkMat,
+    auraRing,
+    juliaHead: sonicHeadPivot,
     houseGroup: null,
     heldItemAnchor,
     heldItemVisuals,
@@ -3366,6 +4441,39 @@ function createProjectileMesh(kind: KartProjectileState['kind']): THREE.Group {
     slugTip.rotation.x = Math.PI / 2;
     slugTip.position.set(0, 0.72, 0.68);
     g.add(tracerStreak, slugTip);
+  } else if (kind === 'tails_energy_orb') {
+    const powerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.13, 10, 26),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.78,
+        roughness: 0.14,
+        metalness: 0.92,
+      })
+    );
+    powerRing.position.y = 0.82;
+    const innerRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.045, 8, 22),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.85,
+      })
+    );
+    innerRing.position.y = 0.82;
+    const sparkCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.95,
+        roughness: 0.12,
+        metalness: 0.45,
+      })
+    );
+    sparkCore.position.y = 0.82;
+    g.add(powerRing, innerRing, sparkCore);
   } else {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.62, 1.05, 10),
@@ -3954,6 +5062,8 @@ export function buildKartWorld(
   const createDriverRig = (driverId: KartDriverId): HeroKartRig =>
     driverId === 'cj_ps2'
       ? buildCjConvertibleKart(maxAnisotropy, standAccentHex)
+      : driverId === 'sonic_md'
+      ? buildSonicSpeedStarKart(maxAnisotropy, standAccentHex)
       : buildHeroDoubleKart(maxAnisotropy, standAccentHex, hasSteelBall);
 
   // Player Kart (Julia & House OR CJ in his Green Convertible!)
@@ -4164,6 +5274,9 @@ export function buildKartWorld(
       );
       if (proj.kind === 'ak47_bullet') {
         mesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+      } else if (proj.kind === 'tails_energy_orb') {
+        mesh.rotation.y += dt * 15;
+        mesh.rotation.z += dt * 10;
       } else {
         mesh.rotation.y += dt * 11;
       }

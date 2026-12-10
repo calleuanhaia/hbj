@@ -38,6 +38,7 @@ import {
   playKartThrowSfx,
   playKartWallBumpSfx,
   playLevelUp,
+  playTailsPowerThrowSfx,
   playUiTick,
   preloadGtaKartVoices,
   startKartAudioEngine,
@@ -65,6 +66,7 @@ import {
 } from '../game/kartPhotoMode';
 import {
   createInitialKartRaceState,
+  formatKartOrdinal,
   getKartDriverDisplayName,
   getKartItemLabel,
   getKartStandings,
@@ -184,14 +186,24 @@ export function BowserKartRace3D({
   const standDef = getStandDefinition(standId);
 
   const isCjUnlocked = isArcadeMode && unlockedRetroChars.includes('cj_ps2');
-  const [selectedDriver, setSelectedDriver] = useState<'julia_house' | 'cj_ps2'>('julia_house');
+  const isSonicUnlocked = isArcadeMode && unlockedRetroChars.includes('sonic_md');
+  const [selectedDriver, setSelectedDriver] = useState<'julia_house' | 'cj_ps2' | 'sonic_md'>('julia_house');
 
-  const activePlayerDriver: 'julia_house' | 'cj_ps2' =
-    isArcadeMode && isCjUnlocked ? selectedDriver : 'julia_house';
+  const activePlayerDriver: 'julia_house' | 'cj_ps2' | 'sonic_md' =
+    !isArcadeMode
+      ? 'julia_house'
+      : selectedDriver === 'cj_ps2' && isCjUnlocked
+      ? 'cj_ps2'
+      : selectedDriver === 'sonic_md' && isSonicUnlocked
+      ? 'sonic_md'
+      : 'julia_house';
   const extraRivalDrivers: KartDriverId[] = useMemo(() => {
-    if (!isArcadeMode || !isCjUnlocked) return [];
-    return [activePlayerDriver === 'cj_ps2' ? 'julia_house' : 'cj_ps2'];
-  }, [isArcadeMode, isCjUnlocked, activePlayerDriver]);
+    if (!isArcadeMode) return [];
+    const pool: KartDriverId[] = ['julia_house'];
+    if (isCjUnlocked) pool.push('cj_ps2');
+    if (isSonicUnlocked) pool.push('sonic_md');
+    return pool.filter((d) => d !== activePlayerDriver);
+  }, [isArcadeMode, isCjUnlocked, isSonicUnlocked, activePlayerDriver]);
 
   const [hud, setHud] = useState<KartHudSnapshot>(() => {
     const init = createInitialKartRaceState(hasSteelBall, false, {
@@ -344,7 +356,9 @@ export function BowserKartRace3D({
       )} KM/H`,
       dateLabel: 'Arcade Kart GP',
       frameTheme:
-        targetRacer.driverId === 'cj_ps2' ? 'sbr_turquoise' : 'persona_crimson',
+        targetRacer.driverId === 'cj_ps2' || targetRacer.driverId === 'sonic_md'
+          ? 'sbr_turquoise'
+          : 'persona_crimson',
       sticker: 'star',
       favorite: false,
     });
@@ -757,6 +771,7 @@ export function BowserKartRace3D({
           else if (ev === 'item_pickup') playKartItemSfx();
           else if (ev === 'item_throw') playKartThrowSfx();
           else if (ev === 'ak47_fire') playKartAk47ShotSfx();
+          else if (ev === 'tails_power_throw') playTailsPowerThrowSfx();
           else if (ev === 'wall_bump') playKartWallBumpSfx();
           else if (ev === 'koopa_throw') {
             koopaAnimTimerRef.current = 0.7;
@@ -1081,7 +1096,7 @@ export function BowserKartRace3D({
                   hud.position === 1 ? 'text-[#facc15]' : 'text-[#fb7185]'
                 }`}
               >
-                {hud.position === 1 ? '1ST' : hud.position === 2 ? '2ND' : '3RD'}
+                {formatKartOrdinal(hud.position)}
                 <span className="text-sm text-[#94a3b8] ml-1">/{hud.totalRacers}</span>
               </div>
             </div>
@@ -1139,6 +1154,8 @@ export function BowserKartRace3D({
                     const dotColor =
                       r.driverId === 'cj_ps2'
                         ? '#10b981'
+                        : r.driverId === 'sonic_md'
+                        ? '#3b82f6'
                         : r.driverId === 'bowser_koopa'
                         ? '#22c55e'
                         : '#f43f5e';
@@ -1249,10 +1266,14 @@ export function BowserKartRace3D({
       {/* Pre-Race Briefing / Arcade Driver Garage Overlay */}
       {hud.stage === 'briefing' && (
         <div className="fixed inset-0 z-20 bg-[#07080d]/70 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-xl bg-[#131722]/96 border-2 border-[#f59e0b] shadow-[8px_8px_0px_#e11d48] p-6 sm:p-8 my-auto">
+          <div
+            className={`w-full ${
+              isArcadeMode ? 'max-w-3xl' : 'max-w-xl'
+            } bg-[#131722]/96 border-2 border-[#f59e0b] shadow-[8px_8px_0px_#e11d48] p-6 sm:p-8 my-auto`}
+          >
             <p className="font-mono text-xs uppercase tracking-widest text-[#38bdf8] mb-1">
               {isArcadeMode
-                ? `3D Mt. Differential Arcade GP · ${isCjUnlocked ? '3 Racers' : '2 Racers'}`
+                ? `3D Mt. Differential Arcade GP · ${2 + extraRivalDrivers.length} Racers`
                 : '3D Mt. Differential Grand Prix · 2 Karts Only'}
             </p>
             <h1 className="font-display text-4xl font-extrabold uppercase tracking-wide text-[#f8f6f0] mb-3">
@@ -1265,11 +1286,12 @@ export function BowserKartRace3D({
               <>
                 <p className="text-sm text-[#e2e8f0] leading-relaxed mb-4">
                   Each universe pulls its own signature gear from <strong className="text-[#facc15]">? Blocks</strong>! Pick{' '}
-                  <strong className="text-[#fb7185]">Julia &amp; {hasSteelBall ? 'Johnny-House' : 'House'}</strong> (House M.D. gear) or{' '}
-                  <strong className="text-[#4ade80]">CJ &amp; Big Smoke</strong> (GTA SA — CJ drives while Big Smoke opens fire with his AK-47!).
+                  <strong className="text-[#fb7185]">Julia &amp; {hasSteelBall ? 'Johnny-House' : 'House'}</strong> (House M.D. gear),{' '}
+                  <strong className="text-[#4ade80]">CJ &amp; Big Smoke</strong> (GTA SA AK-47 cover fire), or{' '}
+                  <strong className="text-[#60a5fa]">Sonic &amp; Tails</strong> (Speed Star + Chaos Emerald &amp; Tails Power Ring!).
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 text-xs font-mono">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 text-xs font-mono">
                   <button
                     type="button"
                     data-testid="kart-select-julia_house"
@@ -1336,6 +1358,47 @@ export function BowserKartRace3D({
                       {isCjUnlocked
                         ? 'GTA SA Exclusive: Big Smoke grabs his AK-47 from ? Blocks & opens fire automatically while CJ drives!'
                         : 'Unlock by picking up the GTA: San Andreas PS2 DVD in the Hospital Annex.'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="kart-select-sonic_md"
+                    disabled={!isSonicUnlocked}
+                    onClick={() => {
+                      if (!isSonicUnlocked) return;
+                      playUiTick();
+                      setSelectedDriver('sonic_md');
+                    }}
+                    className={`p-3 text-left border-2 transition-colors ${
+                      !isSonicUnlocked
+                        ? 'bg-[#0b0e14] border-[#334155] opacity-75 cursor-not-allowed'
+                        : activePlayerDriver === 'sonic_md'
+                        ? 'bg-[#0e1f3a] border-[#facc15] shadow-[4px_4px_0px_#3b82f6] cursor-pointer'
+                        : 'bg-[#0d1018] border-[#334155] hover:border-[#3b82f6] cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[#60a5fa] font-bold uppercase inline-flex items-center gap-1">
+                        {!isSonicUnlocked && <Lock className="w-3.5 h-3.5 text-[#94a3b8]" />}
+                        <span>Sonic &amp; Tails · Speed Star</span>
+                      </span>
+                      {isSonicUnlocked ? (
+                        activePlayerDriver === 'sonic_md' && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-[#facc15] text-[#0e1016] font-bold">
+                            SELECTED
+                          </span>
+                        )
+                      ) : (
+                        <span className="text-[10px] px-1.5 py-0.5 bg-[#1e293b] text-[#94a3b8] font-bold">
+                          LOCKED
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[#cbd5e1] leading-snug">
+                      {isSonicUnlocked
+                        ? 'SEGA Exclusive: Chaos Emerald turbo-boosts the Speed Star, and Power Ring makes flying Tails blast the nearest rival!'
+                        : 'Unlock by collecting the Sonic Mega Drive Cartridge in the Hospital Annex.'}
                     </div>
                   </button>
                 </div>
@@ -1415,8 +1478,10 @@ export function BowserKartRace3D({
               {hud.winner === 'player'
                 ? activePlayerDriver === 'cj_ps2'
                   ? '1st Place! Grove Street Rules!'
+                  : activePlayerDriver === 'sonic_md'
+                  ? '1st Place! Supersonic Speed Star!'
                   : '1st Place! Ambulance Intercepted!'
-                : `${hud.position === 2 ? '2nd' : '3rd'} Place! ${getKartDriverDisplayName(
+                : `${formatKartOrdinal(hud.position).toLowerCase()} Place! ${getKartDriverDisplayName(
                     hud.winnerDriverId ?? 'bowser_koopa',
                     hasSteelBall
                   )} Won!`}
@@ -1426,6 +1491,8 @@ export function BowserKartRace3D({
               {hud.winner === 'player'
                 ? activePlayerDriver === 'cj_ps2'
                   ? 'CJ & Big Smoke tore up Mt. Differential in the green lowrider while Big Smoke laid down AK-47 cover fire!'
+                  : activePlayerDriver === 'sonic_md'
+                  ? 'Sonic tore through every curve with the Chaos Emerald while Tails flew wingman blasting rivals with Power Rings!'
                   : 'Julia & House out-drifted Dr. Bowser’s ambulance and dodged Koopa Troopa’s green shells straight to the finish!'
                 : 'The rival kart crossed the checkered banner ahead—want a rematch for 1st place?'}
             </p>

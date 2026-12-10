@@ -850,6 +850,30 @@ export function playKartThrowSfx(): void {
   }
 }
 
+export function playTailsPowerThrowSfx(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const sweep = ctx.createOscillator();
+    const gain = ctx.createGain();
+    sweep.type = 'triangle';
+    sweep.frequency.setValueAtTime(420, now);
+    sweep.frequency.exponentialRampToValueAtTime(1180, now + 0.12);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    sweep.connect(gain);
+    gain.connect(ctx.destination);
+    sweep.start(now);
+    sweep.stop(now + 0.16);
+
+    playTone(1318.5, 0.07, 'sine', 0.055, 0.02);
+    playTone(1760.0, 0.09, 'sine', 0.045, 0.055);
+  } catch {
+    playTone(980, 0.1, 'triangle', 0.06);
+  }
+}
+
 export function playKartAk47ShotSfx(): void {
   const ctx = getCtx();
   if (!ctx) return;

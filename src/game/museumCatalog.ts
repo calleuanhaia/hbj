@@ -1,7 +1,12 @@
 import { resolveAssetUrl } from './assetUrl';
 import { RetroCharacterId } from './retroCharacters';
 
-export type MuseumPoseId = 'grove_stance' | 'lowrider_seat' | 'bind_tpose';
+export type MuseumPoseId =
+  | 'grove_stance'
+  | 'lowrider_seat'
+  | 'sonic_stance'
+  | 'speedstar_seat'
+  | 'bind_tpose';
 export type MuseumCameraPresetId = 'full' | 'portrait' | 'rear';
 
 export interface MuseumExhibitDef {
@@ -43,6 +48,29 @@ export const MUSEUM_EXHIBITS: MuseumExhibitDef[] = [
     poses: [
       { id: 'grove_stance', label: 'Grove Stance' },
       { id: 'lowrider_seat', label: 'Driver Pose' },
+      { id: 'bind_tpose', label: 'T-Pose' },
+    ],
+  },
+  {
+    id: 'sonic_md',
+    retroCharId: 'sonic_md',
+    accessionCode: 'ACC. 2026.02',
+    name: 'Sonic the Hedgehog',
+    subtitle: 'Sonic Unleashed · All-Stars Racing',
+    originGame: 'Green Hill · Sega Mega Drive',
+    platformLabel: 'Mega Drive Cartridge (1991)',
+    vehicleNote: 'Speed Star Roadster (Sonic & SEGA All-Stars)',
+    quote: '“Gotta go fast!”',
+    curatorialBio:
+      'Restored with cobalt quills, white buckled cuffs, and signature red power sneakers. Recovered from a Mega Drive cartridge in the Hospital Annex, Sonic hits Mt. Differential in his Speed Star roadster fueled by Chaos Emerald Turbos.',
+    provenanceNote:
+      'Full 360-degree skeletal rig with articulated quills, fingers, and cockpit driving IK kinematics.',
+    accentColor: '#3b82f6',
+    modelPath: resolveAssetUrl('models/xbox_360_-_sonic_unleashed_-_sonic_the_hedgehog.glb'),
+    targetHeight: 1.75,
+    poses: [
+      { id: 'sonic_stance', label: 'Hero Stance' },
+      { id: 'speedstar_seat', label: 'Driver Pose' },
       { id: 'bind_tpose', label: 'T-Pose' },
     ],
   },

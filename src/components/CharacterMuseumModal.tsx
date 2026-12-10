@@ -138,43 +138,12 @@ function disposeThreeScene(scene: THREE.Scene): void {
   });
 }
 
-const POSE_BONE_NAMES = [
-  'pelvis_02',
-  'leg_left_thigh_03',
-  'leg_right_thigh_07',
-  'leg_left_knee_04',
-  'leg_right_knee_08',
-  'leg_left_ankle_05',
-  'leg_right_ankle_09',
-  'spine_lower_011',
-  'spine_middle_012',
-  'spine_upper_013',
-  'head_neck_lower_014',
-  'head_neck_upper_015',
-  'arm_left_shoulder_1_038',
-  'arm_right_shoulder_1_048',
-  'arm_left_shoulder_2_039',
-  'arm_right_shoulder_2_049',
-  'arm_left_elbow_040',
-  'arm_right_elbow_050',
-  'arm_left_wrist_041',
-  'arm_right_wrist_051',
-  'arm_left_finger_1a_045',
-  'arm_left_finger_1b_046',
-  'arm_left_finger_2a_042',
-  'arm_left_finger_2b_043',
-  'arm_right_finger_1a_055',
-  'arm_right_finger_1b_056',
-  'arm_right_finger_2a_052',
-  'arm_right_finger_2b_053',
-];
-
 export function CharacterMuseumModal({
   unlockedRetroChars = [],
   onClose,
 }: CharacterMuseumModalProps) {
   const [selectedId, setSelectedId] = useState<string>(MUSEUM_EXHIBITS[0].id);
-  const [poseId, setPoseId] = useState<MuseumPoseId>('grove_stance');
+  const [poseId, setPoseId] = useState<MuseumPoseId>(MUSEUM_EXHIBITS[0].poses[0].id);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [hudCollapsed, setHudCollapsed] = useState<boolean>(false);
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>(
@@ -304,7 +273,14 @@ export function CharacterMuseumModal({
     rimLight.position.set(-2.8, 3.2, -3.2);
     scene.add(rimLight);
 
-    const accentSpot = new THREE.SpotLight(0x34d399, 3.2, 10, Math.PI / 5, 0.55, 1.4);
+    const accentSpot = new THREE.SpotLight(
+      new THREE.Color(exhibit.accentColor),
+      3.2,
+      10,
+      Math.PI / 5,
+      0.55,
+      1.4
+    );
     accentSpot.position.set(0, 4.4, 1.2);
     accentSpot.target.position.set(0, 1.2, 0);
     scene.add(accentSpot, accentSpot.target);
@@ -576,16 +552,12 @@ export function CharacterMuseumModal({
 
     // Load .glb model and store initial bind quaternions for clean pose switching
     let loadedModel: THREE.Object3D | null = null;
-    const bindQuats = new Map<string, THREE.Quaternion>();
+    const bindBones: Array<{ bone: THREE.Bone; bindQuat: THREE.Quaternion }> = [];
 
     const applyCharacterPose = (targetPose: MuseumPoseId) => {
       if (!loadedModel) return;
-      for (const boneName of POSE_BONE_NAMES) {
-        const bone = loadedModel.getObjectByName(boneName);
-        const bindQ = bindQuats.get(boneName);
-        if (bone && bindQ) {
-          bone.quaternion.copy(bindQ);
-        }
+      for (const entry of bindBones) {
+        entry.bone.quaternion.copy(entry.bindQuat);
       }
       loadedModel.updateMatrixWorld(true);
 
@@ -666,11 +638,107 @@ export function CharacterMuseumModal({
         curlFingers(-1, 'arm_left_finger_');
         curlFingers(1, 'arm_right_finger_');
         loadedModel.position.set(0, 0, -0.08);
+      } else if (targetPose === 'sonic_stance') {
+        const sHead = loadedModel.getObjectByName('Head_06');
+        const sSpine1 = loadedModel.getObjectByName('Spine1_01');
+        const sShoulderL = loadedModel.getObjectByName('Shoulder_L_048');
+        const sShoulderR = loadedModel.getObjectByName('Shoulder_R_068');
+        const sUpperArmL = loadedModel.getObjectByName('UpperArm_L_049');
+        const sUpperArmR = loadedModel.getObjectByName('UpperArm_R_069');
+        const sForeArmL = loadedModel.getObjectByName('ForeArm_L_050');
+        const sForeArmR = loadedModel.getObjectByName('ForeArm_R_070');
+        const sHandL = loadedModel.getObjectByName('Hand_L_051');
+        const sHandR = loadedModel.getObjectByName('Hand_R_071');
+        const sThighL = loadedModel.getObjectByName('Thigh_L_091');
+        const sThighR = loadedModel.getObjectByName('Thigh_R_097');
+        const sCalfL = loadedModel.getObjectByName('Calf_L_092');
+        const sCalfR = loadedModel.getObjectByName('Calf_R_098');
+
+        rotateBoneInWorldSpace(sSpine1, axisY, -0.1);
+        rotateBoneInWorldSpace(sHead, axisY, 0.14);
+        rotateBoneInWorldSpace(sHead, axisX, 0.05);
+
+        rotateBoneInWorldSpace(sShoulderL, axisZ, -0.1);
+        rotateBoneInWorldSpace(sUpperArmL, axisZ, -1.06);
+        rotateBoneInWorldSpace(sUpperArmL, axisY, 0.16);
+        rotateBoneInWorldSpace(sForeArmL, axisY, -0.48);
+        rotateBoneInWorldSpace(sHandL, axisY, -0.12);
+
+        rotateBoneInWorldSpace(sShoulderR, axisZ, 0.1);
+        rotateBoneInWorldSpace(sUpperArmR, axisZ, 1.06);
+        rotateBoneInWorldSpace(sUpperArmR, axisY, -0.16);
+        rotateBoneInWorldSpace(sForeArmR, axisY, 0.48);
+        rotateBoneInWorldSpace(sHandR, axisY, 0.12);
+
+        // Relaxed athletic stance
+        rotateBoneInWorldSpace(sThighL, axisZ, -0.06);
+        rotateBoneInWorldSpace(sThighR, axisZ, 0.06);
+        rotateBoneInWorldSpace(sCalfL, axisX, 0.08);
+        rotateBoneInWorldSpace(sCalfR, axisX, 0.08);
+
+        for (const fName of ['Index1_L_055', 'Middle1_L_058', 'Ring1_L_061', 'Pinky1_L_064']) {
+          rotateBoneInWorldSpace(loadedModel.getObjectByName(fName), axisZ, -0.45);
+        }
+        for (const fName of ['Index1_R_075', 'Middle1_R_078', 'Ring1_R_081', 'Pinky1_R_084']) {
+          rotateBoneInWorldSpace(loadedModel.getObjectByName(fName), axisZ, 0.45);
+        }
+        loadedModel.position.set(0, 0, 0);
+      } else if (targetPose === 'speedstar_seat') {
+        const sHips = loadedModel.getObjectByName('Hips_02');
+        const sSpine = loadedModel.getObjectByName('Spine_04');
+        const sSpine1 = loadedModel.getObjectByName('Spine1_01');
+        const sHead = loadedModel.getObjectByName('Head_06');
+        const sShoulderL = loadedModel.getObjectByName('Shoulder_L_048');
+        const sShoulderR = loadedModel.getObjectByName('Shoulder_R_068');
+        const sUpperArmL = loadedModel.getObjectByName('UpperArm_L_049');
+        const sUpperArmR = loadedModel.getObjectByName('UpperArm_R_069');
+        const sForeArmL = loadedModel.getObjectByName('ForeArm_L_050');
+        const sForeArmR = loadedModel.getObjectByName('ForeArm_R_070');
+        const sThighL = loadedModel.getObjectByName('Thigh_L_091');
+        const sThighR = loadedModel.getObjectByName('Thigh_R_097');
+        const sCalfL = loadedModel.getObjectByName('Calf_L_092');
+        const sCalfR = loadedModel.getObjectByName('Calf_R_098');
+        const sFootL = loadedModel.getObjectByName('Foot_L_093');
+        const sFootR = loadedModel.getObjectByName('Foot_R_099');
+
+        rotateBoneInWorldSpace(sHips, axisX, -0.1);
+        rotateBoneInWorldSpace(sThighL, axisX, -1.24);
+        rotateBoneInWorldSpace(sThighL, axisY, 0.16);
+        rotateBoneInWorldSpace(sThighR, axisX, -1.24);
+        rotateBoneInWorldSpace(sThighR, axisY, -0.16);
+        rotateBoneInWorldSpace(sCalfL, axisX, 1.32);
+        rotateBoneInWorldSpace(sCalfR, axisX, 1.32);
+        rotateBoneInWorldSpace(sFootL, axisX, 0.12);
+        rotateBoneInWorldSpace(sFootR, axisX, 0.12);
+
+        rotateBoneInWorldSpace(sSpine, axisX, 0.08);
+        rotateBoneInWorldSpace(sSpine1, axisX, 0.06);
+        rotateBoneInWorldSpace(sHead, axisX, -0.1);
+
+        rotateBoneInWorldSpace(sShoulderL, axisZ, -0.12);
+        rotateBoneInWorldSpace(sUpperArmL, axisZ, -0.82);
+        rotateBoneInWorldSpace(sUpperArmL, axisY, -0.86);
+        rotateBoneInWorldSpace(sForeArmL, axisX, -0.45);
+        rotateBoneInWorldSpace(sForeArmL, axisY, -0.32);
+
+        rotateBoneInWorldSpace(sShoulderR, axisZ, 0.12);
+        rotateBoneInWorldSpace(sUpperArmR, axisZ, 0.82);
+        rotateBoneInWorldSpace(sUpperArmR, axisY, 0.86);
+        rotateBoneInWorldSpace(sForeArmR, axisX, -0.45);
+        rotateBoneInWorldSpace(sForeArmR, axisY, 0.32);
+
+        for (const fName of ['Index1_L_055', 'Middle1_L_058', 'Ring1_L_061', 'Pinky1_L_064']) {
+          rotateBoneInWorldSpace(loadedModel.getObjectByName(fName), axisZ, -0.78);
+        }
+        for (const fName of ['Index1_R_075', 'Middle1_R_078', 'Ring1_R_081', 'Pinky1_R_084']) {
+          rotateBoneInWorldSpace(loadedModel.getObjectByName(fName), axisZ, 0.78);
+        }
+        loadedModel.position.set(0, 0, -0.08);
       } else {
         loadedModel.position.set(0, 0, 0);
       }
 
-      // Ground sneakers cleanly onto plinth top in every museum pose
+      // Ground feet/sneakers cleanly onto plinth top in every museum pose
       loadedModel.updateMatrixWorld(true);
       const b = new THREE.Box3().setFromObject(loadedModel);
       if (Number.isFinite(b.min.y)) {
@@ -694,13 +762,18 @@ export function CharacterMuseumModal({
         }
 
         const model = gltf.scene;
-        repairCjModelSkinWeights(model);
+        if (exhibit.id === 'cj_ps2') {
+          repairCjModelSkinWeights(model);
+        }
         let meshCount = 0;
         let boneCount = 0;
         let triangleCount = 0;
 
         model.traverse((obj) => {
-          if (obj instanceof THREE.Bone) boneCount += 1;
+          if (obj instanceof THREE.Bone) {
+            boneCount += 1;
+            bindBones.push({ bone: obj, bindQuat: obj.quaternion.clone() });
+          }
           if (obj instanceof THREE.Mesh) {
             meshCount += 1;
             obj.castShadow = !isSoftwareGl;
@@ -729,13 +802,6 @@ export function CharacterMuseumModal({
         const scale = size.y > 0.01 ? exhibit.targetHeight / size.y : 1.0;
         model.scale.setScalar(scale);
 
-        for (const boneName of POSE_BONE_NAMES) {
-          const bone = model.getObjectByName(boneName);
-          if (bone) {
-            bindQuats.set(boneName, bone.quaternion.clone());
-          }
-        }
-
         loadedModel = model;
         exhibitHolder.add(model);
         applyCharacterPose(poseIdRef.current);
@@ -745,10 +811,12 @@ export function CharacterMuseumModal({
           boneCount,
           triangleCount,
         });
-        setLoadStatus('ready');
         if (!isSoftwareGl) {
           renderer.compile(scene, camera);
         }
+        controls.update();
+        renderer.render(scene, camera);
+        setLoadStatus('ready');
         startOrPokeRender();
       },
       undefined,
@@ -818,7 +886,10 @@ export function CharacterMuseumModal({
       {/* Top Bar (3-zone editorial header) */}
       <header className="flex items-center justify-between gap-4 px-5 py-3.5 border-b border-[#222836] bg-[#0b0e15] shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 bg-[#10b981] text-[#080a10] flex items-center justify-center shrink-0">
+          <div
+            className="w-9 h-9 text-[#080a10] flex items-center justify-center shrink-0"
+            style={{ backgroundColor: exhibit.accentColor }}
+          >
             <Landmark className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -832,7 +903,10 @@ export function CharacterMuseumModal({
         </div>
 
         <div className="hidden sm:flex items-center gap-2 text-xs font-mono text-[#94a3b8] whitespace-nowrap">
-          <span>{MUSEUM_EXHIBITS.length} Exhibit on Display</span>
+          <span>
+            {MUSEUM_EXHIBITS.length}{' '}
+            {MUSEUM_EXHIBITS.length === 1 ? 'Exhibit' : 'Exhibits'} on Display
+          </span>
           <span aria-hidden="true">·</span>
           <span>Orbit &amp; Inspect</span>
         </div>
@@ -870,11 +944,20 @@ export function CharacterMuseumModal({
                   onClick={() => {
                     playUiTick();
                     setSelectedId(item.id);
-                    setPoseId('grove_stance');
+                    setPoseId(item.poses[0].id);
                   }}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: item.accentColor,
+                          borderColor: item.accentColor,
+                          color: '#080a10',
+                        }
+                      : undefined
+                  }
                   className={`px-3.5 py-1.5 text-xs font-mono uppercase tracking-wider border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[#10b981] text-[#080a10] border-[#10b981] font-bold'
+                      ? 'font-bold'
                       : 'bg-[#111520]/90 text-[#cbd5e1] border-[#334155] hover:border-[#94a3b8]'
                   }`}
                 >
@@ -933,9 +1016,14 @@ export function CharacterMuseumModal({
                         playUiTick();
                         setPoseId(pose.id);
                       }}
+                      style={
+                        poseId === pose.id
+                          ? { backgroundColor: exhibit.accentColor, color: '#080a10' }
+                          : undefined
+                      }
                       className={`px-2.5 py-1.5 text-[11px] font-mono uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                         poseId === pose.id
-                          ? 'bg-[#10b981] text-[#080a10] font-bold'
+                          ? 'font-bold'
                           : 'bg-[#171c29] text-[#cbd5e1] hover:text-[#f8f6f0]'
                       }`}
                     >
@@ -991,7 +1079,7 @@ export function CharacterMuseumModal({
                   type="button"
                   onClick={() => {
                     playUiTick();
-                    setPoseId('grove_stance');
+                    setPoseId(exhibit.poses[0].id);
                     setCameraPresetCallbackRef.current?.('full');
                   }}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#171c29] hover:bg-[#232b3e] text-[11px] font-mono uppercase text-[#cbd5e1] cursor-pointer whitespace-nowrap shrink-0"
@@ -1009,7 +1097,10 @@ export function CharacterMuseumModal({
           <div className="space-y-5">
             {/* Unboxed Museum Accession Metadata */}
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-[#10b981]">
+              <div
+                className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-widest"
+                style={{ color: exhibit.accentColor }}
+              >
                 <span>{exhibit.accessionCode}</span>
                 <span aria-hidden="true">·</span>
                 <span>{exhibit.platformLabel}</span>
@@ -1044,14 +1135,16 @@ export function CharacterMuseumModal({
                 <dd className="text-right text-[#f8f6f0]">{exhibit.vehicleNote}</dd>
               </div>
               <div className="py-2.5 flex items-center justify-between gap-3">
-                <dt className="font-mono uppercase text-[#94a3b8]">Disc Status</dt>
+                <dt className="font-mono uppercase text-[#94a3b8]">Unlock Status</dt>
                 <dd
                   className={`text-right font-mono font-bold ${
                     isCollected ? 'text-[#4ade80]' : 'text-[#f59e0b]'
                   }`}
                 >
                   {isCollected
-                    ? 'PS2 DVD Collected'
+                    ? exhibit.id === 'sonic_md'
+                      ? 'Cartridge Collected'
+                      : 'PS2 DVD Collected'
                     : 'Find in Hospital Annex'}
                 </dd>
               </div>
