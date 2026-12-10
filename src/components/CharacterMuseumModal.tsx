@@ -12,7 +12,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { playUiTick } from '../game/audio';
+import {
+  playSonicVoiceClipById,
+  playUiTick,
+  preloadSonicKartVoices,
+  stopSonicKartVoices,
+} from '../game/audio';
 import { repairCjModelSkinWeights } from '../game/kartScene3d';
 import {
   getMuseumExhibitById,
@@ -172,6 +177,7 @@ export function CharacterMuseumModal({
   );
 
   useEffect(() => {
+    preloadSonicKartVoices();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -182,7 +188,10 @@ export function CharacterMuseumModal({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      stopSonicKartVoices();
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -943,6 +952,11 @@ export function CharacterMuseumModal({
                   data-testid={`museum-select-${item.id}`}
                   onClick={() => {
                     playUiTick();
+                    if (item.id === 'sonic_md') {
+                      playSonicVoiceClipById('sonic_action_here_we_go');
+                    } else {
+                      stopSonicKartVoices();
+                    }
                     setSelectedId(item.id);
                     setPoseId(item.poses[0].id);
                   }}
@@ -1015,6 +1029,13 @@ export function CharacterMuseumModal({
                       onClick={() => {
                         playUiTick();
                         setPoseId(pose.id);
+                        if (exhibit.id === 'sonic_md') {
+                          playSonicVoiceClipById(
+                            pose.id === 'speedstar_seat'
+                              ? 'sonic_action_supersonic_speed'
+                              : 'sonic_action_here_we_go'
+                          );
+                        }
                       }}
                       style={
                         poseId === pose.id

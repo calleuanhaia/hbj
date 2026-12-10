@@ -7,9 +7,12 @@ import {
   playEnemyHit,
   playHeal,
   playLevelUp,
+  playSonicVoiceClipById,
   playUiTick,
   playWeaknessHit,
   preloadCheatActivatedAudio,
+  preloadSonicKartVoices,
+  stopSonicKartVoices,
 } from '../game/audio';
 import {
   activateCjKurwaCheat,
@@ -98,7 +101,11 @@ export function PokemonRetroBattle({
 
   useEffect(() => {
     preloadCheatActivatedAudio();
+    if (unlockedCharacterIds.includes('sonic_md')) {
+      preloadSonicKartVoices();
+    }
     return () => {
+      stopSonicKartVoices();
       if (pendingMoveTimerRef.current !== null) {
         window.clearTimeout(pendingMoveTimerRef.current);
       }
@@ -112,7 +119,7 @@ export function PokemonRetroBattle({
         window.clearTimeout(cheatFlashTimerRef.current);
       }
     };
-  }, []);
+  }, [unlockedCharacterIds]);
 
   // Classic Pokémon intro flash -> Capsule/Disc throw -> Enemy Turn choreography
   useEffect(() => {
@@ -128,6 +135,9 @@ export function PokemonRetroBattle({
     if (battle.phase === 'capsule_throw') {
       const timer = window.setTimeout(() => {
         playLevelUp();
+        if (battleRef.current.activeCharacterId === 'sonic_md') {
+          playSonicVoiceClipById('sonic_action_here_we_go');
+        }
         setTurnAnimPhase('idle');
         setBattle((prev) => advancePokemonIntro(prev));
       }, 850);
@@ -271,6 +281,19 @@ export function PokemonRetroBattle({
       }
       setBattle((prev) => {
         const next = executePokemonMove(prev, idx);
+        if (next.activeCharacterId === 'sonic_md') {
+          if (next.phase === 'victory') {
+            playSonicVoiceClipById('sonic_win_i_win');
+          } else if (move.id === 'sonic_chaos') {
+            playSonicVoiceClipById('sonic_action_supersonic_speed');
+          } else if (move.id === 'sonic_spindash') {
+            playSonicVoiceClipById('sonic_action_yes_woohoo');
+          } else if (move.id === 'sonic_ring') {
+            playSonicVoiceClipById('sonic_power_okie_dokie');
+          } else if (move.id === 'sonic_chili') {
+            playSonicVoiceClipById('sonic_action_sweet');
+          }
+        }
         if (next.phase === 'victory' || next.phase === 'command') {
           setTurnAnimPhase('idle');
         }

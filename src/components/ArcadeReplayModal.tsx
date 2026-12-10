@@ -22,6 +22,7 @@ export type ArcadeGameId =
 
 interface ArcadeReplayModalProps {
   unlockedRetroChars?: RetroCharacterId[];
+  isJohnnyKartUnlocked?: boolean;
   onLaunchMinigame: (
     id: ArcadeGameId,
     trackId?: RhythmTrackId,
@@ -90,7 +91,7 @@ const ARCADE_LIST: Array<{
     id: 'BOWSER_KART_CHASE',
     title: 'Mt. Differential 3D Kart',
     genre: '3D Arcade Kart GP',
-    desc: 'Race Julia & Dr. House against Dr. Bowser’s medical ambulance — plus unlockable drivers CJ & Big Smoke and Sonic & Tails (Speed Star)!',
+    desc: 'Race Julia & Dr. House against Dr. Bowser’s medical ambulance — plus unlockable drivers CJ & Big Smoke, Sonic & Tails, and Johnny & Gyro (Wheelchair + Steel Ball)!',
     accent: '#4ade80',
     icon: Flag,
   },
@@ -113,6 +114,7 @@ const TUCKER_ARCADE_STANDS: Array<{ id: StandId; label: string }> = [
 
 export function ArcadeReplayModal({
   unlockedRetroChars = [],
+  isJohnnyKartUnlocked = false,
   onLaunchMinigame,
   onClose,
 }: ArcadeReplayModalProps) {
@@ -242,6 +244,20 @@ export function ArcadeReplayModal({
                           {sonicUnlocked
                             ? 'SONIC & TAILS UNLOCKED · SPEED STAR READY'
                             : 'SONIC & TAILS LOCKED · Find Mega Drive Cartridge in Annex'}
+                        </span>
+                      </div>
+                      <div
+                        data-testid="arcade-kart-johnny-status"
+                        className={`inline-flex flex-wrap items-center gap-2 px-2.5 py-1 bg-[#141720] border font-mono text-[11px] ${
+                          isJohnnyKartUnlocked
+                            ? 'border-[#38bdf8]/70 text-[#38bdf8]'
+                            : 'border-[#64748b]/70 text-[#94a3b8]'
+                        }`}
+                      >
+                        <span className="font-bold">
+                          {isJohnnyKartUnlocked
+                            ? 'JOHNNY & GYRO UNLOCKED · STEEL BALL READY'
+                            : 'JOHNNY & GYRO LOCKED · Clear the game with the Steel Ball'}
                         </span>
                       </div>
                     </div>

@@ -111,6 +111,11 @@ import {
   loadFighterRosterUnlock,
   saveFighterRosterUnlock,
 } from './game/fighterEngine';
+import {
+  isJohnnyKartUnlockedState,
+  loadJohnnyKartUnlock,
+  saveJohnnyKartUnlock,
+} from './game/kartRaceEngine';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
 import { RhythmTrackId } from './game/ilVentoDoro';
 import {
@@ -333,6 +338,9 @@ export default function App() {
       if (u === 'none') return 'none';
       return loadFighterRosterUnlock();
     });
+  const [johnnyKartSavedUnlock, setJohnnyKartSavedUnlock] = useState<boolean>(() =>
+    loadJohnnyKartUnlock()
+  );
   const [ficNoteEntries, setFicNoteEntries] = useState<FicNoteEntry[]>(() =>
     loadFicNoteEntries()
   );
@@ -1097,6 +1105,17 @@ export default function App() {
 
   const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
   const arcadeUnlocked = unlockedEndings.length > 0;
+  const isJohnnyKartUnlocked = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get('unlock') === 'all' ||
+      (params.get('kart') === '1' &&
+        (params.get('johnny') === '1' || params.get('steelball') === '1'))
+    ) {
+      return true;
+    }
+    return isJohnnyKartUnlockedState(unlockedEndings, johnnyKartSavedUnlock);
+  }, [unlockedEndings, johnnyKartSavedUnlock]);
 
   if (shellState === 'title') {
     return (
@@ -1160,6 +1179,7 @@ export default function App() {
         {isArcadeOpen && (
           <ArcadeReplayModal
             unlockedRetroChars={persistentArcadeRetroChars}
+            isJohnnyKartUnlocked={isJohnnyKartUnlocked}
             onLaunchMinigame={handleLaunchArcadeMinigame}
             onClose={() => setIsArcadeOpen(false)}
           />
@@ -1459,6 +1479,7 @@ export default function App() {
               unlockAchievement('ending_collector');
             }
             setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
+            setJohnnyKartSavedUnlock(saveJohnnyKartUnlock(hasSteelBall));
             setFinaleSubPhase('card');
             setStage('FINALE');
           }}
@@ -1512,6 +1533,7 @@ export default function App() {
           }
           isArcadeMode={arcadeReplayStage === 'BOWSER_KART_CHASE'}
           unlockedRetroChars={persistentArcadeRetroChars}
+          isJohnnyUnlocked={isJohnnyKartUnlocked}
           onApplyReward={handleApplyReward}
           onSavePhotoToAlbum={(photo) => handleAddAlbumPhotos([photo])}
           onComplete={() => {
@@ -1720,6 +1742,7 @@ export default function App() {
               unlockAchievement('ending_collector');
             }
             setFighterUnlockTier(saveFighterRosterUnlock(hasSteelBall));
+            setJohnnyKartSavedUnlock(saveJohnnyKartUnlock(hasSteelBall));
             setFinaleSubPhase('card');
             setStage('FINALE');
           }}

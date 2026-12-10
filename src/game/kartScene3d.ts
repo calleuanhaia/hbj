@@ -1146,6 +1146,7 @@ export function buildHeroDoubleKart(
     big_smoke_ak47: createAk47FallbackGroup(),
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     tails_power_volley: createTailsChaosRingsGroup(),
+    gyro_steel_ball: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -1406,6 +1407,219 @@ function createTailsChaosRingsGroup(): THREE.Group {
   );
   g.add(powerRing, innerRim, sparkCore);
   return g;
+}
+
+function createSteelBallFallbackGroup(diameter = 0.64): THREE.Group {
+  const g = new THREE.Group();
+  const radius = diameter * 0.5;
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 18, 14),
+    new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x15803d,
+      emissiveIntensity: 0.45,
+      roughness: 0.16,
+      metalness: 0.85,
+    })
+  );
+  const spinRing = new THREE.Mesh(
+    new THREE.TorusGeometry(radius * 1.18, radius * 0.12, 8, 22),
+    new THREE.MeshBasicMaterial({
+      color: 0x86efac,
+      transparent: true,
+      opacity: 0.78,
+    })
+  );
+  spinRing.rotation.x = Math.PI / 3;
+  g.add(ball, spinRing);
+  return g;
+}
+
+function normalizeAndStripLightsFromSteelBall(
+  rawScene: THREE.Object3D,
+  diameter: number
+): THREE.Group {
+  const lights: THREE.Light[] = [];
+  rawScene.traverse((obj) => {
+    if (obj instanceof THREE.Light) {
+      lights.push(obj);
+    } else if (obj instanceof THREE.Mesh) {
+      obj.castShadow = true;
+      obj.frustumCulled = false;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.roughness = Math.min(Math.max(m.roughness, 0.14), 0.35);
+          m.metalness = Math.max(m.metalness, 0.78);
+        }
+      }
+    }
+  });
+  for (const l of lights) {
+    l.parent?.remove(l);
+  }
+
+  rawScene.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(rawScene);
+  const rawSize = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z);
+  const scale = maxDim > 0.001 ? diameter / maxDim : 1;
+  rawScene.scale.setScalar(scale);
+
+  rawScene.updateMatrixWorld(true);
+  const scaledBox = new THREE.Box3().setFromObject(rawScene);
+  const center = new THREE.Vector3();
+  scaledBox.getCenter(center);
+  rawScene.position.sub(center);
+
+  const wrapper = new THREE.Group();
+  wrapper.add(rawScene);
+  return wrapper;
+}
+
+function loadGyroSteelBallInto(
+  targetGroup: THREE.Group,
+  diameter: number,
+  isDisposed: () => boolean,
+  withAuraRing = false
+): void {
+  targetGroup.clear();
+  const fallback = createSteelBallFallbackGroup(diameter);
+  targetGroup.add(fallback);
+
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  const loader = new GLTFLoader();
+  loader.load(
+    resolveAssetUrl('models/gyro_steel_ball.glb'),
+    (gltf) => {
+      if (isDisposed()) {
+        gltf.scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+        });
+        return;
+      }
+      targetGroup.remove(fallback);
+      const ballWrap = normalizeAndStripLightsFromSteelBall(gltf.scene, diameter);
+      targetGroup.add(ballWrap);
+      if (withAuraRing) {
+        const aura = new THREE.Mesh(
+          new THREE.TorusGeometry(diameter * 0.78, diameter * 0.075, 8, 24),
+          new THREE.MeshBasicMaterial({
+            color: 0x4ade80,
+            transparent: true,
+            opacity: 0.78,
+          })
+        );
+        aura.rotation.x = Math.PI / 3;
+        targetGroup.add(aura);
+      }
+    },
+    undefined,
+    () => {
+      // Keep emerald Steel Ball fallback if offline
+    }
+  );
+}
+
+interface GyroSkeletonRig {
+  hipsCenter: THREE.Bone;
+  upperBody: THREE.Bone;
+  chest: THREE.Bone;
+  upperChest: THREE.Bone;
+  neck: THREE.Bone;
+  head: THREE.Bone;
+  leftShoulder: THREE.Bone;
+  leftElbow: THREE.Bone;
+  leftWrist: THREE.Bone;
+  rightShoulder: THREE.Bone;
+  rightElbow: THREE.Bone;
+  rightWrist: THREE.Bone;
+  leftHip: THREE.Bone;
+  leftKnee: THREE.Bone;
+  leftAnkle: THREE.Bone;
+  rightHip: THREE.Bone;
+  rightKnee: THREE.Bone;
+  rightAnkle: THREE.Bone;
+  capeRoots: THREE.Bone[];
+  capeMids: THREE.Bone[];
+  bindQuats: Map<THREE.Bone, THREE.Quaternion>;
+}
+
+function extractGyroSkeletonRig(model: THREE.Object3D): GyroSkeletonRig | null {
+  let skeletonBones: THREE.Bone[] | null = null;
+  model.traverse((obj) => {
+    if (
+      !skeletonBones &&
+      obj instanceof THREE.SkinnedMesh &&
+      obj.skeleton &&
+      obj.skeleton.bones.length >= 200
+    ) {
+      skeletonBones = obj.skeleton.bones;
+    }
+  });
+  if (!skeletonBones) return null;
+
+  const bones: THREE.Bone[] = skeletonBones;
+  const req = [2, 4, 5, 6, 7, 8, 61, 63, 65, 97, 99, 101, 188, 189, 190, 194, 195, 196];
+  if (req.some((idx) => !bones[idx])) return null;
+
+  const capeRootIds = [130, 138, 146, 154, 162, 170, 178];
+  const capeMidIds = [131, 139, 147, 155, 163, 171, 179];
+  const capeRoots = capeRootIds.map((idx) => bones[idx]).filter(Boolean);
+  const capeMids = capeMidIds.map((idx) => bones[idx]).filter(Boolean);
+
+  const trackedBones = [
+    bones[2],
+    bones[4],
+    bones[5],
+    bones[6],
+    bones[7],
+    bones[8],
+    bones[61],
+    bones[63],
+    bones[65],
+    bones[97],
+    bones[99],
+    bones[101],
+    bones[188],
+    bones[189],
+    bones[190],
+    bones[194],
+    bones[195],
+    bones[196],
+    ...capeRoots,
+    ...capeMids,
+  ];
+
+  const bindQuats = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const b of trackedBones) {
+    bindQuats.set(b, b.quaternion.clone());
+  }
+
+  return {
+    hipsCenter: bones[2],
+    upperBody: bones[4],
+    chest: bones[5],
+    upperChest: bones[6],
+    neck: bones[7],
+    head: bones[8],
+    leftShoulder: bones[61],
+    leftElbow: bones[63],
+    leftWrist: bones[65],
+    rightShoulder: bones[97],
+    rightElbow: bones[99],
+    rightWrist: bones[101],
+    leftHip: bones[188],
+    leftKnee: bones[189],
+    leftAnkle: bones[190],
+    rightHip: bones[194],
+    rightKnee: bones[195],
+    rightAnkle: bones[196],
+    capeRoots,
+    capeMids,
+    bindQuats,
+  };
 }
 
 const _ikSPos = new THREE.Vector3();
@@ -2879,6 +3093,7 @@ export function buildCjConvertibleKart(
     big_smoke_ak47: new THREE.Group(),
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     tails_power_volley: createTailsChaosRingsGroup(),
+    gyro_steel_ball: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -3887,6 +4102,7 @@ export function buildSonicSpeedStarKart(
     sonic_chaos_boost: createChaosEmeraldBoostGroup(),
     // Tails visibly holds the glowing Chaos Ring orb in his outstretched hand while flying!
     tails_power_volley: new THREE.Group(),
+    gyro_steel_ball: new THREE.Group(),
   };
 
   (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
@@ -3940,6 +4156,976 @@ export function buildSonicSpeedStarKart(
     sparkMat,
     auraRing,
     juliaHead: sonicHeadPivot,
+    houseGroup: null,
+    heldItemAnchor,
+    heldItemVisuals,
+    updateDriverPose,
+    disposeAsync: () => {
+      disposed = true;
+    },
+  };
+}
+
+// ---------- JOHNNY JOESTAR'S RACING WHEELCHAIR + REAL .GLB MODELS ----------
+
+function rigJohnnyJoestarToSkinnedMesh(
+  root: THREE.Object3D
+): BigSmokeSkeletonRig | null {
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+
+  const sourceMeshes: THREE.Mesh[] = [];
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.geometry) {
+      sourceMeshes.push(obj);
+    }
+  });
+  if (sourceMeshes.length === 0) return null;
+
+  const smoothstep01 = (edge0: number, edge1: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  };
+
+  const prepared = sourceMeshes.map((mesh) => {
+    mesh.updateMatrixWorld(true);
+    const toRoot = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+    const normalMat = new THREE.Matrix3().getNormalMatrix(toRoot);
+    const geom = mesh.geometry.clone();
+    const posAttr = geom.attributes.position as THREE.BufferAttribute;
+    const normAttr = geom.attributes.normal as THREE.BufferAttribute | undefined;
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(toRoot);
+      posAttr.setXYZ(i, v.x, v.y, v.z);
+      if (normAttr) {
+        n.fromBufferAttribute(normAttr, i).applyMatrix3(normalMat).normalize();
+        normAttr.setXYZ(i, n.x, n.y, n.z);
+      }
+    }
+    posAttr.needsUpdate = true;
+    if (normAttr) normAttr.needsUpdate = true;
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+
+    return {
+      material: mesh.material,
+      geom,
+      bbox: geom.boundingBox!,
+    };
+  });
+
+  let overallMinY = Infinity;
+  let overallMaxY = -Infinity;
+  for (const item of prepared) {
+    if (item.bbox.min.y < overallMinY) overallMinY = item.bbox.min.y;
+    if (item.bbox.max.y > overallMaxY) overallMaxY = item.bbox.max.y;
+  }
+  const meshH = Math.max(1e-3, overallMaxY - overallMinY);
+  // JoJo ASB Johnny T-pose proportions map cleanly onto 0..185.0
+  const normS = meshH / 185.0;
+
+  for (const item of prepared) {
+    const { geom, bbox } = item;
+    const posAttr = geom.attributes.position as THREE.BufferAttribute;
+    const skinIndices = new Uint16Array(posAttr.count * 4);
+    const skinWeights = new Float32Array(posAttr.count * 4);
+    const partMinNy = (bbox.min.y - overallMinY) / normS;
+    const isEyesSubmesh = partMinNy > 152 && posAttr.count < 300;
+
+    for (let i = 0; i < posAttr.count; i++) {
+      if (isEyesSubmesh) {
+        const base = i * 4;
+        skinIndices[base] = 3;
+        skinWeights[base] = 1;
+        continue;
+      }
+
+      const nx = posAttr.getX(i) / normS;
+      const ny = (posAttr.getY(i) - overallMinY) / normS;
+      const ax = Math.abs(nx);
+
+      let b0 = 0;
+      let b1 = 0;
+      let w0 = 1;
+      let w1 = 0;
+
+      if (ny >= 132 && ax > 16.5) {
+        // Horizontal T-pose arms -> chest (2), shoulder (4/7), elbow (5/8), hand (6/9)
+        const isLeft = nx > 0;
+        const sh = isLeft ? 4 : 7;
+        const el = isLeft ? 5 : 8;
+        const hd = isLeft ? 6 : 9;
+        if (ax < 22.0) {
+          const t = smoothstep01(16.5, 22.0, ax);
+          b0 = 2;
+          w0 = 1 - t;
+          b1 = sh;
+          w1 = t;
+        } else if (ax < 50.0) {
+          const t = smoothstep01(38.0, 50.0, ax);
+          b0 = sh;
+          w0 = 1 - t;
+          b1 = el;
+          w1 = t;
+        } else {
+          const t = smoothstep01(62.0, 74.0, ax);
+          b0 = el;
+          w0 = 1 - t;
+          b1 = hd;
+          w1 = t;
+        }
+      } else if (ny < 92) {
+        // Legs & riding chaps -> hips (0), thighs (10/12), knees (11/13)
+        const isLeft = nx >= 0;
+        const thigh = isLeft ? 10 : 12;
+        const knee = isLeft ? 11 : 13;
+        if (ny >= 76) {
+          const t = smoothstep01(76, 92, ny);
+          b0 = thigh;
+          w0 = 1 - t;
+          b1 = 0;
+          w1 = t;
+        } else if (ny >= 40) {
+          const t = smoothstep01(40, 56, ny);
+          b0 = knee;
+          w0 = 1 - t;
+          b1 = thigh;
+          w1 = t;
+        } else {
+          b0 = knee;
+          w0 = 1;
+        }
+      } else if (ny < 112) {
+        const t = smoothstep01(90, 112, ny);
+        b0 = 0;
+        w0 = 1 - t;
+        b1 = 1;
+        w1 = t;
+      } else if (ny < 136) {
+        const t = smoothstep01(114, 136, ny);
+        b0 = 1;
+        w0 = 1 - t;
+        b1 = 2;
+        w1 = t;
+      } else if (ny < 156) {
+        b0 = 2;
+        w0 = 1;
+      } else {
+        const t = smoothstep01(156, 162, ny);
+        b0 = 2;
+        w0 = 1 - t;
+        b1 = 3;
+        w1 = t;
+      }
+
+      const base = i * 4;
+      skinIndices[base] = b0;
+      skinIndices[base + 1] = b1;
+      skinWeights[base] = w0;
+      skinWeights[base + 1] = w1;
+    }
+
+    geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  }
+
+  // 14-bone skeleton matching Johnny's exact T-pose landmarks
+  const hips = new THREE.Bone();
+  hips.position.set(0, overallMinY + 92 * normS, 0);
+
+  const spine = new THREE.Bone();
+  spine.position.set(0, 18 * normS, 0);
+  hips.add(spine);
+
+  const chest = new THREE.Bone();
+  chest.position.set(0, 24 * normS, 0);
+  spine.add(chest);
+
+  const head = new THREE.Bone();
+  head.position.set(0, 24 * normS, 0);
+  chest.add(head);
+
+  const leftShoulder = new THREE.Bone();
+  leftShoulder.position.set(18.5 * normS, 12 * normS, 1.0 * normS);
+  chest.add(leftShoulder);
+
+  const leftElbow = new THREE.Bone();
+  leftElbow.position.set(28.5 * normS, 0, 0);
+  leftShoulder.add(leftElbow);
+
+  const leftHand = new THREE.Bone();
+  leftHand.position.set(27.0 * normS, 0, 0);
+  leftElbow.add(leftHand);
+
+  const rightShoulder = new THREE.Bone();
+  rightShoulder.position.set(-18.5 * normS, 12 * normS, 1.0 * normS);
+  chest.add(rightShoulder);
+
+  const rightElbow = new THREE.Bone();
+  rightElbow.position.set(-28.5 * normS, 0, 0);
+  rightShoulder.add(rightElbow);
+
+  const rightHand = new THREE.Bone();
+  rightHand.position.set(-27.0 * normS, 0, 0);
+  rightElbow.add(rightHand);
+
+  const leftThigh = new THREE.Bone();
+  leftThigh.position.set(8.5 * normS, -4 * normS, 2.0 * normS);
+  hips.add(leftThigh);
+
+  const leftKnee = new THREE.Bone();
+  leftKnee.position.set(0, -42 * normS, 0);
+  leftThigh.add(leftKnee);
+
+  const rightThigh = new THREE.Bone();
+  rightThigh.position.set(-8.5 * normS, -4 * normS, 2.0 * normS);
+  hips.add(rightThigh);
+
+  const rightKnee = new THREE.Bone();
+  rightKnee.position.set(0, -42 * normS, 0);
+  rightThigh.add(rightKnee);
+
+  const bones = [
+    hips,
+    spine,
+    chest,
+    head,
+    leftShoulder,
+    leftElbow,
+    leftHand,
+    rightShoulder,
+    rightElbow,
+    rightHand,
+    leftThigh,
+    leftKnee,
+    rightThigh,
+    rightKnee,
+  ];
+
+  root.clear();
+  root.add(hips);
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+  skeleton.calculateInverses();
+
+  for (const item of prepared) {
+    const skinned = new THREE.SkinnedMesh(item.geom, item.material);
+    skinned.castShadow = true;
+    skinned.frustumCulled = false;
+    skinned.normalizeSkinWeights();
+    root.add(skinned);
+    skinned.updateMatrixWorld(true);
+    skinned.bind(skeleton);
+  }
+
+  const bindQuats = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const b of bones) {
+    bindQuats.set(b, b.quaternion.clone());
+  }
+
+  return {
+    hips,
+    spine,
+    chest,
+    head,
+    leftShoulder,
+    leftElbow,
+    leftHand,
+    rightShoulder,
+    rightElbow,
+    rightHand,
+    leftThigh,
+    leftKnee,
+    rightThigh,
+    rightKnee,
+    bindQuats,
+  };
+}
+
+export function buildJohnnyWheelchairKart(
+  _maxAnisotropy: number,
+  standAccentHex: string
+): HeroKartRig {
+  const root = new THREE.Group();
+  const shadowMesh = createContactShadowMesh(1.42, 2.38);
+  shadowMesh.position.z = -0.38;
+  root.add(shadowMesh);
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const chromeMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.2,
+    metalness: 0.88,
+  });
+  const slingMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.72,
+    metalness: 0.1,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.85,
+  });
+  const standAccentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(standAccentHex),
+    emissive: new THREE.Color(standAccentHex),
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+    metalness: 0.78,
+  });
+
+  // Instant stylized wheelchair fallback while wheel_chair.glb streams in
+  const chairFallbackGroup = new THREE.Group();
+  const fbSeat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.82), slingMat);
+  fbSeat.position.set(0, 0.56, 0.02);
+  const fbBack = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.85, 0.08), slingMat);
+  fbBack.position.set(0, 1.0, -0.4);
+  for (const sx of [-0.52, 0.52]) {
+    const bigWheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.045, 8, 22),
+      tireMat
+    );
+    bigWheel.rotation.y = Math.PI / 2;
+    bigWheel.position.set(sx, 0.44, -0.14);
+    const armBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.78), chromeMat);
+    armBar.position.set(sx * 0.88, 1.02, 0.0);
+    chairFallbackGroup.add(bigWheel, armBar);
+  }
+  chairFallbackGroup.add(fbSeat, fbBack);
+  bodyPivot.add(chairFallbackGroup);
+
+  const makeDummyWheel = () => {
+    const g = new THREE.Group();
+    g.add(new THREE.Group());
+    return g;
+  };
+  const frontLeftWheel = makeDummyWheel();
+  const frontRightWheel = makeDummyWheel();
+  const rearLeftWheel = makeDummyWheel();
+  const rearRightWheel = makeDummyWheel();
+  const steeringWheel = new THREE.Group();
+  bodyPivot.add(
+    frontLeftWheel,
+    frontRightWheel,
+    rearLeftWheel,
+    rearRightWheel,
+    steeringWheel
+  );
+
+  // Wheelchair rear push-handle grip markers for Gyro's IK hands
+  const lHandleMarker = new THREE.Object3D();
+  lHandleMarker.position.set(0.36, 1.48, -0.64);
+  const rHandleMarker = new THREE.Object3D();
+  rHandleMarker.position.set(-0.36, 1.48, -0.64);
+  bodyPivot.add(lHandleMarker, rHandleMarker);
+
+  // Subtle boost flames tucked behind rear axle (for boost pads / mini-turbos)
+  const outerFlameGeo = new THREE.ConeGeometry(0.16, 0.85, 10);
+  outerFlameGeo.rotateX(-Math.PI / 2);
+  const innerFlameGeo = new THREE.ConeGeometry(0.085, 0.58, 8);
+  innerFlameGeo.rotateX(-Math.PI / 2);
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+  const flameLeft = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameRight = new THREE.Mesh(outerFlameGeo, outerFlameMat);
+  const flameCoreLeft = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  const flameCoreRight = new THREE.Mesh(innerFlameGeo, innerFlameMat);
+  flameLeft.visible = false;
+  flameRight.visible = false;
+  flameCoreLeft.visible = false;
+  flameCoreRight.visible = false;
+  flameLeft.position.set(-0.34, 0.34, -1.05);
+  flameRight.position.set(0.34, 0.34, -1.05);
+  flameCoreLeft.position.set(-0.34, 0.34, -0.95);
+  flameCoreRight.position.set(0.34, 0.34, -0.95);
+  bodyPivot.add(flameLeft, flameRight, flameCoreLeft, flameCoreRight);
+
+  // Johnny seated hip anchor on wheelchair cushion
+  const johnnyAnchor = new THREE.Group();
+  johnnyAnchor.position.set(0, 0.7, -0.04);
+  bodyPivot.add(johnnyAnchor);
+
+  const johnnyHeadPivot = new THREE.Group();
+  johnnyHeadPivot.position.set(0, 0.68, 0);
+  johnnyAnchor.add(johnnyHeadPivot);
+
+  const johnnyFallbackGroup = new THREE.Group();
+  const jShirtMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.62 });
+  const jSkinMat = new THREE.MeshStandardMaterial({ color: 0xfad2bc, roughness: 0.65 });
+  const jBeanieMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
+  const fbTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.38, 4, 10), jShirtMat);
+  fbTorso.position.set(0, 0.28, 0);
+  const fbHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), jSkinMat);
+  fbHead.position.set(0, 0.05, 0.02);
+  const fbBeanie = new THREE.Mesh(
+    new THREE.SphereGeometry(0.205, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    jBeanieMat
+  );
+  fbBeanie.position.set(0, 0.08, 0.01);
+  johnnyHeadPivot.add(fbHead, fbBeanie);
+  johnnyFallbackGroup.add(fbTorso);
+  johnnyAnchor.add(johnnyFallbackGroup);
+
+  // Gyro Zeppeli running behind Johnny and pushing the wheelchair handles
+  const gyroAnchor = new THREE.Group();
+  gyroAnchor.position.set(0, 0, -1.04);
+  bodyPivot.add(gyroAnchor);
+
+  const gyroFallbackGroup = new THREE.Group();
+  const gCoatMat = new THREE.MeshStandardMaterial({ color: 0x581c87, roughness: 0.65 });
+  const gGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.32,
+    metalness: 0.45,
+  });
+  const gPantMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 });
+  const gFbTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.44, 4, 10), gCoatMat);
+  gFbTorso.position.set(0, 1.15, 0.05);
+  gFbTorso.rotation.x = 0.24;
+  const gFbHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), jSkinMat);
+  gFbHead.position.set(0, 1.62, 0.14);
+  const gFbHat = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.09, 12), gPantMat);
+  gFbHat.position.set(0, 1.74, 0.14);
+  const gFbLegL = new THREE.Group();
+  gFbLegL.position.set(0.14, 0.85, 0);
+  const gFbShinL = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.54, 4, 8), gPantMat);
+  gFbShinL.position.y = -0.35;
+  gFbLegL.add(gFbShinL);
+  const gFbLegR = new THREE.Group();
+  gFbLegR.position.set(-0.14, 0.85, 0);
+  const gFbShinR = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.54, 4, 8), gPantMat);
+  gFbShinR.position.y = -0.35;
+  gFbLegR.add(gFbShinR);
+  const gFbArmR = new THREE.Group();
+  gFbArmR.position.set(-0.26, 1.38, 0.08);
+  const gFbArmMeshR = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.42, 4, 8), gCoatMat);
+  gFbArmMeshR.position.set(0, 0, 0.2);
+  gFbArmMeshR.rotation.x = Math.PI / 2;
+  const gFbBallR = createSteelBallFallbackGroup(0.24);
+  gFbBallR.position.set(0, 0.02, 0.46);
+  gFbBallR.visible = false;
+  gFbArmR.add(gFbArmMeshR, gFbBallR);
+  const gFbArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.42, 4, 8), gGoldMat);
+  gFbArmL.position.set(0.28, 1.38, 0.24);
+  gFbArmL.rotation.x = Math.PI / 2;
+  gyroFallbackGroup.add(
+    gFbTorso,
+    gFbHead,
+    gFbHat,
+    gFbLegL,
+    gFbLegR,
+    gFbArmL,
+    gFbArmR
+  );
+  gyroAnchor.add(gyroFallbackGroup);
+
+  const _carRightWorld = new THREE.Vector3();
+  const _carUpWorld = new THREE.Vector3();
+  const _carFwdWorld = new THREE.Vector3();
+  const _carBasisMat = new THREE.Matrix4();
+  const _gHandleLWorld = new THREE.Vector3();
+  const _gHandleRWorld = new THREE.Vector3();
+  const _gPoleLWorld = new THREE.Vector3();
+  const _gPoleRWorld = new THREE.Vector3();
+  const _gThrowTargetWorld = new THREE.Vector3();
+  const _gThrowMidWorld = new THREE.Vector3();
+
+  let johnnySkeleton: BigSmokeSkeletonRig | null = null;
+  let gyroSkeleton: GyroSkeletonRig | null = null;
+  let gyroRightHandBall: THREE.Group | null = null;
+  let gyroRunPhase = 0;
+  let disposed = false;
+
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    const loader = new GLTFLoader();
+
+    // Load wheelchair model (raw backrest is +Z, footrests -Z -> rotate Y by PI so it drives +Z)
+    loader.load(
+      resolveAssetUrl('models/wheel_chair.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const chairModel = gltf.scene;
+        chairModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.45);
+                m.metalness = Math.min(m.metalness, 0.35);
+              }
+            }
+          }
+        });
+
+        chairModel.rotation.y = Math.PI;
+        chairModel.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(chairModel);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const targetChairH = 1.68;
+        const scale = rawSize.y > 0.01 ? targetChairH / rawSize.y : 0.0367;
+        chairModel.scale.setScalar(scale);
+
+        chairModel.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(chairModel);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        chairModel.position.set(
+          -scaledCenter.x,
+          -scaledBox.min.y,
+          -scaledCenter.z
+        );
+
+        bodyPivot.remove(chairFallbackGroup);
+        bodyPivot.add(chairModel);
+      },
+      undefined,
+      () => {
+        // Keep stylized wheelchair fallback if offline
+      }
+    );
+
+    // Load Johnny Joestar (.glb), procedurally skin, and seat cleanly onto wheelchair cushion!
+    loader.load(
+      resolveAssetUrl('models/johnny_joestar.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const johnnyModel = gltf.scene;
+        johnnyModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.68);
+                m.metalness = Math.min(m.metalness, 0.1);
+              }
+            }
+          }
+        });
+
+        johnnyModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(johnnyModel);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const targetH = 2.15;
+        const scale = size.y > 0.01 ? targetH / size.y : 0.0116;
+
+        const rigged = rigJohnnyJoestarToSkinnedMesh(johnnyModel);
+        johnnyModel.scale.setScalar(scale);
+        // Align Johnny's hips bone directly with johnnyAnchor origin (on the wheelchair cushion)
+        johnnyModel.position.set(0, -box.min.y * scale - targetH * (92 / 185), 0);
+
+        johnnyAnchor.remove(johnnyFallbackGroup);
+        johnnyHeadPivot.clear();
+        johnnyAnchor.add(johnnyModel);
+        johnnyModel.updateMatrixWorld(true);
+
+        if (rigged) {
+          // Natural relaxed wheelchair sitting pose: thighs over cushion, calves resting on footrests
+          rigged.hips.rotation.x = -0.06;
+          rigged.leftThigh.rotation.set(-1.38, 0, 0.09);
+          rigged.rightThigh.rotation.set(-1.38, 0, -0.09);
+          rigged.leftKnee.rotation.set(1.16, 0, 0);
+          rigged.rightKnee.rotation.set(1.16, 0, 0);
+
+          rigged.bindQuats.set(rigged.hips, rigged.hips.quaternion.clone());
+          rigged.bindQuats.set(rigged.leftThigh, rigged.leftThigh.quaternion.clone());
+          rigged.bindQuats.set(rigged.rightThigh, rigged.rightThigh.quaternion.clone());
+          rigged.bindQuats.set(rigged.leftKnee, rigged.leftKnee.quaternion.clone());
+          rigged.bindQuats.set(rigged.rightKnee, rigged.rightKnee.quaternion.clone());
+          johnnySkeleton = rigged;
+        }
+      },
+      undefined,
+      () => {
+        // Keep stylized Johnny fallback if offline
+      }
+    );
+
+    // Load Gyro Zeppeli (.glb) sprinting behind the wheelchair and attach Steel Ball to right hand!
+    loader.load(
+      resolveAssetUrl('models/gyro_zeppeli.glb'),
+      (gltf) => {
+        if (disposed) {
+          gltf.scene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry?.dispose();
+          });
+          return;
+        }
+        const gyroModel = gltf.scene;
+        gyroModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = true;
+            obj.frustumCulled = false;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.max(m.roughness, 0.62);
+                m.metalness = Math.min(m.metalness, 0.14);
+              }
+            }
+          }
+        });
+
+        gyroModel.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(gyroModel);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const targetGyroH = 1.84;
+        const scale = rawSize.y > 0.01 ? targetGyroH / rawSize.y : 8.2;
+        gyroModel.scale.setScalar(scale);
+
+        gyroModel.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(gyroModel);
+        const center = new THREE.Vector3();
+        scaledBox.getCenter(center);
+        gyroModel.position.set(-center.x, -scaledBox.min.y, -center.z);
+
+        const extracted = extractGyroSkeletonRig(gyroModel);
+        gyroAnchor.remove(gyroFallbackGroup);
+        gyroAnchor.add(gyroModel);
+        gyroModel.updateMatrixWorld(true);
+
+        if (extracted) {
+          gyroSkeleton = extracted;
+          const handBall = new THREE.Group();
+          handBall.visible = false;
+          // Compensate for gyroModel's scaled node hierarchy so hand-held ball measures ~0.24m world diameter
+          const handWorldSize = 0.24 / Math.max(scale * 0.01, 0.05);
+          loadGyroSteelBallInto(handBall, handWorldSize, () => disposed, false);
+          handBall.position.set(0, -handWorldSize * 0.35, 0);
+          extracted.rightWrist.add(handBall);
+          gyroRightHandBall = handBall;
+        }
+      },
+      undefined,
+      () => {
+        // Keep stylized Gyro running fallback if offline
+      }
+    );
+  }
+
+  const smoothstep01 = (t: number) => {
+    const x = THREE.MathUtils.clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+
+  const updateDriverPose = (
+    racer: KartRacerState,
+    timeSec: number,
+    dt: number
+  ) => {
+    const steer = THREE.MathUtils.clamp(racer.steerAngle, -1, 1);
+    const boosting = racer.boostTimer > 0 || racer.starAuraTimer > 0;
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(racer.speed) / 48, 0, 1.25);
+    const idleBounce = Math.sin(timeSec * 14) * 0.02 * speedFactor;
+
+    bodyPivot.updateMatrixWorld(true);
+    _carBasisMat.extractRotation(bodyPivot.matrixWorld);
+    _carRightWorld.setFromMatrixColumn(_carBasisMat, 0).normalize();
+    _carUpWorld.setFromMatrixColumn(_carBasisMat, 1).normalize();
+    _carFwdWorld.setFromMatrixColumn(_carBasisMat, 2).normalize();
+
+    // Update Johnny Joestar seated pose (riding relaxed/braced while Gyro pushes!)
+    if (!johnnySkeleton) {
+      johnnyHeadPivot.rotation.y = -steer * 0.28;
+    } else {
+      for (const [bone, bindQ] of johnnySkeleton.bindQuats.entries()) {
+        bone.quaternion.copy(bindQ);
+      }
+
+      const lateralLean = steer * 0.16 + (racer.drifting ? racer.driftDir * 0.12 : 0);
+      const boostLean = boosting ? 0.12 : speedFactor * 0.05;
+      const hopBounce = THREE.MathUtils.clamp(-racer.hopVel * 0.012, -0.1, 0.1);
+
+      rotateBoneInWorldSpace(johnnySkeleton.spine, _carFwdWorld, lateralLean * 0.55);
+      rotateBoneInWorldSpace(
+        johnnySkeleton.spine,
+        _carRightWorld,
+        boostLean + hopBounce + idleBounce
+      );
+      rotateBoneInWorldSpace(johnnySkeleton.chest, _carUpWorld, -steer * 0.16);
+      rotateBoneInWorldSpace(johnnySkeleton.chest, _carFwdWorld, lateralLean * 0.4);
+
+      rotateBoneInWorldSpace(johnnySkeleton.head, _carUpWorld, -steer * 0.28);
+      rotateBoneInWorldSpace(johnnySkeleton.head, _carFwdWorld, -steer * 0.08);
+      rotateBoneInWorldSpace(
+        johnnySkeleton.head,
+        _carRightWorld,
+        -0.04 + idleBounce * 0.5
+      );
+
+      // Johnny rests his hands neatly forward on his lap inside the wheelchair armrests while Gyro sprints!
+      const swayL = Math.sin(timeSec * 4.2) * 0.025 * speedFactor;
+      rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carFwdWorld, -1.42);
+      rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carRightWorld, -0.32 + swayL);
+      rotateBoneInWorldSpace(johnnySkeleton.leftShoulder, _carUpWorld, -0.14);
+      rotateBoneInWorldSpace(johnnySkeleton.leftElbow, _carRightWorld, -0.82);
+      rotateBoneInWorldSpace(johnnySkeleton.leftElbow, _carUpWorld, -0.48);
+
+      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carFwdWorld, 1.42);
+      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carRightWorld, -0.32 - swayL);
+      rotateBoneInWorldSpace(johnnySkeleton.rightShoulder, _carUpWorld, 0.14);
+      rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carRightWorld, -0.82);
+      rotateBoneInWorldSpace(johnnySkeleton.rightElbow, _carUpWorld, 0.48);
+    }
+
+    // Update Gyro Zeppeli sprinting & one-arm Steel Ball throw!
+    const isMoving = speedFactor > 0.04;
+    if (isMoving) {
+      gyroRunPhase += dt * (5.2 + speedFactor * 9.8);
+    }
+    const runAmp = isMoving ? THREE.MathUtils.clamp(0.32 + speedFactor * 0.72, 0.32, 1.05) : 0;
+    const strideSin = Math.sin(gyroRunPhase);
+    const strideCos = Math.cos(gyroRunPhase);
+    const runBounce = isMoving ? Math.abs(strideSin) * 0.085 * runAmp : 0;
+    const isThrowing = racer.gyroThrowTimer > 0;
+    const throwT = isThrowing
+      ? THREE.MathUtils.clamp(1 - racer.gyroThrowTimer / 0.85, 0, 1)
+      : 0;
+
+    gyroAnchor.position.set(0, runBounce, -1.04);
+
+    if (!gyroSkeleton) {
+      gFbLegL.rotation.x = -strideSin * 0.65 * runAmp;
+      gFbLegR.rotation.x = strideSin * 0.65 * runAmp;
+      if (isThrowing) {
+        const lift = throwT < 0.35 ? throwT / 0.35 : 1 - (throwT - 0.35) / 0.65;
+        gFbArmR.rotation.x = -lift * 1.45;
+        gFbBallR.visible = throwT < 0.42;
+        gFbBallR.rotation.y += dt * 24;
+      } else {
+        gFbArmR.rotation.x = 0;
+        gFbBallR.visible = false;
+      }
+      return;
+    }
+
+    for (const [bone, bindQ] of gyroSkeleton.bindQuats.entries()) {
+      bone.quaternion.copy(bindQ);
+    }
+
+    // Athletic forward push lean + cornering tilt
+    const forwardLean = 0.16 + 0.19 * runAmp;
+    const lateralLeanG = steer * 0.12 + (racer.drifting ? racer.driftDir * 0.1 : 0);
+
+    let throwTorsoTwist = 0;
+    if (isThrowing) {
+      if (throwT < 0.28) {
+        throwTorsoTwist = -0.26 * smoothstep01(throwT / 0.28);
+      } else if (throwT < 0.58) {
+        throwTorsoTwist = THREE.MathUtils.lerp(
+          -0.26,
+          0.3,
+          smoothstep01((throwT - 0.28) / 0.3)
+        );
+      } else {
+        throwTorsoTwist = THREE.MathUtils.lerp(
+          0.3,
+          0,
+          smoothstep01((throwT - 0.58) / 0.42)
+        );
+      }
+    }
+
+    rotateBoneInWorldSpace(gyroSkeleton.upperBody, _carRightWorld, forwardLean);
+    rotateBoneInWorldSpace(gyroSkeleton.upperBody, _carFwdWorld, lateralLeanG * 0.5);
+    rotateBoneInWorldSpace(gyroSkeleton.chest, _carUpWorld, -steer * 0.12 + throwTorsoTwist * 0.45);
+    rotateBoneInWorldSpace(gyroSkeleton.upperChest, _carUpWorld, throwTorsoTwist * 0.55);
+
+    // Counter-tilt Gyro's neck/head so he eyes the track ahead while leaning into sprint
+    rotateBoneInWorldSpace(gyroSkeleton.neck, _carRightWorld, -forwardLean * 0.35);
+    rotateBoneInWorldSpace(gyroSkeleton.head, _carRightWorld, -forwardLean * 0.45);
+    rotateBoneInWorldSpace(gyroSkeleton.head, _carUpWorld, -steer * 0.26 - throwTorsoTwist * 0.35);
+
+    // Running legs (negative = swing forward, positive knee = bend back)
+    const lHipAngle = -strideSin * 0.68 * runAmp;
+    const lKneeAngle =
+      (0.16 + 0.58 * (0.5 + 0.5 * strideCos) + Math.max(0, -strideSin) * 0.55) * runAmp +
+      0.08;
+    const lAnkleAngle = (-lKneeAngle * 0.42 + strideSin * 0.22) * runAmp;
+
+    const rHipAngle = strideSin * 0.68 * runAmp;
+    const rKneeAngle =
+      (0.16 + 0.58 * (0.5 - 0.5 * strideCos) + Math.max(0, strideSin) * 0.55) * runAmp +
+      0.08;
+    const rAnkleAngle = (-rKneeAngle * 0.42 - strideSin * 0.22) * runAmp;
+
+    rotateBoneInWorldSpace(gyroSkeleton.leftHip, _carRightWorld, lHipAngle);
+    rotateBoneInWorldSpace(gyroSkeleton.leftKnee, _carRightWorld, lKneeAngle);
+    rotateBoneInWorldSpace(gyroSkeleton.leftAnkle, _carRightWorld, lAnkleAngle);
+
+    rotateBoneInWorldSpace(gyroSkeleton.rightHip, _carRightWorld, rHipAngle);
+    rotateBoneInWorldSpace(gyroSkeleton.rightKnee, _carRightWorld, rKneeAngle);
+    rotateBoneInWorldSpace(gyroSkeleton.rightAnkle, _carRightWorld, rAnkleAngle);
+
+    // Cape trails behind at speed with lively wave!
+    const capeLift = 0.15 + speedFactor * 0.42;
+    for (let i = 0; i < gyroSkeleton.capeRoots.length; i++) {
+      const wave = Math.sin(timeSec * 12 + i * 0.9) * (0.06 + 0.08 * speedFactor);
+      rotateBoneInWorldSpace(gyroSkeleton.capeRoots[i], _carRightWorld, capeLift + wave);
+      if (gyroSkeleton.capeMids[i]) {
+        rotateBoneInWorldSpace(
+          gyroSkeleton.capeMids[i],
+          _carRightWorld,
+          0.12 + wave * 1.4
+        );
+      }
+    }
+
+    // Two-bone arm IK: Left hand keeps gripping/pushing the wheelchair handle;
+    // Right hand pushes handle normally, OR lifts & whips one-handed Steel Ball throw then returns!
+    gyroAnchor.updateMatrixWorld(true);
+    lHandleMarker.getWorldPosition(_gHandleLWorld);
+    rHandleMarker.getWorldPosition(_gHandleRWorld);
+
+    _gPoleLWorld.set(0.75, 1.05, -1.25);
+    bodyPivot.localToWorld(_gPoleLWorld);
+
+    solveTwoBoneArmIK(
+      gyroSkeleton.leftShoulder,
+      gyroSkeleton.leftElbow,
+      gyroSkeleton.leftWrist,
+      _gHandleLWorld,
+      _gPoleLWorld
+    );
+
+    if (isThrowing) {
+      _gThrowMidWorld.set(-0.48, 1.96, -1.08);
+      bodyPivot.localToWorld(_gThrowMidWorld);
+      _gThrowTargetWorld.set(-0.34, 1.84, -0.44);
+      bodyPivot.localToWorld(_gThrowTargetWorld);
+      _gPoleRWorld.set(-0.92, 1.44, -1.35);
+      bodyPivot.localToWorld(_gPoleRWorld);
+
+      if (throwT < 0.28) {
+        const k = smoothstep01(throwT / 0.28);
+        _gHandleRWorld.lerp(_gThrowMidWorld, k);
+      } else if (throwT < 0.58) {
+        const k = smoothstep01((throwT - 0.28) / 0.3);
+        _gHandleRWorld.copy(_gThrowMidWorld).lerp(_gThrowTargetWorld, k);
+      } else {
+        const k = smoothstep01((throwT - 0.58) / 0.42);
+        _gHandleRWorld.copy(_gThrowTargetWorld).lerp(_gHandleRWorld, k);
+      }
+
+      if (gyroRightHandBall) {
+        gyroRightHandBall.visible = throwT < 0.42;
+        if (gyroRightHandBall.visible) {
+          gyroRightHandBall.rotation.y += dt * 26;
+          gyroRightHandBall.rotation.x += dt * 16;
+        }
+      }
+    } else {
+      _gPoleRWorld.set(-0.75, 1.05, -1.25);
+      bodyPivot.localToWorld(_gPoleRWorld);
+      if (gyroRightHandBall) {
+        gyroRightHandBall.visible = false;
+      }
+    }
+
+    solveTwoBoneArmIK(
+      gyroSkeleton.rightShoulder,
+      gyroSkeleton.rightElbow,
+      gyroSkeleton.rightWrist,
+      _gHandleRWorld,
+      _gPoleRWorld
+    );
+  };
+
+  // Held Item 3D Display Anchor hovering right above Gyro's shoulder/hand
+  const heldItemAnchor = new THREE.Group();
+  heldItemAnchor.position.set(-0.38, 1.98, -1.08);
+  bodyPivot.add(heldItemAnchor);
+
+  const heldSteelBallGroup = new THREE.Group();
+  loadGyroSteelBallInto(heldSteelBallGroup, 0.56, () => disposed, true);
+
+  const heldItemVisuals: Record<KartItemId, THREE.Group> = {
+    red_capsule: new THREE.Group(),
+    lupus_banana: new THREE.Group(),
+    vicodin_turbo: new THREE.Group(),
+    steel_ball_aura: new THREE.Group(),
+    big_smoke_ak47: new THREE.Group(),
+    sonic_chaos_boost: new THREE.Group(),
+    tails_power_volley: new THREE.Group(),
+    gyro_steel_ball: heldSteelBallGroup,
+  };
+
+  (Object.values(heldItemVisuals) as THREE.Group[]).forEach((grp) => {
+    grp.visible = false;
+    heldItemAnchor.add(grp);
+  });
+
+  // Drift Spark Clusters at wheelchair rear tires
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const createSparkCluster = () => {
+    const g = new THREE.Group();
+    const s1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), sparkMat);
+    const s2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), sparkMat);
+    s2.position.set(0.16, 0.14, -0.1);
+    g.add(s1, s2);
+    g.visible = false;
+    return g;
+  };
+  const sparkLeft = createSparkCluster();
+  sparkLeft.position.set(-0.56, 0.18, -0.52);
+  const sparkRight = createSparkCluster();
+  sparkRight.position.set(0.56, 0.18, -0.52);
+  bodyPivot.add(sparkLeft, sparkRight);
+
+  const auraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.35, 0.08, 10, 32),
+    standAccentMat
+  );
+  auraRing.rotation.x = Math.PI / 2;
+  auraRing.position.y = 0.45;
+  auraRing.visible = false;
+  bodyPivot.add(auraRing);
+
+  return {
+    root,
+    bodyPivot,
+    shadowMesh,
+    frontLeftWheel,
+    frontRightWheel,
+    rearLeftWheel,
+    rearRightWheel,
+    steeringWheel,
+    flameLeft,
+    flameRight,
+    flameCoreLeft,
+    flameCoreRight,
+    sparkLeft,
+    sparkRight,
+    sparkMat,
+    auraRing,
+    juliaHead: johnnyHeadPivot,
     houseGroup: null,
     heldItemAnchor,
     heldItemVisuals,
@@ -4373,7 +5559,10 @@ export function buildBowserAmbulanceKart(
 
 // ---------- PROJECTILES ----------
 
-function createProjectileMesh(kind: KartProjectileState['kind']): THREE.Group {
+function createProjectileMesh(
+  kind: KartProjectileState['kind'],
+  steelBallTemplate?: THREE.Group | null
+): THREE.Group {
   const g = new THREE.Group();
   if (kind === 'koopa_green_shell') {
     const shell = new THREE.Mesh(
@@ -4474,6 +5663,22 @@ function createProjectileMesh(kind: KartProjectileState['kind']): THREE.Group {
     );
     sparkCore.position.y = 0.82;
     g.add(powerRing, innerRing, sparkCore);
+  } else if (kind === 'gyro_steel_ball') {
+    const ball = steelBallTemplate
+      ? steelBallTemplate.clone()
+      : createSteelBallFallbackGroup(0.92);
+    ball.position.y = 0.76;
+    const spinAura = new THREE.Mesh(
+      new THREE.TorusGeometry(0.76, 0.075, 8, 26),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.82,
+      })
+    );
+    spinAura.rotation.x = Math.PI / 3;
+    spinAura.position.y = 0.76;
+    g.add(ball, spinAura);
   } else {
     const cone = new THREE.Mesh(
       new THREE.ConeGeometry(0.62, 1.05, 10),
@@ -5064,6 +6269,8 @@ export function buildKartWorld(
       ? buildCjConvertibleKart(maxAnisotropy, standAccentHex)
       : driverId === 'sonic_md'
       ? buildSonicSpeedStarKart(maxAnisotropy, standAccentHex)
+      : driverId === 'johnny_sbr'
+      ? buildJohnnyWheelchairKart(maxAnisotropy, standAccentHex)
       : buildHeroDoubleKart(maxAnisotropy, standAccentHex, hasSteelBall);
 
   // Player Kart (Julia & House OR CJ in his Green Convertible!)
@@ -5085,6 +6292,19 @@ export function buildKartWorld(
   const projectileGroup = new THREE.Group();
   scene.add(projectileGroup);
   const projectileMeshes = new Map<number, THREE.Group>();
+  let steelBallTemplate: THREE.Group | null = null;
+  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
+    new GLTFLoader().load(
+      resolveAssetUrl('models/gyro_steel_ball.glb'),
+      (gltf) => {
+        steelBallTemplate = normalizeAndStripLightsFromSteelBall(gltf.scene, 0.92);
+      },
+      undefined,
+      () => {
+        // Fallback procedural Steel Ball used if offline
+      }
+    );
+  }
 
   const updateStandardRig = (
     rig: HeroKartRig,
@@ -5262,7 +6482,7 @@ export function buildKartWorld(
       activeIds.add(proj.id);
       let mesh = projectileMeshes.get(proj.id);
       if (!mesh) {
-        mesh = createProjectileMesh(proj.kind);
+        mesh = createProjectileMesh(proj.kind, steelBallTemplate);
         projectileGroup.add(mesh);
         projectileMeshes.set(proj.id, mesh);
       }
@@ -5277,6 +6497,9 @@ export function buildKartWorld(
       } else if (proj.kind === 'tails_energy_orb') {
         mesh.rotation.y += dt * 15;
         mesh.rotation.z += dt * 10;
+      } else if (proj.kind === 'gyro_steel_ball') {
+        mesh.rotation.y += dt * 24;
+        mesh.rotation.x += dt * 15;
       } else {
         mesh.rotation.y += dt * 11;
       }

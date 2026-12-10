@@ -8,13 +8,20 @@ import {
   getKartItemLabel,
   getKartStandings,
   HOUSE_MD_KART_ITEMS,
+  isJohnnyKartUnlockedState,
   isKartItemAllowedForDriver,
+  JOHNNY_KART_UNLOCK_STORAGE_KEY,
   KART_TOTAL_LAPS,
+  loadJohnnyKartUnlock,
   normalizeAngle,
+  pickGyroSteelBallTarget,
   placeKartAtSpline,
   rollKartItemForDriver,
   sampleTrackAt,
+  saveJohnnyKartUnlock,
+  SBR_JOHNNY_KART_ITEMS,
   SONIC_SEGA_KART_ITEMS,
+  STEEL_BALL_UNLOCK_ENDINGS,
   stepKartRace,
   TRACK_DATA,
 } from './kartRaceEngine';
@@ -448,6 +455,219 @@ test('Sonic & Tails Speed Star: Chaos Emerald only boosts car, Power Ring waits 
   assert.ok(sawHitBanner?.startsWith('TAILS POWER RING HIT '));
 });
 
+test('Sonic & Tails emit voice events for Chaos Emerald boost, Power Ring hit, bump, shell crash, and win', () => {
+  // Player Sonic: Chaos Emerald, Power Ring hit, and finish-line win
+  const asSonic = createInitialKartRaceState(false, true, {
+    playerDriver: 'sonic_md',
+    extraRivalDrivers: ['julia_house', 'cj_ps2'],
+  });
+  placeKartAtSpline(asSonic.player, 0.25, 0);
+  placeKartAtSpline(asSonic.bowser, 0.27, 0);
+  asSonic.player.heldItem = 'sonic_chaos_boost';
+  stepKartRace(
+    asSonic,
+    { ...IDLE_INPUT, accelerate: true, useItem: true },
+    0.05,
+    true
+  );
+  assert.ok(asSonic.events.includes('sonic_emerald_boost'));
 
+  // Power Ring hit emits sonic_power_hit
+  asSonic.player.heldItem = 'tails_power_volley';
+  let sawPowerHit = false;
+  for (let i = 0; i < 30; i++) {
+    stepKartRace(
+      asSonic,
+      { ...IDLE_INPUT, accelerate: true, useItem: i === 0 },
+      0.05,
+      true
+    );
+    if (asSonic.events.includes('sonic_power_hit')) {
+      sawPowerHit = true;
+      break;
+    }
+  }
+  assert.equal(sawPowerHit, true);
 
+  // Finish-line 1st place emits sonic_win alongside finish_win
+  placeKartAtSpline(asSonic.player, KART_TOTAL_LAPS - 0.001, 0);
+  asSonic.player.speed = 65;
+  asSonic.player.vx = Math.sin(asSonic.player.yaw) * 65;
+  asSonic.player.vz = Math.cos(asSonic.player.yaw) * 65;
+  placeKartAtSpline(asSonic.bowser, KART_TOTAL_LAPS - 0.2, 0);
+  stepKartRace(asSonic, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  assert.ok(asSonic.events.includes('finish_win'));
+  assert.ok(asSonic.events.includes('sonic_win'));
 
+  // NPC Sonic: side bump emits sonic_bump and shell crash emits sonic_crash_scream
+  const asCj = createInitialKartRaceState(false, true, {
+    playerDriver: 'cj_ps2',
+    extraRivalDrivers: ['sonic_md'],
+  });
+  const npcSonic = asCj.rivals.find((r) => r.driverId === 'sonic_md')!;
+  assert.ok(npcSonic);
+  placeKartAtSpline(asCj.player, 0.2, 0);
+  placeKartAtSpline(npcSonic, 0.201, 0.6);
+  stepKartRace(asCj, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(asCj.events.includes('sonic_bump'));
+
+  asCj.projectiles.push({
+    id: 901,
+    kind: 'koopa_green_shell',
+    owner: 'bowser',
+    s: npcSonic.s,
+    lateral: npcSonic.lateral,
+    speedS: 0,
+    lateralVel: 0,
+    ttl: 2,
+  });
+  stepKartRace(asCj, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(asCj.events.includes('sonic_crash_scream'));
+  assert.ok(npcSonic.spinoutTimer > 0);
+});
+
+test('Johnny & Gyro unlock with Steel Ball endings, sprint behind wheelchair, and throw Steel Ball ahead or behind in 1st', () => {
+  assert.equal(getKartDriverGenre('johnny_sbr'), 'sbr_johnny');
+  assert.equal(getKartDriverDisplayName('johnny_sbr'), 'Johnny & Gyro');
+
+  // Unlock condition: false with unrelated endings, true with Steel Ball endings or saved storage flag
+  assert.equal(isJohnnyKartUnlockedState([], false), false);
+  assert.equal(isJohnnyKartUnlockedState(['perfect_diagnosis', 'lupus_discharge'], false), false);
+  for (const ending of STEEL_BALL_UNLOCK_ENDINGS) {
+    assert.equal(isJohnnyKartUnlockedState([ending], false), true);
+  }
+  assert.equal(isJohnnyKartUnlockedState([], true), true);
+
+  // Storage round-trip check
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    },
+  };
+  try {
+    assert.equal(loadJohnnyKartUnlock(), false);
+    assert.equal(saveJohnnyKartUnlock(false), false);
+    assert.equal(store.get(JOHNNY_KART_UNLOCK_STORAGE_KEY), undefined);
+    assert.equal(saveJohnnyKartUnlock(true), true);
+    assert.equal(store.get(JOHNNY_KART_UNLOCK_STORAGE_KEY), 'unlocked');
+    assert.equal(loadJohnnyKartUnlock(), true);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+
+  // Strict genre isolation: Johnny & Gyro only roll Steel Ball
+  const state = createInitialKartRaceState(true, true, {
+    playerDriver: 'johnny_sbr',
+    extraRivalDrivers: ['julia_house', 'cj_ps2', 'sonic_md'],
+  });
+  assert.equal(state.playerDriver, 'johnny_sbr');
+  assert.equal(state.player.gyroThrowTimer, 0);
+  assert.deepEqual(
+    [state.player.driverId, ...state.rivals.map((r) => r.driverId)],
+    ['johnny_sbr', 'bowser_koopa', 'julia_house', 'cj_ps2', 'sonic_md']
+  );
+
+  assert.deepEqual([...SBR_JOHNNY_KART_ITEMS], ['gyro_steel_ball']);
+  assert.equal(getKartItemLabel('gyro_steel_ball'), 'Steel Ball');
+  for (let i = 0; i < 12; i++) {
+    assert.equal(rollKartItemForDriver('johnny_sbr', i % 2 === 0, true, i * 0.19), 'gyro_steel_ball');
+  }
+  assert.equal(isKartItemAllowedForDriver('johnny_sbr', 'gyro_steel_ball'), true);
+  for (const item of [...HOUSE_MD_KART_ITEMS, ...SONIC_SEGA_KART_ITEMS, 'big_smoke_ak47'] as const) {
+    assert.equal(isKartItemAllowedForDriver('johnny_sbr', item), false);
+    assert.equal(isKartItemAllowedForDriver('julia_house', 'gyro_steel_ball'), false);
+    assert.equal(isKartItemAllowedForDriver('sonic_md', 'gyro_steel_ball'), false);
+    assert.equal(isKartItemAllowedForDriver('cj_ps2', 'gyro_steel_ball'), false);
+  }
+
+  // Driving through a ? box grants Steel Ball without auto-firing
+  placeKartAtSpline(state.player, 0.2, 0);
+  const box = state.itemBoxes[0];
+  box.respawnTimer = 0;
+  box.s = state.player.s;
+  box.lateral = state.player.lateral;
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  assert.equal(state.player.heldItem, 'gyro_steel_ball');
+  assert.equal(state.projectiles.length, 0);
+  assert.ok(state.events.includes('item_pickup'));
+
+  // Place rivals ahead (0.26, 0.38) and behind (0.12): Steel Ball targets the first rival ahead!
+  placeKartAtSpline(state.rivals[0], 0.38, -2); // bowser
+  placeKartAtSpline(state.rivals[1], 0.26, 3);  // first ahead
+  placeKartAtSpline(state.rivals[2], 0.12, 0);  // behind
+  placeKartAtSpline(state.rivals[3], 0.14, 1);  // behind
+  const firstAhead = pickGyroSteelBallTarget(state.player, state.rivals);
+  assert.equal(firstAhead.target?.id, state.rivals[1].id);
+  assert.equal(firstAhead.direction, 1);
+
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true, useItem: true }, 0.05, true);
+  assert.equal(state.player.heldItem, null);
+  assert.ok(state.player.gyroThrowTimer > 0.7);
+  assert.ok(state.events.includes('gyro_throw'));
+  assert.equal(state.bannerText, 'GYRO: STEEL BALL THROW!');
+  const fwdBall = state.projectiles.find((pr) => pr.kind === 'gyro_steel_ball');
+  assert.ok(fwdBall);
+  assert.equal(fwdBall.targetId, state.rivals[1].id);
+  assert.ok(fwdBall.speedS > 0);
+
+  // Step simulation until Steel Ball hits that rival ahead
+  for (let i = 0; i < 40 && state.projectiles.some((pr) => pr.kind === 'gyro_steel_ball'); i++) {
+    stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  }
+  assert.ok(state.rivals[1].spinoutTimer > 0);
+
+  // When player is in 1st place (no rivals ahead), Gyro throws backward at the closest rival behind!
+  state.projectiles = [];
+  state.rivals.forEach((r) => {
+    r.spinoutTimer = 0;
+  });
+  placeKartAtSpline(state.player, 0.75, 0);
+  placeKartAtSpline(state.rivals[0], 0.4, 0);
+  placeKartAtSpline(state.rivals[1], 0.55, 1);
+  placeKartAtSpline(state.rivals[2], 0.71, -2); // closest behind
+  placeKartAtSpline(state.rivals[3], 0.62, 2);
+  const behindChoice = pickGyroSteelBallTarget(state.player, state.rivals);
+  assert.equal(behindChoice.target?.id, state.rivals[2].id);
+  assert.equal(behindChoice.direction, -1);
+
+  state.player.heldItem = 'gyro_steel_ball';
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true, useItem: true }, 0.05, true);
+  assert.equal(state.bannerText, 'GYRO: BACK-SPIN STEEL BALL!');
+  const backBall = state.projectiles.find((pr) => pr.kind === 'gyro_steel_ball');
+  assert.ok(backBall);
+  assert.equal(backBall.targetId, state.rivals[2].id);
+  assert.ok(backBall.speedS < 0);
+
+  for (let i = 0; i < 40 && state.projectiles.some((pr) => pr.kind === 'gyro_steel_ball'); i++) {
+    stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  }
+  assert.ok(state.rivals[2].spinoutTimer > 0);
+
+  // Boost pad accelerates Johnny & Gyro and crossing finish line in 1st triggers their win banner
+  const pad = state.boostPads[0];
+  placeKartAtSpline(state.player, pad.s, pad.lateral);
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  assert.ok(state.player.boostTimer > 0);
+
+  placeKartAtSpline(state.player, KART_TOTAL_LAPS - 0.001, 0);
+  state.player.speed = 60;
+  state.player.vx = Math.sin(state.player.yaw) * 60;
+  state.player.vz = Math.cos(state.player.yaw) * 60;
+  for (const rival of state.rivals) {
+    placeKartAtSpline(rival, KART_TOTAL_LAPS - 0.2, 0);
+  }
+  stepKartRace(state, { ...IDLE_INPUT, accelerate: true }, 0.05, true);
+  assert.equal(state.phase, 'finished');
+  assert.equal(state.winner, 'player');
+  assert.equal(state.winnerDriverId, 'johnny_sbr');
+  assert.equal(state.bannerText, '1ST PLACE! JOHNNY & GYRO WON THE RUN!');
+});
