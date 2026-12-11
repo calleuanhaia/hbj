@@ -2162,6 +2162,37 @@ export function loadTycoonState(
   }
 }
 
+export function spendTycoonCash(
+  prev: ElectronicsTycoonState,
+  amount: number
+): { state: ElectronicsTycoonState; spent: boolean } {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { state: prev, spent: false };
+  }
+  if (prev.cash < amount) {
+    return { state: prev, spent: false };
+  }
+  return {
+    state: {
+      ...prev,
+      cash: prev.cash - amount,
+    },
+    spent: true,
+  };
+}
+
+export function grantTycoonChips(
+  prev: ElectronicsTycoonState,
+  chipCount: number
+): ElectronicsTycoonState {
+  const safeCount = Math.max(0, Math.floor(chipCount));
+  if (safeCount <= 0) return prev;
+  return {
+    ...prev,
+    chips: prev.chips + safeCount,
+  };
+}
+
 export function saveTycoonState(
   state: ElectronicsTycoonState,
   nowMs: number = Date.now()

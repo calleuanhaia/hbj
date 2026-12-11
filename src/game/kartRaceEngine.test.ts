@@ -7,6 +7,8 @@ import {
   getKartDriverGenre,
   getKartItemLabel,
   getKartStandings,
+  getKartTrackDefinition,
+  GREEN_HILL_TRACK_DATA,
   GTA_SA_KART_ITEMS,
   HOUSE_MD_KART_ITEMS,
   isJohnnyKartUnlockedState,
@@ -771,3 +773,170 @@ test('Johnny fires 3-shot homing Tusk Nail barrage with brief Spin boost and spi
   assert.ok(npcJulia.spinoutTimer > 0);
   assert.ok(state.shellsHitRival >= 1);
 });
+
+test('Green Hill Zone Arcade circuit is extended, builds two non-overlapping 360 loops, and traverses upside-down smoothly', () => {
+  // Default (Story Mode) must always default to mt_differential
+  const storyDefault = createInitialKartRaceState(true, true);
+  assert.equal(storyDefault.trackId, 'mt_differential');
+  assert.equal(getKartTrackDefinition('green_hill_zone').shortName, 'Green Hill Zone');
+
+  // Significantly longer track than Mt. Differential + smooth closure
+  assert.ok(GREEN_HILL_TRACK_DATA.samples.length >= 600);
+  assert.ok(GREEN_HILL_TRACK_DATA.trackLength > 1800);
+  assert.ok(GREEN_HILL_TRACK_DATA.trackLength > TRACK_DATA.trackLength * 1.45);
+  const ghStart = sampleTrackAt(0.0, 'green_hill_zone');
+  const ghWrap = sampleTrackAt(1.0, 'green_hill_zone');
+  assert.ok(Math.abs(ghStart.x - ghWrap.x) < 0.001);
+  assert.ok(Math.abs(ghStart.z - ghWrap.z) < 0.001);
+
+  // Two distinct 360-degree vertical loop segments that invert overhead (uy < -0.9) and climb > 40 units
+  const loopSamples = GREEN_HILL_TRACK_DATA.samples.filter((p) => p.isLoop);
+  assert.ok(loopSamples.length > 60);
+  assert.ok(loopSamples.some((p) => p.uy < -0.9));
+  assert.ok(loopSamples.some((p) => p.y > 40));
+
+  // Verify helix separation inside both loops (no self-intersection when s differs by >= 0.025)
+  let loopClusters = 0;
+  let inCluster = false;
+  for (const p of GREEN_HILL_TRACK_DATA.samples) {
+    if (p.isLoop && !inCluster) {
+      loopClusters += 1;
+      inCluster = true;
+    } else if (!p.isLoop) {
+      inCluster = false;
+    }
+  }
+  assert.equal(loopClusters, 2);
+
+  for (let i = 0; i < GREEN_HILL_TRACK_DATA.samples.length; i++) {
+    const a = GREEN_HILL_TRACK_DATA.samples[i];
+    if (!a.isLoop) continue;
+    for (let j = i + 1; j < GREEN_HILL_TRACK_DATA.samples.length; j++) {
+      const b = GREEN_HILL_TRACK_DATA.samples[j];
+      const ds = Math.min(Math.abs(a.s - b.s), 1 - Math.abs(a.s - b.s));
+      if (ds < 0.025) continue;
+      const dist3d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+      assert.ok(
+        dist3d >= 26,
+        `Loop lane overlap detected at s=${a.s.toFixed(3)} vs ${b.s.toFixed(3)}: dist=${dist3d.toFixed(2)}`
+      );
+    }
+  }
+
+  // Race state uses Green Hill spline & completes Loop #1 smoothly without stalling or snapping
+  const ghState = createInitialKartRaceState(false, true, {
+    playerDriver: 'sonic_md',
+    extraRivalDrivers: ['julia_house', 'cj_ps2'],
+    trackId: 'green_hill_zone',
+  });
+  assert.equal(ghState.trackId, 'green_hill_zone');
+  const entryPad = ghState.boostPads.find((p) => p.id === 'gh_pad_loop1_entry');
+  assert.ok(entryPad);
+  placeKartAtSpline(ghState.player, entryPad.s, 0, 'green_hill_zone');
+  let sawInvertedApex = false;
+  let exitedLoopSpeed = 0;
+  let exitedLoopLateral = 999;
+  for (let i = 0; i < 80; i++) {
+    stepKartRace(ghState, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+    const curPt = sampleTrackAt(ghState.player.s, 'green_hill_zone');
+    if (curPt.isLoop && curPt.uy < -0.85) {
+      sawInvertedApex = true;
+    }
+    if (sawInvertedApex && !curPt.isLoop) {
+      exitedLoopSpeed = ghState.player.speed;
+      exitedLoopLateral = ghState.player.lateral;
+      break;
+    }
+  }
+  assert.equal(sawInvertedApex, true);
+  assert.ok(exitedLoopSpeed >= 48);
+  assert.ok(Math.abs(exitedLoopLateral) < 2.5);
+
+  // Coastal ramp/spring jump triggers Green Hill banner & boost
+  const rampPad = ghState.boostPads.find((p) => p.isRamp);
+  assert.ok(rampPad);
+  placeKartAtSpline(ghState.player, rampPad.s, rampPad.lateral, 'green_hill_zone');
+  stepKartRace(ghState, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.ok(ghState.events.includes('ramp_jump'));
+  assert.equal(ghState.bannerText, 'GREEN HILL SPRING JUMP!');
+  assert.ok(ghState.player.boostTimer > 0);
+
+  // Crossing finish line on Green Hill Zone resolves 1st place cleanly
+  placeKartAtSpline(
+    ghState.player,
+    KART_TOTAL_LAPS - 0.001,
+    0,
+    'green_hill_zone'
+  );
+  ghState.player.speed = 64;
+  ghState.player.vx = Math.sin(ghState.player.yaw) * 64;
+  ghState.player.vz = Math.cos(ghState.player.yaw) * 64;
+  for (const rival of ghState.rivals) {
+    placeKartAtSpline(rival, KART_TOTAL_LAPS - 0.25, 0, 'green_hill_zone');
+  }
+  stepKartRace(ghState, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.equal(ghState.phase, 'finished');
+  assert.equal(ghState.winner, 'player');
+  assert.equal(ghState.winnerDriverId, 'sonic_md');
+});
+
+test('Green Hill ramp only climbs & launches when touching the ramp deck, midair karts clear enemies, and loop landings/walls resolve smoothly', () => {
+  const gh = createInitialKartRaceState(false, true, {
+    playerDriver: 'sonic_md',
+    extraRivalDrivers: ['julia_house', 'cj_ps2'],
+    trackId: 'green_hill_zone',
+  });
+  const ramp = gh.boostPads.find((p) => p.isRamp)!;
+  const trackLen = gh.trackLength;
+
+  // 1. Driving 10m BEFORE the ramp must NOT trigger premature midair jump
+  placeKartAtSpline(gh.player, ramp.s - 10 / trackLen, 0, 'green_hill_zone');
+  gh.player.speed = 50;
+  gh.player.vx = Math.sin(gh.player.yaw) * 50;
+  gh.player.vz = Math.cos(gh.player.yaw) * 50;
+  stepKartRace(gh, { ...IDLE_INPUT, accelerate: true }, 0.05, false);
+  assert.equal(gh.events.includes('ramp_jump'), false);
+  assert.equal(gh.player.hopY, 0);
+
+  // 2. Riding onto the ramp slope (-2.2m before center) lifts onto the deck without premature launch, then launches at crest
+  placeKartAtSpline(gh.player, ramp.s - 2.2 / trackLen, 0, 'green_hill_zone');
+  gh.player.speed = 54;
+  gh.player.vx = Math.sin(gh.player.yaw) * 54;
+  gh.player.vz = Math.cos(gh.player.yaw) * 54;
+  stepKartRace(gh, { ...IDLE_INPUT, accelerate: true }, 0.03, false);
+  assert.equal(gh.events.includes('ramp_jump'), false);
+  assert.ok(gh.player.hopY > 0.2);
+
+  let launchedAtCrest = false;
+  for (let i = 0; i < 8; i++) {
+    stepKartRace(gh, { ...IDLE_INPUT, accelerate: true }, 0.03, false);
+    if (gh.events.includes('ramp_jump')) {
+      launchedAtCrest = true;
+      break;
+    }
+  }
+  assert.equal(launchedAtCrest, true);
+  assert.ok(gh.player.hopVel > 8);
+
+  // 3. Airborne jump (hopY = 2.4) clears a rival kart below without bumping
+  placeKartAtSpline(gh.player, 0.25, 0, 'green_hill_zone');
+  placeKartAtSpline(gh.bowser, 0.25, 0.5, 'green_hill_zone');
+  gh.player.hopY = 2.4;
+  gh.player.hopVel = 0;
+  stepKartRace(gh, { ...IDLE_INPUT, accelerate: true }, 0.04, false);
+  assert.equal(gh.events.includes('wall_bump'), false);
+
+  // 4. Jumping right into Loop 1 settles cleanly onto the curved loop deck and deflects inward off guardrails
+  placeKartAtSpline(gh.player, 0.046, 11.1, 'green_hill_zone');
+  gh.player.speed = 55;
+  gh.player.hopY = 1.4;
+  gh.player.hopVel = 2.0;
+  gh.player.loopRelYaw = -0.35;
+  stepKartRace(gh, { ...IDLE_INPUT, accelerate: true, right: true }, 0.05, false);
+  assert.ok(gh.player.hopY < 1.4);
+  assert.ok(gh.player.lateral <= 11.2);
+  assert.ok(gh.events.includes('wall_bump'));
+});
+
+
+

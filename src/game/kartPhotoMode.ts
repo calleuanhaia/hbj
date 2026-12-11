@@ -1,8 +1,10 @@
 import {
   formatKartOrdinal,
   getKartDriverDisplayName,
+  getKartTrackDefinition,
   KartDriverId,
   KartRacerState,
+  KartTrackId,
   sampleTrackAt,
 } from './kartRaceEngine';
 
@@ -90,24 +92,36 @@ export interface PhotoCameraPlacement {
 
 export function computePhotoCameraPlacement(
   racer: KartRacerState,
-  angleId: KartPhotoAngleId
+  angleId: KartPhotoAngleId,
+  trackId: KartTrackId = 'mt_differential'
 ): PhotoCameraPlacement {
-  const pt = sampleTrackAt(racer.s);
-  const baseY = pt.y + racer.hopY * 0.45;
-  const fwdX = Math.sin(racer.yaw);
-  const fwdZ = Math.cos(racer.yaw);
-  // Right-hand lateral vector perpendicular to forward in XZ plane
-  const rightX = Math.cos(racer.yaw);
-  const rightZ = -Math.sin(racer.yaw);
+  const pt = sampleTrackAt(racer.s, trackId);
+  const hop = racer.hopY * 0.45;
+  const rx = pt.x + pt.rx * racer.lateral + pt.ux * hop;
+  const ry = pt.y + pt.ry * racer.lateral + pt.uy * hop;
+  const rz = pt.z + pt.rz * racer.lateral + pt.uz * hop;
+  const fwdX = pt.tx;
+  const fwdY = pt.ty;
+  const fwdZ = pt.tz;
+  const rightX = pt.rx;
+  const rightY = pt.ry;
+  const rightZ = pt.rz;
+  const upX = pt.ux;
+  const upY = pt.uy;
+  const upZ = pt.uz;
 
-  const target: [number, number, number] = [racer.x, baseY + 1.15, racer.z];
+  const target: [number, number, number] = [
+    rx + upX * 1.15,
+    ry + upY * 1.15,
+    rz + upZ * 1.15,
+  ];
 
   if (angleId === 'hero_front') {
     return {
       position: [
-        racer.x + fwdX * 5.8 + rightX * 2.2,
-        baseY + 1.75,
-        racer.z + fwdZ * 5.8 + rightZ * 2.2,
+        rx + fwdX * 5.8 + rightX * 2.2 + upX * 1.75,
+        ry + fwdY * 5.8 + rightY * 2.2 + upY * 1.75,
+        rz + fwdZ * 5.8 + rightZ * 2.2 + upZ * 1.75,
       ],
       target,
     };
@@ -116,9 +130,9 @@ export function computePhotoCameraPlacement(
   if (angleId === 'trackside') {
     return {
       position: [
-        racer.x + rightX * 8.4 + fwdX * 2.6,
-        baseY + 2.35,
-        racer.z + rightZ * 8.4 + fwdZ * 2.6,
+        rx + rightX * 8.4 + fwdX * 2.6 + upX * 2.35,
+        ry + rightY * 8.4 + fwdY * 2.6 + upY * 2.35,
+        rz + rightZ * 8.4 + fwdZ * 2.6 + upZ * 2.35,
       ],
       target,
     };
@@ -127,22 +141,30 @@ export function computePhotoCameraPlacement(
   if (angleId === 'helicopter') {
     return {
       position: [
-        racer.x - fwdX * 7.5 + rightX * 5.5,
-        baseY + 11.5,
-        racer.z - fwdZ * 7.5 + rightZ * 5.5,
+        rx - fwdX * 7.5 + rightX * 5.5 + upX * 11.5,
+        ry - fwdY * 7.5 + rightY * 5.5 + upY * 11.5,
+        rz - fwdZ * 7.5 + rightZ * 5.5 + upZ * 11.5,
       ],
-      target: [racer.x + fwdX * 2.0, baseY + 0.8, racer.z + fwdZ * 2.0],
+      target: [
+        rx + fwdX * 2.0 + upX * 0.8,
+        ry + fwdY * 2.0 + upY * 0.8,
+        rz + fwdZ * 2.0 + upZ * 0.8,
+      ],
     };
   }
 
   // Default: dramatic low rear 3/4 action angle
   return {
     position: [
-      racer.x - fwdX * 5.6 - rightX * 1.85,
-      baseY + 2.15,
-      racer.z - fwdZ * 5.6 - rightZ * 1.85,
+      rx - fwdX * 5.6 - rightX * 1.85 + upX * 2.15,
+      ry - fwdY * 5.6 - rightY * 1.85 + upY * 2.15,
+      rz - fwdZ * 5.6 - rightZ * 1.85 + upZ * 2.15,
     ],
-    target: [racer.x + fwdX * 1.5, baseY + 1.1, racer.z + fwdZ * 1.5],
+    target: [
+      rx + fwdX * 1.5 + upX * 1.1,
+      ry + fwdY * 1.5 + upY * 1.1,
+      rz + fwdZ * 1.5 + upZ * 1.1,
+    ],
   };
 }
 
@@ -156,6 +178,7 @@ export interface ComposeKartSnapshotOptions {
   totalRacers: number;
   lap: number;
   totalLaps: number;
+  trackId?: KartTrackId;
 }
 
 export function composeKartSnapshotDataUrl(
@@ -201,10 +224,11 @@ export function composeKartSnapshotDataUrl(
     ctx.lineWidth = 2;
     ctx.strokeRect(padSide, padTop, srcW, srcH);
 
+    const trackTitle = getKartTrackDefinition(options.trackId ?? 'mt_differential').name.toUpperCase();
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 ${Math.max(18, Math.round(srcH * 0.042))}px "Barlow Condensed", sans-serif`;
     ctx.fillText(
-      `MT. DIFFERENTIAL GP · ${driverName.toUpperCase()}`,
+      `${trackTitle} · ${driverName.toUpperCase()}`,
       padSide + 8,
       padTop + srcH + Math.round(padBottom * 0.45)
     );

@@ -34,6 +34,7 @@ import { StandLotteryModal } from './components/StandLotteryModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TuckerUndertaleBattle } from './components/TuckerUndertaleBattle';
+import { TycoonShopModal } from './components/TycoonShopModal';
 import { WallBreachStage } from './components/WallBreachStage';
 import { WarioWareMedley } from './components/WarioWareMedley';
 import {
@@ -94,6 +95,12 @@ import {
   STANDS,
 } from './game/combatEngine';
 import {
+  ElectronicsTycoonState,
+  formatBigCash,
+  loadTycoonState,
+  saveTycoonState,
+} from './game/electronicsTycoonEngine';
+import {
   ALL_ENDING_IDS,
   ENDINGS,
   loadUnlockedEndings,
@@ -120,7 +127,16 @@ import {
   saveJohnnyKartUnlock,
 } from './game/kartRaceEngine';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
-import { RhythmTrackId } from './game/ilVentoDoro';
+import { ALL_RHYTHM_TRACK_IDS, RhythmTrackId } from './game/ilVentoDoro';
+import {
+  isRhythmTrackUnlocked,
+  isShopItemPurchased,
+  loadTycoonShopState,
+  purchaseTycoonShopItem,
+  saveTycoonShopState,
+  TycoonShopItemId,
+  TycoonShopState,
+} from './game/tycoonShopEngine';
 import {
   createInitialLockerStates,
   HOSPITAL_LOCKER_MAP,
@@ -410,7 +426,13 @@ export default function App() {
   const [arcadeTrackId, setArcadeTrackId] = useState<RhythmTrackId | undefined>(() => {
     const params = new URLSearchParams(window.location.search);
     const t = params.get('track');
-    if (t === 'il_vento' || t === 'dance_sbr' || t === 'its_going_down') {
+    if (t === 'il_vento' || t === 'dance_sbr') {
+      return t;
+    }
+    if (
+      t === 'its_going_down' &&
+      isRhythmTrackUnlocked('its_going_down', loadTycoonShopState())
+    ) {
       return t;
     }
     return undefined;
@@ -429,6 +451,16 @@ export default function App() {
   const [isTycoonOpen, setIsTycoonOpen] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('tycoon') === '1';
+  });
+  const [tycoonState, setTycoonState] = useState<ElectronicsTycoonState>(() =>
+    loadTycoonState()
+  );
+  const [tycoonShopState, setTycoonShopState] = useState<TycoonShopState>(() =>
+    loadTycoonShopState()
+  );
+  const [isShopOpen, setIsShopOpen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('shop') === '1';
   });
   const [toastQueue, setToastQueue] = useState<AchievementDefinition[]>([]);
   const [isMuted, setIsMuted] = useState(getAudioMuted());
@@ -517,6 +549,7 @@ export default function App() {
     setIsAchievementsOpen(false);
     setIsEndingsOpen(false);
     setIsTycoonOpen(false);
+    setIsShopOpen(false);
     setArcadeReplayStage(null);
     setArcadeTrackId(undefined);
     setArcadeStandId(null);
@@ -567,7 +600,8 @@ export default function App() {
         isArcadeOpen ||
         isAchievementsOpen ||
         isEndingsOpen ||
-        isTycoonOpen
+        isTycoonOpen ||
+        isShopOpen
       )
         return;
 
@@ -600,6 +634,7 @@ export default function App() {
     isAchievementsOpen,
     isEndingsOpen,
     isTycoonOpen,
+    isShopOpen,
     evolutionCutscene,
     handleTogglePause,
     handleToggleMute,
@@ -1114,8 +1149,88 @@ export default function App() {
     []
   );
 
+  const refreshTycoonState = useCallback(() => {
+    setTycoonState(loadTycoonState());
+  }, []);
+
+  const unlockedRhythmTracks = useMemo<RhythmTrackId[]>(
+    () =>
+      ALL_RHYTHM_TRACK_IDS.filter((id) =>
+        isRhythmTrackUnlocked(id, tycoonShopState)
+      ),
+    [tycoonShopState]
+  );
+
+  const effectiveArcadeRetroChars = useMemo<RetroCharacterId[]>(() => {
+    if (isShopItemPurchased(tycoonShopState, 'kart_retro_vip')) {
+      return [...ALL_RETRO_CHARACTER_IDS];
+    }
+    return persistentArcadeRetroChars;
+  }, [persistentArcadeRetroChars, tycoonShopState]);
+
+  const handleBuyShopItem = useCallback(
+    (itemId: TycoonShopItemId): { ok: boolean; message: string } => {
+      const freshTycoon = loadTycoonState();
+      const outcome = purchaseTycoonShopItem(freshTycoon, tycoonShopState, itemId);
+      if (!outcome.ok || !outcome.item) {
+        setTycoonState(freshTycoon);
+        if (outcome.reason === 'already_owned') {
+          return { ok: false, message: 'You already own this unlock.' };
+        }
+        if (outcome.reason === 'insufficient_funds') {
+          const needed = Math.max(
+            0,
+            (outcome.item?.cost ?? 0) - freshTycoon.cash
+          );
+          return {
+            ok: false,
+            message: `Not enough Tycoon money! Earn ${formatBigCash(needed)} more in Electronics Tycoon.`,
+          };
+        }
+        return { ok: false, message: 'Unable to complete purchase.' };
+      }
+
+      saveTycoonState(outcome.tycoonState);
+      saveTycoonShopState(outcome.shopState);
+      setTycoonState(outcome.tycoonState);
+      setTycoonShopState(outcome.shopState);
+
+      if (itemId === 'kart_retro_vip') {
+        const nextChars = Array.from(
+          new Set([...persistentArcadeRetroChars, ...ALL_RETRO_CHARACTER_IDS])
+        );
+        ALL_RETRO_CHARACTER_IDS.forEach((cid) => savePersistentArcadeRetroUnlock(cid));
+        setPersistentArcadeRetroChars(nextChars);
+      } else if (itemId === 'kart_johnny_pass') {
+        setJohnnyKartSavedUnlock(saveJohnnyKartUnlock(true));
+      }
+
+      const suffix =
+        itemId === 'track_its_going_down'
+          ? ' Available now in Arcade Rhythm Vault!'
+          : itemId === 'tycoon_chip_pack'
+            ? ' Delivered +15 Robotics Chips to your Tycoon Lab!'
+            : ' Ready to play in Arcade!';
+      return {
+        ok: true,
+        message: `Purchased ${outcome.item.name} for ${formatBigCash(outcome.item.cost)}.${suffix}`,
+      };
+    },
+    [tycoonShopState, persistentArcadeRetroChars]
+  );
+
   const handleLaunchArcadeMinigame = useCallback(
     (id: ArcadeGameId, trackId?: RhythmTrackId, standId?: StandId) => {
+      if (
+        id === 'PIANO_RHYTHM' &&
+        trackId &&
+        !isRhythmTrackUnlocked(trackId, tycoonShopState)
+      ) {
+        setIsArcadeOpen(false);
+        refreshTycoonState();
+        setIsShopOpen(true);
+        return;
+      }
       setIsArcadeOpen(false);
       setArcadeReplayStage(id);
       setArcadeTrackId(trackId);
@@ -1126,13 +1241,16 @@ export default function App() {
         document.activeElement.blur();
       }
     },
-    []
+    [tycoonShopState, refreshTycoonState]
   );
 
   const ficNoteUnlocked = isFicNoteUnlocked(unlockedEndings);
   const arcadeUnlocked = unlockedEndings.length > 0;
   const tycoonUnlocked = unlockedEndings.length > 0;
   const isJohnnyKartUnlocked = useMemo(() => {
+    if (isShopItemPurchased(tycoonShopState, 'kart_johnny_pass')) {
+      return true;
+    }
     const params = new URLSearchParams(window.location.search);
     if (
       params.get('unlock') === 'all' ||
@@ -1142,7 +1260,7 @@ export default function App() {
       return true;
     }
     return isJohnnyKartUnlockedState(unlockedEndings, johnnyKartSavedUnlock);
-  }, [unlockedEndings, johnnyKartSavedUnlock]);
+  }, [unlockedEndings, johnnyKartSavedUnlock, tycoonShopState]);
 
   if (shellState === 'title') {
     return (
@@ -1156,6 +1274,8 @@ export default function App() {
           isAlbumOpen={isAlbumOpen}
           isArcadeOpen={isArcadeOpen}
           isTycoonOpen={isTycoonOpen}
+          isShopOpen={isShopOpen}
+          tycoonCash={tycoonState.cash}
           isEndingsOpen={isEndingsOpen}
           achievementsCount={unlockedAchievementsCount}
           achievementsTotal={ACHIEVEMENTS.length}
@@ -1167,6 +1287,10 @@ export default function App() {
           }}
           onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
           onOpenTycoon={tycoonUnlocked ? () => setIsTycoonOpen(true) : undefined}
+          onOpenShop={() => {
+            refreshTycoonState();
+            setIsShopOpen(true);
+          }}
           onOpenEndings={() => setIsEndingsOpen(true)}
           onOpenAchievements={() => setIsAchievementsOpen(true)}
           onStart={startNewRun}
@@ -1207,14 +1331,50 @@ export default function App() {
         )}
         {isArcadeOpen && (
           <ArcadeReplayModal
-            unlockedRetroChars={persistentArcadeRetroChars}
+            unlockedRetroChars={effectiveArcadeRetroChars}
             isJohnnyKartUnlocked={isJohnnyKartUnlocked}
+            unlockedRhythmTracks={unlockedRhythmTracks}
+            onOpenShop={() => {
+              setIsArcadeOpen(false);
+              refreshTycoonState();
+              setIsShopOpen(true);
+            }}
             onLaunchMinigame={handleLaunchArcadeMinigame}
             onClose={() => setIsArcadeOpen(false)}
           />
         )}
         {isTycoonOpen && (
-          <ElectronicsTycoonModal onClose={() => setIsTycoonOpen(false)} />
+          <ElectronicsTycoonModal
+            onClose={() => {
+              setIsTycoonOpen(false);
+              refreshTycoonState();
+            }}
+          />
+        )}
+        {isShopOpen && (
+          <TycoonShopModal
+            tycoonState={tycoonState}
+            shopState={tycoonShopState}
+            canOpenTycoon={tycoonUnlocked}
+            onBuyItem={handleBuyShopItem}
+            onOpenTycoon={
+              tycoonUnlocked
+                ? () => {
+                    setIsShopOpen(false);
+                    setIsTycoonOpen(true);
+                  }
+                : undefined
+            }
+            onPlayItsGoingDown={
+              unlockedRhythmTracks.includes('its_going_down')
+                ? () => {
+                    setIsShopOpen(false);
+                    handleLaunchArcadeMinigame('PIANO_RHYTHM', 'its_going_down');
+                  }
+                : undefined
+            }
+            onClose={() => setIsShopOpen(false)}
+          />
         )}
         {isEndingsOpen && (
           <EndingsModal
@@ -1562,7 +1722,7 @@ export default function App() {
             Boolean(evolutionCutscene)
           }
           isArcadeMode={arcadeReplayStage === 'BOWSER_KART_CHASE'}
-          unlockedRetroChars={persistentArcadeRetroChars}
+          unlockedRetroChars={effectiveArcadeRetroChars}
           isJohnnyUnlocked={isJohnnyKartUnlocked}
           onApplyReward={handleApplyReward}
           onSavePhotoToAlbum={(photo) => handleAddAlbumPhotos([photo])}
@@ -1675,6 +1835,7 @@ export default function App() {
           initialTrackId={
             arcadeReplayStage === 'PIANO_RHYTHM' ? arcadeTrackId : undefined
           }
+          unlockedArcadeTracks={unlockedRhythmTracks}
           isBlocked={shellState === 'paused' || isInventoryOpen || isAlbumOpen || Boolean(evolutionCutscene)}
           onComplete={(reward) => {
             unlockAchievement('piano_virtuoso');
@@ -1915,6 +2076,7 @@ export default function App() {
             setIsFicNoteOpen(false);
             setIsAlbumOpen(false);
             setIsArcadeOpen(false);
+            setIsShopOpen(false);
             setIsAchievementsOpen(false);
             setIsEndingsOpen(false);
             setArcadeReplayStage(null);
@@ -1923,6 +2085,7 @@ export default function App() {
             setActiveLockerId(null);
             setEvolutionCutscene(null);
             setShowIntroCurtain(false);
+            refreshTycoonState();
             setShellState('title');
           }}
         />

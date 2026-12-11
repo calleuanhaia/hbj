@@ -85,18 +85,21 @@ import {
   getKartDriverDisplayName,
   getKartItemLabel,
   getKartStandings,
+  getKartTrackDefinition,
+  getKartTrackSamples,
   KartDriverId,
   KartInputState,
   KartItemId,
   KartRaceState,
+  KartTrackId,
   normalizeAngle,
   sampleTrackAt,
   stepKartRace,
-  TRACK_DATA,
 } from '../game/kartRaceEngine';
 import {
   buildKartWorld,
   createAlpineSkyTexture,
+  createGreenHillSkyTexture,
   disposeSceneResources,
   KartWorldHandles,
 } from '../game/kartScene3d';
@@ -143,13 +146,13 @@ interface KartHudSnapshot {
   winnerDriverId: KartDriverId | null;
 }
 
-// Compute static SVG path & coordinate mapper once from TRACK_DATA.samples
-const MINIMAP_BOUNDS = (() => {
+function computeMinimapBounds(trackId: KartTrackId) {
+  const { samples } = getKartTrackSamples(trackId);
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
-  for (const pt of TRACK_DATA.samples) {
+  for (const pt of samples) {
     if (pt.x < minX) minX = pt.x;
     if (pt.x > maxX) maxX = pt.x;
     if (pt.z < minZ) minZ = pt.z;
@@ -161,18 +164,21 @@ const MINIMAP_BOUNDS = (() => {
   const mapX = (x: number) => pad + ((x - minX) / w) * (120 - pad * 2);
   const mapY = (z: number) => pad + ((z - minZ) / h) * (120 - pad * 2);
   const pathD =
-    TRACK_DATA.samples
+    samples
       .filter((_, i) => i % 4 === 0)
       .map((pt, i) => `${i === 0 ? 'M' : 'L'}${mapX(pt.x).toFixed(1)},${mapY(pt.z).toFixed(1)}`)
       .join(' ') + ' Z';
   return { mapX, mapY, pathD };
-})();
+}
 
 // Pre-allocated math helpers (zero GC inside animation loop)
 const _targetPos = new THREE.Vector3();
 const _camGoal = new THREE.Vector3();
 const _lookGoal = new THREE.Vector3();
 const _camLookCurrent = new THREE.Vector3();
+const _camUp = new THREE.Vector3(0, 1, 0);
+const _targetUp = new THREE.Vector3(0, 1, 0);
+const _camFwd = new THREE.Vector3(0, 0, 1);
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -208,6 +214,20 @@ export function BowserKartRace3D({
   const [selectedDriver, setSelectedDriver] = useState<
     'julia_house' | 'cj_ps2' | 'sonic_md' | 'johnny_sbr'
   >('julia_house');
+  const [selectedTrack, setSelectedTrack] = useState<KartTrackId>(() => {
+    if (!isArcadeMode || typeof window === 'undefined') return 'mt_differential';
+    const param = new URLSearchParams(window.location.search).get('track');
+    return param === 'green_hill' || param === 'green_hill_zone'
+      ? 'green_hill_zone'
+      : 'mt_differential';
+  });
+
+  const activeTrackId: KartTrackId = isArcadeMode ? selectedTrack : 'mt_differential';
+  const activeTrackDef = getKartTrackDefinition(activeTrackId);
+  const minimapBounds = useMemo(
+    () => computeMinimapBounds(activeTrackId),
+    [activeTrackId]
+  );
 
   const activePlayerDriver:
     | 'julia_house'
@@ -242,6 +262,7 @@ export function BowserKartRace3D({
     const init = createInitialKartRaceState(hasSteelBall, false, {
       playerDriver: activePlayerDriver,
       extraRivalDrivers,
+      trackId: activeTrackId,
     });
     const standings = getKartStandings(init).map((r) => ({
       id: r.id,
@@ -313,6 +334,7 @@ export function BowserKartRace3D({
     createInitialKartRaceState(hasSteelBall, false, {
       playerDriver: activePlayerDriver,
       extraRivalDrivers,
+      trackId: activeTrackId,
     })
   );
   const inputRef = useRef<KartInputState>({
@@ -384,7 +406,7 @@ export function BowserKartRace3D({
     const record = createAlbumPhotoRecord({
       sourceType: 'game_polaroid',
       imageDataUrl: capturedPhotoUrl,
-      title: `Mt. Differential · ${driverName}`,
+      title: `${activeTrackDef.name} · ${driverName}`,
       caption: `Arcade Photo Mode · Lap ${snap.lap}/${snap.totalLaps} · ${Math.round(
         Math.max(0, targetRacer.speed) * 2.6
       )} KM/H`,
@@ -401,7 +423,7 @@ export function BowserKartRace3D({
     onSavePhotoToAlbum(record);
     playLevelUp();
     setSavedToAlbumSuccess(true);
-  }, [capturedPhotoUrl, onSavePhotoToAlbum, hasSteelBall]);
+  }, [capturedPhotoUrl, onSavePhotoToAlbum, hasSteelBall, activeTrackDef.name]);
 
   const startRace = useCallback(() => {
     playUiTick();
@@ -413,6 +435,7 @@ export function BowserKartRace3D({
     const fresh = createInitialKartRaceState(hasSteelBall, skipCd, {
       playerDriver: activePlayerDriver,
       extraRivalDrivers,
+      trackId: activeTrackId,
     });
     raceStateRef.current = fresh;
     raceStartedRef.current = true;
@@ -421,7 +444,7 @@ export function BowserKartRace3D({
     sonicVoiceDirRef.current = createSonicVoiceDirectorState(0);
     driftAchUnlockedRef.current = false;
     winAchUnlockedRef.current = false;
-    startKartAudioEngine();
+    startKartAudioEngine(activeTrackId);
     if (
       activePlayerDriver === 'cj_ps2' ||
       extraRivalDrivers.includes('cj_ps2')
@@ -467,7 +490,7 @@ export function BowserKartRace3D({
       winnerDriverId: null,
       bannerText: fresh.bannerText,
     }));
-  }, [hasSteelBall, activePlayerDriver, extraRivalDrivers]);
+  }, [hasSteelBall, activePlayerDriver, extraRivalDrivers, activeTrackId]);
 
   const triggerUseItem = useCallback(() => {
     if (!raceStartedRef.current || isBlockedRef.current || photoModeOpenRef.current) return;
@@ -601,9 +624,14 @@ export function BowserKartRace3D({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    const isGreenHill = activeTrackId === 'green_hill_zone';
     const scene = new THREE.Scene();
-    scene.background = createAlpineSkyTexture();
-    scene.fog = new THREE.FogExp2(0x1e293b, 0.0023);
+    scene.background = isGreenHill
+      ? createGreenHillSkyTexture()
+      : createAlpineSkyTexture();
+    scene.fog = isGreenHill
+      ? new THREE.FogExp2(0x7dd3fc, 0.00175)
+      : new THREE.FogExp2(0x1e293b, 0.0023);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(
@@ -619,11 +647,16 @@ export function BowserKartRace3D({
       650
     );
 
-    // Warm Sunset Key + Cool Alpine Sky Fill + Rim Backlight
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.05);
+    // Track-specific hemisphere fill, sunlight, and rim lighting
+    const hemi = isGreenHill
+      ? new THREE.HemisphereLight(0xe0f2fe, 0x15803d, 1.15)
+      : new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.05);
     scene.add(hemi);
 
-    const keySun = new THREE.DirectionalLight(0xffedd5, 2.45);
+    const keySun = new THREE.DirectionalLight(
+      isGreenHill ? 0xfffbeb : 0xffedd5,
+      isGreenHill ? 2.65 : 2.45
+    );
     keySun.position.set(110, 95, 55);
     if (!isSoftwareGl) {
       keySun.castShadow = true;
@@ -640,15 +673,19 @@ export function BowserKartRace3D({
     }
     scene.add(keySun);
 
-    const rimLight = new THREE.DirectionalLight(0xf472b6, 0.8);
+    const rimLight = new THREE.DirectionalLight(
+      isGreenHill ? 0x38bdf8 : 0xf472b6,
+      isGreenHill ? 0.7 : 0.8
+    );
     rimLight.position.set(-85, 50, -90);
     scene.add(rimLight);
 
-    // Sync preview grid when switching drivers in Arcade Briefing
+    // Sync preview grid when switching drivers or circuit in Arcade Briefing
     if (!raceStartedRef.current) {
       raceStateRef.current = createInitialKartRaceState(hasSteelBall, false, {
         playerDriver: activePlayerDriver,
         extraRivalDrivers,
+        trackId: activeTrackId,
       });
     }
 
@@ -665,6 +702,7 @@ export function BowserKartRace3D({
       {
         playerDriver: activePlayerDriver,
         extraRivalDrivers,
+        trackId: activeTrackId,
       }
     );
 
@@ -672,8 +710,10 @@ export function BowserKartRace3D({
       renderer.compile(scene, camera);
     }
 
-    // Seed initial camera cleanly behind Julia & House facing Dr. Bowser & Koopa's Ambulance
-    const initPt = sampleTrackAt(0.0);
+    // Seed initial camera cleanly behind player facing rivals
+    const initPt = sampleTrackAt(0.0, activeTrackId);
+    _camUp.set(initPt.ux, initPt.uy, initPt.uz).normalize();
+    camera.up.copy(_camUp);
     _camGoal.set(
       initPt.x - initPt.tx * 11,
       initPt.y + 5.2,
@@ -701,7 +741,14 @@ export function BowserKartRace3D({
       const sim = raceStateRef.current;
       const allRacers = [sim.player, ...sim.rivals];
       const targetRacer = allRacers.find((r) => r.id === targetId) ?? sim.player;
-      const placement = computePhotoCameraPlacement(targetRacer, angleId);
+      const pt = sampleTrackAt(targetRacer.s, activeTrackId);
+      camera.up.set(0, 1, 0);
+      orbitControls.maxPolarAngle = pt.isLoop ? Math.PI * 0.92 : Math.PI * 0.49;
+      const placement = computePhotoCameraPlacement(
+        targetRacer,
+        angleId,
+        activeTrackId
+      );
       camera.position.set(...placement.position);
       orbitControls.target.set(...placement.target);
       orbitControls.update();
@@ -722,7 +769,7 @@ export function BowserKartRace3D({
     let lastNow = performance.now();
     let hudSyncAccum = 0;
     let visualTimeSec = 0;
-    let camYaw = raceStateRef.current.player.yaw;
+    let camRelYaw = 0;
 
     capturePhotoSnapshotRef.current = () => {
       const sim = raceStateRef.current;
@@ -750,6 +797,7 @@ export function BowserKartRace3D({
         totalRacers: standings.length,
         lap: Math.min(sim.totalLaps, Math.floor(targetRacer.s) + 1),
         totalLaps: sim.totalLaps,
+        trackId: activeTrackId,
       });
     };
 
@@ -1138,51 +1186,84 @@ export function BowserKartRace3D({
         }
 
         if (!raceStartedRef.current) {
-          const pPt = sampleTrackAt(sim.player.s);
+          const pPt = sampleTrackAt(sim.player.s, activeTrackId);
           const orbitYaw = Math.sin(visualTimeSec * 0.55) * 0.42;
-          const distBack = 9.4;
-          _camGoal.set(
-            pPt.x +
-              pPt.rx * (sim.player.lateral + 0.5) -
-              (pPt.tx * Math.cos(orbitYaw) - pPt.rx * Math.sin(orbitYaw)) * distBack,
-            pPt.y + 3.8,
-            pPt.z +
-              pPt.rz * (sim.player.lateral + 0.5) -
-              (pPt.tz * Math.cos(orbitYaw) - pPt.rz * Math.sin(orbitYaw)) * distBack
+          const cosY = Math.cos(orbitYaw);
+          const sinY = Math.sin(orbitYaw);
+          _camFwd
+            .set(
+              pPt.tx * cosY - pPt.rx * sinY,
+              pPt.ty * cosY - pPt.ry * sinY,
+              pPt.tz * cosY - pPt.rz * sinY
+            )
+            .normalize();
+          _targetUp.set(pPt.ux, pPt.uy, pPt.uz).normalize();
+          const latOffset = sim.player.lateral + 0.5;
+          _targetPos.set(
+            pPt.x + pPt.rx * latOffset,
+            pPt.y + pPt.ry * latOffset,
+            pPt.z + pPt.rz * latOffset
           );
-          _lookGoal.set(
-            pPt.x + pPt.tx * 11,
-            pPt.y + 1.8,
-            pPt.z + pPt.tz * 11
-          );
+          _camGoal
+            .copy(_targetPos)
+            .addScaledVector(_camFwd, -9.4)
+            .addScaledVector(_targetUp, 3.8);
+          _lookGoal
+            .set(pPt.x + pPt.tx * 11, pPt.y + pPt.ty * 11, pPt.z + pPt.tz * 11)
+            .addScaledVector(_targetUp, 1.8);
         } else {
-          const pPt = sampleTrackAt(sim.player.s);
+          const pPt = sampleTrackAt(sim.player.s, activeTrackId);
           const roadYaw = Math.atan2(pPt.tx, pPt.tz);
-          const desiredCamYaw = normalizeAngle(
-            sim.player.yaw + normalizeAngle(roadYaw - sim.player.yaw) * 0.25
-          );
-          const yawDiff = normalizeAngle(desiredCamYaw - camYaw);
-          camYaw = normalizeAngle(camYaw + yawDiff * (1 - Math.exp(-7.5 * dt)));
+          const playerRelYaw = pPt.isLoop
+            ? sim.player.loopRelYaw
+            : normalizeAngle(sim.player.yaw - roadYaw);
+          const desiredRelYaw = playerRelYaw * 0.75;
+          const relDiff = normalizeAngle(desiredRelYaw - camRelYaw);
+          camRelYaw = normalizeAngle(camRelYaw + relDiff * (1 - Math.exp(-7.5 * dt)));
 
-          const camDirX = Math.sin(camYaw);
-          const camDirZ = Math.cos(camYaw);
+          const cosR = Math.cos(camRelYaw);
+          const sinR = Math.sin(camRelYaw);
+          _camFwd
+            .set(
+              pPt.tx * cosR - pPt.rx * sinR,
+              pPt.ty * cosR - pPt.ry * sinR,
+              pPt.tz * cosR - pPt.rz * sinR
+            )
+            .normalize();
+          _targetUp.set(pPt.ux, pPt.uy, pPt.uz).normalize();
 
-          _targetPos.set(sim.player.x, pPt.y + sim.player.hopY * 0.45, sim.player.z);
+          const hop = sim.player.hopY * 0.45;
+          if (pPt.isLoop) {
+            _targetPos.set(
+              pPt.x + pPt.rx * sim.player.lateral + pPt.ux * hop,
+              pPt.y + pPt.ry * sim.player.lateral + pPt.uy * hop,
+              pPt.z + pPt.rz * sim.player.lateral + pPt.uz * hop
+            );
+          } else {
+            _targetPos.set(sim.player.x, pPt.y + hop, sim.player.z);
+          }
+
           const boostPullback = isBoosting ? 1.1 : 0;
-          const camBack = 7.4 + boostPullback;
-          _camGoal.set(
-            _targetPos.x - camDirX * camBack,
-            _targetPos.y + 3.45,
-            _targetPos.z - camDirZ * camBack
-          );
-          _lookGoal.set(
-            _targetPos.x + camDirX * 10.5,
-            _targetPos.y + 1.35,
-            _targetPos.z + camDirZ * 10.5
-          );
+          const camBack = pPt.isLoop ? 8.2 + boostPullback : 7.4 + boostPullback;
+          const camUpDist = pPt.isLoop ? 3.55 : 3.45;
+          const lookAheadDist = pPt.isLoop ? 11.5 : 10.5;
+          _camGoal
+            .copy(_targetPos)
+            .addScaledVector(_camFwd, -camBack)
+            .addScaledVector(_targetUp, camUpDist);
+          _lookGoal
+            .copy(_targetPos)
+            .addScaledVector(_camFwd, lookAheadDist)
+            .addScaledVector(_targetUp, 1.35);
         }
 
         const dampFactor = 1 - Math.exp(-9.5 * dt);
+        if (_camUp.dot(_targetUp) < -0.95) {
+          _camUp.copy(_targetUp);
+        } else {
+          _camUp.lerp(_targetUp, 1 - Math.exp(-10.5 * dt)).normalize();
+        }
+        camera.up.copy(_camUp);
         camera.position.lerp(_camGoal, dampFactor);
         _camLookCurrent.lerp(_lookGoal, dampFactor);
         camera.lookAt(_camLookCurrent);
@@ -1251,7 +1332,13 @@ export function BowserKartRace3D({
       disposeSceneResources(scene);
       renderer.dispose();
     };
-  }, [standDef.accentColor, hasSteelBall, activePlayerDriver, extraRivalDrivers]);
+  }, [
+    standDef.accentColor,
+    hasSteelBall,
+    activePlayerDriver,
+    extraRivalDrivers,
+    activeTrackId,
+  ]);
 
   const handleFinishContinue = (wonFirst: boolean) => {
     playUiTick();
@@ -1339,9 +1426,9 @@ export function BowserKartRace3D({
             </div>
           </div>
 
-          {/* Live Circuit Minimap (2 or 3 Karts) */}
+          {/* Live Circuit Minimap */}
           {(() => {
-            const startPt = sampleTrackAt(0);
+            const startPt = sampleTrackAt(0, activeTrackId);
             const sortedForRender = [...hud.racersProgress].sort(
               (a, b) => Number(a.isPlayer) - Number(b.isPlayer)
             );
@@ -1349,27 +1436,27 @@ export function BowserKartRace3D({
               <div className="hidden sm:flex flex-col items-center bg-[#0e1016]/88 border border-[#334155] p-1.5">
                 <svg width="88" height="88" viewBox="0 0 120 120">
                   <path
-                    d={MINIMAP_BOUNDS.pathD}
+                    d={minimapBounds.pathD}
                     fill="none"
-                    stroke="#334155"
+                    stroke={activeTrackId === 'green_hill_zone' ? '#14532d' : '#334155'}
                     strokeWidth="9"
                     strokeLinejoin="round"
                   />
                   <path
-                    d={MINIMAP_BOUNDS.pathD}
+                    d={minimapBounds.pathD}
                     fill="none"
-                    stroke="#94a3b8"
+                    stroke={activeTrackId === 'green_hill_zone' ? '#4ade80' : '#94a3b8'}
                     strokeWidth="3"
                     strokeLinejoin="round"
                   />
                   <circle
-                    cx={MINIMAP_BOUNDS.mapX(startPt.x)}
-                    cy={MINIMAP_BOUNDS.mapY(startPt.z)}
+                    cx={minimapBounds.mapX(startPt.x)}
+                    cy={minimapBounds.mapY(startPt.z)}
                     r="3.5"
                     fill="#f8fafc"
                   />
                   {sortedForRender.map((r) => {
-                    const pt = sampleTrackAt(r.s);
+                    const pt = sampleTrackAt(r.s, activeTrackId);
                     const dotColor =
                       r.driverId === 'cj_ps2'
                         ? '#10b981'
@@ -1383,8 +1470,8 @@ export function BowserKartRace3D({
                     return (
                       <circle
                         key={r.id}
-                        cx={MINIMAP_BOUNDS.mapX(pt.x)}
-                        cy={MINIMAP_BOUNDS.mapY(pt.z)}
+                        cx={minimapBounds.mapX(pt.x)}
+                        cy={minimapBounds.mapY(pt.z)}
                         r={r.isPlayer ? 6.5 : 5.5}
                         fill={dotColor}
                         stroke={r.isPlayer ? '#fde047' : '#0e1016'}
@@ -1494,7 +1581,7 @@ export function BowserKartRace3D({
           >
             <p className="font-mono text-xs uppercase tracking-widest text-[#38bdf8] mb-1">
               {isArcadeMode
-                ? `3D Mt. Differential Arcade GP · ${2 + extraRivalDrivers.length} Racers`
+                ? `3D ${activeTrackDef.name} Arcade · ${2 + extraRivalDrivers.length} Racers`
                 : '3D Mt. Differential Grand Prix · 2 Karts Only'}
             </p>
             <h1 className="font-display text-4xl font-extrabold uppercase tracking-wide text-[#f8f6f0] mb-3">
@@ -1505,8 +1592,72 @@ export function BowserKartRace3D({
 
             {isArcadeMode ? (
               <>
+                {/* Arcade-only Circuit Selector */}
+                <div className="mb-4">
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-[#94a3b8] mb-2">
+                    Select Circuit (Arcade Exclusive)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
+                    <button
+                      type="button"
+                      data-testid="kart-track-mt_differential"
+                      onClick={() => {
+                        playUiTick();
+                        setSelectedTrack('mt_differential');
+                      }}
+                      className={`p-2.5 text-left border-2 transition-colors cursor-pointer ${
+                        activeTrackId === 'mt_differential'
+                          ? 'bg-[#1c1a2e] border-[#facc15] shadow-[4px_4px_0px_#e11d48]'
+                          : 'bg-[#0d1018] border-[#334155] hover:border-[#94a3b8]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="text-[#f8f6f0] font-bold uppercase">
+                          Mt. Differential GP
+                        </span>
+                        {activeTrackId === 'mt_differential' && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-[#facc15] text-[#0e1016] font-bold">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#94a3b8]">
+                        Snowy Alpine Highway · Cyber Speed Tunnel &amp; Sky-Bridge
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="kart-track-green_hill_zone"
+                      onClick={() => {
+                        playUiTick();
+                        setSelectedTrack('green_hill_zone');
+                      }}
+                      className={`p-2.5 text-left border-2 transition-colors cursor-pointer ${
+                        activeTrackId === 'green_hill_zone'
+                          ? 'bg-[#0b2919] border-[#facc15] shadow-[4px_4px_0px_#22c55e]'
+                          : 'bg-[#0d1018] border-[#334155] hover:border-[#22c55e]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="text-[#4ade80] font-bold uppercase">
+                          Green Hill Zone GP
+                        </span>
+                        {activeTrackId === 'green_hill_zone' && (
+                          <span className="text-[10px] px-1.5 py-0.5 bg-[#facc15] text-[#0e1016] font-bold">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#a7f3d0]">
+                        Extended Emerald Coast · Dual 360° Loops &amp; Spring Jumps
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
                 <p className="text-sm text-[#e2e8f0] leading-relaxed mb-4">
-                  Pick your racer for Mt. Differential GP!{' '}
+                  Pick your racer for <strong className="text-[#fde047]">{activeTrackDef.name}</strong>!{' '}
                   <strong className="text-[#fb7185]">Julia &amp; {hasSteelBall ? 'Johnny-House' : 'House'}</strong>,{' '}
                   <strong className="text-[#4ade80]">CJ &amp; Big Smoke</strong>,{' '}
                   <strong className="text-[#60a5fa]">Sonic &amp; Tails</strong>, or{' '}
@@ -1740,7 +1891,7 @@ export function BowserKartRace3D({
           <div className="w-full max-w-lg bg-[#131722] border-2 border-[#facc15] shadow-[8px_8px_0px_#e11d48] p-6 sm:p-8 text-center">
             <div className="inline-flex items-center gap-2 px-3 py-1 mb-3 bg-[#0d1018] border border-[#f59e0b] font-mono text-xs uppercase tracking-widest text-[#facc15]">
               <Award className="w-4 h-4" />
-              <span>Checkered Flag · Mt. Differential GP</span>
+              <span>Checkered Flag · {activeTrackDef.name}</span>
             </div>
 
             <h2 className="font-display text-4xl font-extrabold uppercase tracking-wide mb-2">
@@ -1761,11 +1912,11 @@ export function BowserKartRace3D({
             <p className="text-sm text-[#cbd5e1] mb-4">
               {hud.winner === 'player'
                 ? activePlayerDriver === 'cj_ps2'
-                  ? 'CJ & Big Smoke tore up Mt. Differential in the green lowrider with AK-47 cover fire and flaming Molotov blasts!'
+                  ? `CJ & Big Smoke tore up ${activeTrackDef.shortName} in the green lowrider with AK-47 cover fire and flaming Molotov blasts!`
                   : activePlayerDriver === 'sonic_md'
                   ? 'Sonic tore through every curve with the Chaos Emerald while Tails flew wingman blasting rivals with Power Rings!'
                   : activePlayerDriver === 'johnny_sbr'
-                  ? 'Gyro Zeppeli and Johnny stormed Mt. Differential with Steel Balls and Tusk Nail Spin barrages!'
+                  ? `Gyro Zeppeli and Johnny stormed ${activeTrackDef.shortName} with Steel Balls and Tusk Nail Spin barrages!`
                   : 'Julia & House out-drifted Dr. Bowser’s ambulance and dodged Koopa Troopa’s green shells straight to the finish!'
                 : 'The rival kart crossed the checkered banner ahead—want a rematch for 1st place?'}
             </p>
@@ -2129,7 +2280,7 @@ export function BowserKartRace3D({
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
                   <a
                     href={capturedPhotoUrl}
-                    download={`mt-differential-${Date.now()}.png`}
+                    download={`${activeTrackId}-${Date.now()}.png`}
                     data-testid="photo-download-btn"
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#1e293b] hover:bg-[#293548] border border-[#38bdf8] font-mono text-xs font-bold uppercase text-[#38bdf8]"
                   >

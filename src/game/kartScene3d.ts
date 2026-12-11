@@ -2,17 +2,27 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { resolveAssetUrl } from './assetUrl';
 import {
+  getKartTrackSamples,
   KartBoostPadState,
   KartDriverId,
   KartItemBoxState,
   KartItemId,
   KartProjectileState,
   KartRacerState,
+  KartTrackId,
   KartTrackPoint,
+  normalizeAngle,
   sampleTrackAt,
   TRACK_DATA,
   TRACK_HALF_WIDTH,
 } from './kartRaceEngine';
+
+const _loopBasisMat = new THREE.Matrix4();
+const _loopVecX = new THREE.Vector3();
+const _loopVecY = new THREE.Vector3();
+const _loopVecZ = new THREE.Vector3();
+const _spinQuat = new THREE.Quaternion();
+const _localYAxis = new THREE.Vector3(0, 1, 0);
 
 export interface HeroKartRig {
   root: THREE.Group;
@@ -54,6 +64,7 @@ export interface BowserAmbulanceRig {
 export interface KartWorldRacersConfig {
   playerDriver: KartDriverId;
   extraRivalDrivers: KartDriverId[];
+  trackId?: KartTrackId;
 }
 
 export interface KartWorldHandles {
@@ -131,6 +142,243 @@ export function createAlpineSkyTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
+
+export function createGreenHillSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Classic 16-bit SEGA azure sky above bright coastal sea horizon
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0.0, '#0369a1');
+  sky.addColorStop(0.22, '#0ea5e9');
+  sky.addColorStop(0.42, '#7dd3fc');
+  sky.addColorStop(0.51, '#e0f2fe');
+  sky.addColorStop(0.55, '#fef3c7');
+  sky.addColorStop(0.60, '#0284c7');
+  sky.addColorStop(1.0, '#0c4a6e');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Bright coastal afternoon sun
+  const sunGrad = ctx.createRadialGradient(780, 195, 16, 780, 195, 155);
+  sunGrad.addColorStop(0, 'rgba(255, 253, 232, 0.98)');
+  sunGrad.addColorStop(0.28, 'rgba(254, 240, 138, 0.52)');
+  sunGrad.addColorStop(0.68, 'rgba(186, 230, 253, 0.16)');
+  sunGrad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  ctx.fillStyle = sunGrad;
+  ctx.fillRect(580, 20, 380, 340);
+
+  // Distant Green Hill turquoise & emerald mountain silhouettes along the sea horizon
+  ctx.fillStyle = '#0f766e';
+  ctx.beginPath();
+  ctx.moveTo(0, 282);
+  for (let x = 0; x <= 1024; x += 32) {
+    const h = 24 + Math.sin(x * 0.018) * 18 + Math.cos(x * 0.043) * 10;
+    ctx.lineTo(x, 282 - h);
+  }
+  ctx.lineTo(1024, 288);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sparkling water horizon glints
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.42)';
+  for (let i = 0; i < 42; i++) {
+    const wx = (i * 97 + 15) % 1024;
+    const wy = 290 + (i % 6) * 12;
+    ctx.fillRect(wx, wy, 26 + (i % 4) * 12, 3);
+  }
+
+  // Iconic crisp puffy Green Hill cloud bands
+  for (let i = 0; i < 16; i++) {
+    const cx = (i * 68 + 28) % 1024;
+    const cy = 112 + (i % 3) * 34;
+    const w = 78 + (i % 3) * 26;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w * 0.5, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx - w * 0.22, cy - 8, w * 0.28, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + w * 0.18, cy - 10, w * 0.26, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+    ctx.fillRect(cx - w * 0.42, cy + 8, w * 0.84, 5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
+
+function createGreenHillGrassTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle checkerboard grass patches reminiscent of Green Hill turf
+  const tile = 64;
+  for (let y = 0; y < 512; y += tile) {
+    for (let x = 0; x < 512; x += tile) {
+      if ((x / tile + y / tile) % 2 === 0) {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(x, y, tile, tile);
+      }
+    }
+  }
+
+  // Crisp grass zig-zag tufts and tiny coastal wildflowers
+  for (let i = 0; i < 160; i++) {
+    const gx = (i * 73 + 11) % 512;
+    const gy = (i * 119 + 29) % 512;
+    ctx.fillStyle = i % 3 === 0 ? '#4ade80' : '#15803d';
+    ctx.fillRect(gx, gy, 5, 10);
+    ctx.fillRect(gx + 6, gy + 2, 4, 8);
+    if (i % 7 === 0) {
+      ctx.fillStyle = i % 14 === 0 ? '#fde047' : '#ffffff';
+      ctx.fillRect(gx + 10, gy - 2, 5, 5);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(20, 20);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createGreenHillCheckerCliffTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const sq = 64;
+  for (let y = 0; y < 256; y += sq) {
+    for (let x = 0; x < 256; x += sq) {
+      const dark = (x / sq + y / sq) % 2 === 0;
+      ctx.fillStyle = dark ? '#78350f' : '#d97706';
+      ctx.fillRect(x, y, sq, sq);
+      ctx.fillStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(254,243,199,0.18)';
+      ctx.fillRect(x + 4, y + 4, sq - 8, 8);
+      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      ctx.fillRect(x, y + sq - 6, sq, 6);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 2);
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createGreenHillRoadTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Sun-kissed slate coastal roadway with warm racing grooves
+  const roadGrad = ctx.createLinearGradient(0, 0, 512, 0);
+  roadGrad.addColorStop(0, '#334155');
+  roadGrad.addColorStop(0.24, '#475569');
+  roadGrad.addColorStop(0.5, '#3b4a62');
+  roadGrad.addColorStop(0.76, '#475569');
+  roadGrad.addColorStop(1, '#334155');
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle asphalt grain
+  for (let i = 0; i < 2000; i++) {
+    const x = (i * 89) % 512;
+    const y = (i * 151) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.14)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Iconic Red & White Checkered Green Hill Curbs
+  const stripes = 8;
+  const stripeH = 512 / stripes;
+  for (let i = 0; i < stripes; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#ef4444' : '#ffffff';
+    ctx.fillRect(0, i * stripeH, 42, stripeH);
+    ctx.fillRect(512 - 42, i * stripeH, 42, stripeH);
+  }
+
+  // Emerald grass trim & Chaos Gold shoulder lines
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(42, 0, 10, 512);
+  ctx.fillRect(512 - 52, 0, 10, 512);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(55, 0, 9, 512);
+  ctx.fillRect(512 - 64, 0, 9, 512);
+
+  // Center Chaos Ring gold dashed racing strip
+  ctx.fillStyle = '#fde047';
+  for (let y = 10; y < 512; y += 64) {
+    ctx.fillRect(248, y, 16, 38);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
+function createGreenHillBannerTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  const bg = ctx.createLinearGradient(0, 0, 512, 128);
+  bg.addColorStop(0, '#1d4ed8');
+  bg.addColorStop(0.5, '#0284c7');
+  bg.addColorStop(1, '#1d4ed8');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 128);
+
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 120);
+
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#78350f' : '#d97706';
+    ctx.fillRect(14, 16 + i * 24, 24, 24);
+    ctx.fillRect(512 - 38, 16 + i * 24, 24, 24);
+  }
+
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(46, 16, 420, 96);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('GREEN HILL ZONE GP', 256, 48);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 18px monospace';
+  ctx.fillText('ACT 1 · EMERALD COAST · 2 LAPS', 256, 88);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
@@ -6195,7 +6443,8 @@ function createProjectileMesh(
 function buildTrackRibbonGeometry(
   samples: KartTrackPoint[],
   halfWidth: number,
-  yOffset: number
+  normalOffset: number,
+  uvRepeatV = 44
 ): THREE.BufferGeometry {
   const n = samples.length;
   const positions: number[] = [];
@@ -6204,15 +6453,20 @@ function buildTrackRibbonGeometry(
 
   for (let i = 0; i <= n; i++) {
     const pt = samples[i % n];
-    const lx = pt.x - pt.rx * halfWidth;
-    const lz = pt.z - pt.rz * halfWidth;
-    const rx = pt.x + pt.rx * halfWidth;
-    const rz = pt.z + pt.rz * halfWidth;
+    const ox = pt.ux * normalOffset;
+    const oy = pt.uy * normalOffset;
+    const oz = pt.uz * normalOffset;
+    const lx = pt.x - pt.rx * halfWidth + ox;
+    const ly = pt.y - pt.ry * halfWidth + oy;
+    const lz = pt.z - pt.rz * halfWidth + oz;
+    const rx = pt.x + pt.rx * halfWidth + ox;
+    const ry = pt.y + pt.ry * halfWidth + oy;
+    const rz = pt.z + pt.rz * halfWidth + oz;
 
-    positions.push(lx, pt.y + yOffset, lz);
-    positions.push(rx, pt.y + yOffset, rz);
+    positions.push(lx, ly, lz);
+    positions.push(rx, ry, rz);
 
-    const v = (i / n) * 44;
+    const v = (i / n) * uvRepeatV;
     uvs.push(0, v);
     uvs.push(1, v);
   }
@@ -6222,7 +6476,7 @@ function buildTrackRibbonGeometry(
     const i1 = i0 + 1;
     const i2 = i0 + 2;
     const i3 = i0 + 3;
-    // Counter-clockwise winding viewed from +Y above so normals point +Y upward!
+    // Counter-clockwise winding viewed from +U above so normals point +U!
     indices.push(i0, i1, i2);
     indices.push(i1, i3, i2);
   }
@@ -6238,8 +6492,9 @@ function buildTrackRibbonGeometry(
 function buildGuardrailWallGeometry(
   samples: KartTrackPoint[],
   offsetLat: number,
-  bottomY: number,
-  topY: number
+  bottomN: number,
+  topN: number,
+  uvRepeatU = 60
 ): THREE.BufferGeometry {
   const n = samples.length;
   const positions: number[] = [];
@@ -6248,13 +6503,17 @@ function buildGuardrailWallGeometry(
 
   for (let i = 0; i <= n; i++) {
     const pt = samples[i % n];
-    const x = pt.x + pt.rx * offsetLat;
-    const z = pt.z + pt.rz * offsetLat;
+    const bx = pt.x + pt.rx * offsetLat + pt.ux * bottomN;
+    const by = pt.y + pt.ry * offsetLat + pt.uy * bottomN;
+    const bz = pt.z + pt.rz * offsetLat + pt.uz * bottomN;
+    const tx = pt.x + pt.rx * offsetLat + pt.ux * topN;
+    const ty = pt.y + pt.ry * offsetLat + pt.uy * topN;
+    const tz = pt.z + pt.rz * offsetLat + pt.uz * topN;
 
-    positions.push(x, pt.y + bottomY, z);
-    positions.push(x, pt.y + topY, z);
+    positions.push(bx, by, bz);
+    positions.push(tx, ty, tz);
 
-    const u = (i / n) * 60;
+    const u = (i / n) * uvRepeatU;
     uvs.push(u, 0);
     uvs.push(u, 1);
   }
@@ -6287,99 +6546,210 @@ export function buildKartWorld(
 ): KartWorldHandles {
   const playerDriver: KartDriverId = racersConfig?.playerDriver ?? 'julia_house';
   const extraRivalDrivers = racersConfig?.extraRivalDrivers ?? [];
+  const trackId: KartTrackId = racersConfig?.trackId ?? 'mt_differential';
+  const isGreenHill = trackId === 'green_hill_zone';
 
-  const samples = TRACK_DATA.samples;
+  const samples = getKartTrackSamples(trackId).samples;
 
-  // Textured Snowy Alpine Valley Terrain with subtle hills outside the road
-  const groundGeo = new THREE.PlaneGeometry(960, 960, 36, 36);
-  groundGeo.rotateX(-Math.PI / 2);
-  const posAttr = groundGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < posAttr.count; i++) {
-    const vx = posAttr.getX(i) + 60;
-    const vz = posAttr.getZ(i);
-    const wave =
-      Math.sin(vx * 0.03) * Math.cos(vz * 0.03) * 1.4 - 2.2;
-    posAttr.setY(i, wave);
-  }
-  groundGeo.computeVertexNormals();
-
-  const snowFloor = new THREE.Mesh(
-    groundGeo,
-    new THREE.MeshStandardMaterial({
-      map: createSnowTerrainTexture(maxAnisotropy),
-      roughness: 0.88,
-      metalness: 0.04,
-    })
+  // Terrain & Coastal Sea Base
+  const dummy = new THREE.Object3D();
+  const bridgePillarMat = new THREE.MeshStandardMaterial(
+    isGreenHill
+      ? {
+          map: createGreenHillCheckerCliffTexture(maxAnisotropy),
+          roughness: 0.72,
+          metalness: 0.08,
+        }
+      : {
+          color: 0x334155,
+          roughness: 0.72,
+          metalness: 0.25,
+        }
   );
-  snowFloor.position.set(60, -0.8, 0);
-  snowFloor.receiveShadow = true;
-  scene.add(snowFloor);
 
-  // Highway Asphalt Surface + Crimson/Slate Steel Girder Sub-Deck
-  const roadTex = createAsphaltRoadTexture(maxAnisotropy);
-  const roadGeo = buildTrackRibbonGeometry(samples, TRACK_HALF_WIDTH + 1.35, 0.02);
+  if (isGreenHill) {
+    // Sparkling Azure Coastal Ocean surrounding the expanded Green Hill Zone
+    const oceanGeo = new THREE.PlaneGeometry(1850, 1850);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanMesh = new THREE.Mesh(
+      oceanGeo,
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0284c7,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.16,
+        roughness: 0.14,
+        metalness: 0.38,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.12,
+      })
+    );
+    oceanMesh.position.set(10, -1.65, 0);
+    scene.add(oceanMesh);
+
+    // Emerald Grass Island Terrain with sculpted rolling hills & safe clearance beneath road corridors
+    const ghTerrainGeo = new THREE.PlaneGeometry(1180, 1180, 84, 84);
+    ghTerrainGeo.rotateX(-Math.PI / 2);
+    const ghPosAttr = ghTerrainGeo.attributes.position as THREE.BufferAttribute;
+    const offsetX = 0;
+    const offsetZ = 0;
+    for (let i = 0; i < ghPosAttr.count; i++) {
+      const worldX = ghPosAttr.getX(i) + offsetX;
+      const worldZ = ghPosAttr.getZ(i) + offsetZ;
+      const hill =
+        Math.sin(worldX * 0.022) * Math.cos(worldZ * 0.022) * 3.4 +
+        Math.cos((worldX + worldZ) * 0.012) * 1.8 -
+        1.25;
+
+      let minTrackDistSq = Infinity;
+      let nearestTrackY = 4;
+      for (let sIdx = 0; sIdx < samples.length; sIdx += 2) {
+        const sp = samples[sIdx];
+        if (sp.isLoop && sp.uy < 0.72) continue;
+        const dx = worldX - sp.x;
+        const dz = worldZ - sp.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minTrackDistSq) {
+          minTrackDistSq = d2;
+          nearestTrackY = sp.y;
+        }
+      }
+      // Keep emerald ground smoothly beneath coastal road corridors so grass never pokes through asphalt
+      const safeY =
+        minTrackDistSq < 32 * 32 ? Math.min(hill, nearestTrackY - 2.3) : hill;
+      ghPosAttr.setY(i, safeY);
+    }
+    ghTerrainGeo.computeVertexNormals();
+
+    const emeraldGround = new THREE.Mesh(
+      ghTerrainGeo,
+      new THREE.MeshStandardMaterial({
+        map: createGreenHillGrassTexture(maxAnisotropy),
+        roughness: 0.84,
+        metalness: 0.04,
+      })
+    );
+    emeraldGround.position.set(offsetX, 0, offsetZ);
+    emeraldGround.receiveShadow = true;
+    scene.add(emeraldGround);
+  } else {
+    // Textured Snowy Alpine Valley Terrain with subtle hills outside the road
+    const groundGeo = new THREE.PlaneGeometry(960, 960, 36, 36);
+    groundGeo.rotateX(-Math.PI / 2);
+    const posAttr = groundGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i) + 60;
+      const vz = posAttr.getZ(i);
+      const wave =
+        Math.sin(vx * 0.03) * Math.cos(vz * 0.03) * 1.4 - 2.2;
+      posAttr.setY(i, wave);
+    }
+    groundGeo.computeVertexNormals();
+
+    const snowFloor = new THREE.Mesh(
+      groundGeo,
+      new THREE.MeshStandardMaterial({
+        map: createSnowTerrainTexture(maxAnisotropy),
+        roughness: 0.88,
+        metalness: 0.04,
+      })
+    );
+    snowFloor.position.set(60, -0.8, 0);
+    snowFloor.receiveShadow = true;
+    scene.add(snowFloor);
+  }
+
+  // Highway Surface + Checkered Cliff / Crimson Steel Girder Sub-Deck
+  const roadTex = isGreenHill
+    ? createGreenHillRoadTexture(maxAnisotropy)
+    : createAsphaltRoadTexture(maxAnisotropy);
+  const uvRoadV = isGreenHill ? 88 : 44;
+  const uvRailU = isGreenHill ? 120 : 60;
+  const roadGeo = buildTrackRibbonGeometry(
+    samples,
+    TRACK_HALF_WIDTH + 1.35,
+    0.02,
+    uvRoadV
+  );
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
-    roughness: 0.48,
-    metalness: 0.12,
+    roughness: isGreenHill ? 0.56 : 0.48,
+    metalness: isGreenHill ? 0.08 : 0.12,
     side: THREE.DoubleSide,
   });
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
   scene.add(roadMesh);
 
-  const deckGeo = buildTrackRibbonGeometry(samples, TRACK_HALF_WIDTH + 1.85, -0.38);
-  const deckMat = new THREE.MeshStandardMaterial({
-    color: 0xe11d48,
-    roughness: 0.42,
-    metalness: 0.55,
-    side: THREE.DoubleSide,
-  });
+  const deckGeo = buildTrackRibbonGeometry(
+    samples,
+    TRACK_HALF_WIDTH + (isGreenHill ? 2.05 : 1.85),
+    -0.42,
+    uvRoadV
+  );
+  const deckMat = isGreenHill
+    ? new THREE.MeshStandardMaterial({
+        map: createGreenHillCheckerCliffTexture(maxAnisotropy),
+        roughness: 0.68,
+        metalness: 0.06,
+        side: THREE.DoubleSide,
+      })
+    : new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        roughness: 0.42,
+        metalness: 0.55,
+        side: THREE.DoubleSide,
+      });
   const deckMesh = new THREE.Mesh(deckGeo, deckMat);
   scene.add(deckMesh);
 
-  // Double-sided Red/Silver Racing Guardrail Ribbons along Left & Right Edges
+  // Guardrail Ribbons along Left & Right Edges
   const railMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
-    roughness: 0.3,
+    color: isGreenHill ? 0xfacc15 : 0xe2e8f0,
+    roughness: 0.28,
     metalness: 0.82,
     side: THREE.DoubleSide,
   });
   const neonRailMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
+    color: isGreenHill ? 0xef4444 : 0x38bdf8,
     side: THREE.DoubleSide,
   });
   for (const side of [-1, 1]) {
     const lat = side * (TRACK_HALF_WIDTH + 1.32);
     const rail = new THREE.Mesh(
-      buildGuardrailWallGeometry(samples, lat, 0.35, 0.82),
+      buildGuardrailWallGeometry(samples, lat, 0.35, 0.82, uvRailU),
       railMat
     );
     scene.add(rail);
 
     const glowStrip = new THREE.Mesh(
-      buildGuardrailWallGeometry(samples, lat - side * 0.05, 0.48, 0.58),
+      buildGuardrailWallGeometry(samples, lat - side * 0.05, 0.48, 0.58, uvRailU),
       neonRailMat
     );
     scene.add(glowStrip);
   }
 
-  // Instanced Bridge Pillars + Trackside Glowing Streetlights + Neon Speed Tunnel
-  const pillarCount = 56;
-  const bridgePillarGeo = new THREE.CylinderGeometry(1.1, 1.35, 24, 10);
-  const bridgePillarMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.72,
-    metalness: 0.25,
-  });
+  // Instanced Bridge Pillars (only on non-loop road spans so pillars never pierce inside 360° loops!)
+  const pillarSpots: KartTrackPoint[] = [];
+  const targetPillarSlots = isGreenHill ? 96 : 56;
+  for (let i = 0; i < targetPillarSlots; i++) {
+    const pt = sampleTrackAt((i / targetPillarSlots) % 1, samples);
+    if (!pt.isLoop || pt.uy > 0.88) {
+      pillarSpots.push(pt);
+    }
+  }
+  const bridgePillarGeo = new THREE.CylinderGeometry(
+    isGreenHill ? 1.35 : 1.1,
+    isGreenHill ? 1.65 : 1.35,
+    24,
+    isGreenHill ? 8 : 10
+  );
   const bridgePillars = new THREE.InstancedMesh(
     bridgePillarGeo,
     bridgePillarMat,
-    pillarCount
+    pillarSpots.length
   );
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < pillarCount; i++) {
-    const pt = sampleTrackAt((i / pillarCount) % 1);
+  for (let i = 0; i < pillarSpots.length; i++) {
+    const pt = pillarSpots[i];
     dummy.position.set(pt.x, pt.y - 12.35, pt.z);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
@@ -6389,63 +6759,308 @@ export function buildKartWorld(
   bridgePillars.computeBoundingSphere();
   scene.add(bridgePillars);
 
-  // Trackside Glowing Streetlamps (alternating left & right)
-  const lampCount = 40;
-  const lampPoleMesh = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.12, 0.16, 6.2, 8),
-    new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.35 }),
-    lampCount
-  );
-  const lampHeadMesh = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.45, 10, 8),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-    lampCount
-  );
-  for (let i = 0; i < lampCount; i++) {
-    const pt = sampleTrackAt(((i + 0.5) / lampCount) % 1);
-    const side = i % 2 === 0 ? 1 : -1;
-    const px = pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 1.55);
-    const pz = pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 1.55);
-    dummy.position.set(px, pt.y + 3.0, pz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    lampPoleMesh.setMatrixAt(i, dummy.matrix);
+  const ghSpinningRings: THREE.Mesh[] = [];
+  let ghWaterfallMesh: THREE.Mesh | null = null;
 
-    dummy.position.set(px - pt.rx * side * 0.45, pt.y + 6.1, pz - pt.rz * side * 0.45);
-    dummy.updateMatrix();
-    lampHeadMesh.setMatrixAt(i, dummy.matrix);
-  }
-  lampPoleMesh.computeBoundingSphere();
-  lampHeadMesh.computeBoundingSphere();
-  scene.add(lampPoleMesh, lampHeadMesh);
-
-  // Neon Cyber-Alpine Speed Tunnel Arches on the fast return sweep (s: 0.80 .. 0.90)
-  const tunnelArchGeo = new THREE.TorusGeometry(TRACK_HALF_WIDTH + 1.6, 0.52, 8, 22, Math.PI);
-  const tunnelCyanMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 0.85,
-    roughness: 0.25,
-    metalness: 0.7,
-  });
-  const tunnelPinkMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    emissive: 0xf43f5e,
-    emissiveIntensity: 0.85,
-    roughness: 0.25,
-    metalness: 0.7,
-  });
-  for (let i = 0; i < 10; i++) {
-    const sPos = 0.8 + i * 0.011;
-    const pt = sampleTrackAt(sPos);
-    const arch = new THREE.Mesh(
-      tunnelArchGeo,
-      i % 2 === 0 ? tunnelCyanMat : tunnelPinkMat
+  if (isGreenHill) {
+    // 1. Trackside Sonic Star Posts along non-loop curves
+    const postSpots: KartTrackPoint[] = [];
+    for (let i = 0; i < 48; i++) {
+      const pt = sampleTrackAt(((i + 0.5) / 48) % 1, samples);
+      if (!pt.isLoop) postSpots.push(pt);
+    }
+    const postPole = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.14, 0.18, 4.4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.72, roughness: 0.25 }),
+      postSpots.length
     );
-    arch.position.set(pt.x, pt.y + 0.2, pt.z);
-    arch.rotation.y = Math.atan2(pt.tx, pt.tz) + Math.PI / 2;
-    scene.add(arch);
+    const postOrb = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.48, 10, 8),
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xdc2626,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      }),
+      postSpots.length
+    );
+    for (let i = 0; i < postSpots.length; i++) {
+      const pt = postSpots[i];
+      const side = i % 2 === 0 ? 1 : -1;
+      const px = pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 1.65);
+      const pz = pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 1.65);
+      dummy.position.set(px, pt.y + 2.1, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      postPole.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px, pt.y + 4.45, pz);
+      dummy.updateMatrix();
+      postOrb.setMatrixAt(i, dummy.matrix);
+    }
+    postPole.computeBoundingSphere();
+    postOrb.computeBoundingSphere();
+    scene.add(postPole, postOrb);
+
+    // 2. Functional 360° Loop Structural Ribs, Checkered Casing Spars & Glowing Overhead Rings!
+    const loopSamples = samples.filter((sp) => sp.isLoop);
+    const ribGeo = new THREE.BoxGeometry((TRACK_HALF_WIDTH + 2.4) * 2, 1.35, 1.85);
+    const ribMat = new THREE.MeshStandardMaterial({
+      map: createGreenHillCheckerCliffTexture(maxAnisotropy),
+      roughness: 0.65,
+      metalness: 0.12,
+    });
+    const ribStep = Math.max(1, Math.floor(loopSamples.length / 26));
+    const chosenRibs = loopSamples.filter((_, idx) => idx % ribStep === 0);
+    const loopRibMesh = new THREE.InstancedMesh(ribGeo, ribMat, chosenRibs.length);
+    for (let i = 0; i < chosenRibs.length; i++) {
+      const lp = chosenRibs[i];
+      _loopVecX.set(-lp.rx, -lp.ry, -lp.rz).normalize();
+      _loopVecY.set(lp.ux, lp.uy, lp.uz).normalize();
+      _loopVecZ.set(lp.tx, lp.ty, lp.tz).normalize();
+      _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+      dummy.quaternion.setFromRotationMatrix(_loopBasisMat);
+      dummy.position.set(
+        lp.x - lp.ux * 1.1,
+        lp.y - lp.uy * 1.1,
+        lp.z - lp.uz * 1.1
+      );
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      loopRibMesh.setMatrixAt(i, dummy.matrix);
+    }
+    loopRibMesh.computeBoundingSphere();
+    scene.add(loopRibMesh);
+
+    // Neon Sonic Speed Gates at both Loop Entrances + Golden Chaos Rings hovering inside both 360° loops!
+    const ringGeo = new THREE.TorusGeometry(0.95, 0.19, 10, 22);
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.55,
+      metalness: 0.9,
+      roughness: 0.15,
+    });
+    const loopGateMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.72,
+      roughness: 0.2,
+      metalness: 0.75,
+    });
+    let prevLoopFlag = false;
+    for (let idx = 0; idx < samples.length; idx++) {
+      const sp = samples[idx];
+      if (sp.isLoop && !prevLoopFlag) {
+        // Loop Entry Archway!
+        const gate = new THREE.Mesh(
+          new THREE.TorusGeometry(TRACK_HALF_WIDTH + 1.8, 0.58, 10, 24, Math.PI),
+          loopGateMat
+        );
+        gate.position.set(sp.x, sp.y + 0.1, sp.z);
+        gate.rotation.y = Math.atan2(sp.tx, sp.tz);
+        scene.add(gate);
+      }
+      prevLoopFlag = Boolean(sp.isLoop);
+    }
+
+    const loopRingStep = Math.max(1, Math.floor(loopSamples.length / 18));
+    for (let i = 0; i < loopSamples.length; i += loopRingStep) {
+      const lp = loopSamples[i];
+      const rMesh = new THREE.Mesh(ringGeo, ringMat);
+      rMesh.position.set(
+        lp.x + lp.ux * 1.9,
+        lp.y + lp.uy * 1.9,
+        lp.z + lp.uz * 1.9
+      );
+      rMesh.rotation.y = lp.s * Math.PI * 16;
+      scene.add(rMesh);
+      ghSpinningRings.push(rMesh);
+    }
+
+    // 3. Cascading Blue Waterfall Cliff beside the Western Coastal Bay (s ~ 0.30)
+    const wfPt = sampleTrackAt(0.3, samples);
+    const wfGroup = new THREE.Group();
+    wfGroup.position.set(
+      wfPt.x + wfPt.rx * (TRACK_HALF_WIDTH + 22),
+      -1.5,
+      wfPt.z + wfPt.rz * (TRACK_HALF_WIDTH + 22)
+    );
+    wfGroup.rotation.y = Math.atan2(-wfPt.rx, -wfPt.rz);
+
+    const wfCliff = new THREE.Mesh(
+      new THREE.BoxGeometry(19, 30, 12),
+      bridgePillarMat
+    );
+    wfCliff.position.set(0, 15, -2);
+    const wfGrassCap = new THREE.Mesh(
+      new THREE.BoxGeometry(20.4, 2.4, 13.4),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78 })
+    );
+    wfGrassCap.position.set(0, 30.4, -2);
+    const wfWaterSheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(9.2, 28.5),
+      new THREE.MeshBasicMaterial({
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+      })
+    );
+    wfWaterSheet.position.set(0, 14.2, 4.25);
+    ghWaterfallMesh = wfWaterSheet;
+
+    const wfFoam = new THREE.Mesh(
+      new THREE.RingGeometry(2.4, 6.8, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0xf0f9ff,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+      })
+    );
+    wfFoam.rotation.x = -Math.PI / 2;
+    wfFoam.position.set(0, 0.25, 4.6);
+    wfGroup.add(wfCliff, wfGrassCap, wfWaterSheet, wfFoam);
+    scene.add(wfGroup);
+
+    // 4. Floating Golden Chaos Rings along Straights, Bridges & Spring Ramp!
+    const ringPlacements: Array<{ s: number; lateral: number; yAdd: number }> = [
+      { s: 0.02, lateral: -4.2, yAdd: 1.6 },
+      { s: 0.03, lateral: -4.2, yAdd: 1.6 },
+      { s: 0.04, lateral: -4.2, yAdd: 1.6 },
+      { s: 0.21, lateral: 6.4, yAdd: 1.8 },
+      { s: 0.22, lateral: 6.4, yAdd: 1.8 },
+      { s: 0.38, lateral: -6.5, yAdd: 1.7 },
+      { s: 0.39, lateral: -6.5, yAdd: 1.7 },
+      { s: 0.49, lateral: 0, yAdd: 4.1 },
+      { s: 0.59, lateral: 0, yAdd: 1.8 },
+      { s: 0.6, lateral: 0, yAdd: 1.8 },
+      { s: 0.81, lateral: 6.6, yAdd: 1.7 },
+      { s: 0.82, lateral: 6.6, yAdd: 1.7 },
+      { s: 0.92, lateral: 0, yAdd: 2.2 },
+    ];
+    for (const rp of ringPlacements) {
+      const pt = sampleTrackAt(rp.s, samples);
+      const rMesh = new THREE.Mesh(ringGeo, ringMat);
+      rMesh.position.set(
+        pt.x + pt.rx * rp.lateral,
+        pt.y + rp.yAdd,
+        pt.z + pt.rz * rp.lateral
+      );
+      rMesh.userData.baseY = pt.y + rp.yAdd;
+      rMesh.rotation.y = rp.s * Math.PI * 10;
+      scene.add(rMesh);
+      ghSpinningRings.push(rMesh);
+    }
+
+    // 5. Classic Carved Green Hill Totem Pillars overlooking Curves
+    const totemBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      roughness: 0.75,
+    });
+    const totemAccentMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.4,
+      roughness: 0.35,
+    });
+    const totemEyeMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const totemSpots: Array<[number, number]> = [
+      [0.18, 1],
+      [0.27, -1],
+      [0.42, 1],
+      [0.54, -1],
+      [0.8, 1],
+      [0.91, -1],
+    ];
+    for (const [sPos, side] of totemSpots) {
+      const pt = sampleTrackAt(sPos, samples);
+      if (pt.isLoop) continue;
+      const totem = new THREE.Group();
+      totem.position.set(
+        pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 6.5),
+        pt.y - 1.2,
+        pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 6.5)
+      );
+      totem.rotation.y = Math.atan2(-pt.rx * side, -pt.rz * side);
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.2, 2.2), totemBodyMat);
+      base.position.y = 4.1;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.3, 2.35), totemAccentMat);
+      band.position.y = 4.6;
+      const wings = new THREE.Mesh(new THREE.BoxGeometry(5.8, 1.1, 0.7), totemAccentMat);
+      wings.position.y = 6.2;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.4, 2.5), totemBodyMat);
+      head.position.y = 8.9;
+      for (const ex of [-0.65, 0.65]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), totemEyeMat);
+        eye.position.set(ex, 9.1, 1.25);
+        totem.add(eye);
+      }
+      totem.add(base, band, wings, head);
+      scene.add(totem);
+    }
+  } else {
+    // Trackside Glowing Streetlamps (alternating left & right)
+    const lampCount = 40;
+    const lampPoleMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.12, 0.16, 6.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.35 }),
+      lampCount
+    );
+    const lampHeadMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.45, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+      lampCount
+    );
+    for (let i = 0; i < lampCount; i++) {
+      const pt = sampleTrackAt(((i + 0.5) / lampCount) % 1, samples);
+      const side = i % 2 === 0 ? 1 : -1;
+      const px = pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 1.55);
+      const pz = pt.z + pt.rz * side * (TRACK_HALF_WIDTH + 1.55);
+      dummy.position.set(px, pt.y + 3.0, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      lampPoleMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(px - pt.rx * side * 0.45, pt.y + 6.1, pz - pt.rz * side * 0.45);
+      dummy.updateMatrix();
+      lampHeadMesh.setMatrixAt(i, dummy.matrix);
+    }
+    lampPoleMesh.computeBoundingSphere();
+    lampHeadMesh.computeBoundingSphere();
+    scene.add(lampPoleMesh, lampHeadMesh);
+
+    // Neon Cyber-Alpine Speed Tunnel Arches on the fast return sweep (s: 0.80 .. 0.90)
+    const tunnelArchGeo = new THREE.TorusGeometry(TRACK_HALF_WIDTH + 1.6, 0.52, 8, 22, Math.PI);
+    const tunnelCyanMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.7,
+    });
+    const tunnelPinkMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0xf43f5e,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.7,
+    });
+    for (let i = 0; i < 10; i++) {
+      const sPos = 0.8 + i * 0.011;
+      const pt = sampleTrackAt(sPos, samples);
+      const arch = new THREE.Mesh(
+        tunnelArchGeo,
+        i % 2 === 0 ? tunnelCyanMat : tunnelPinkMat
+      );
+      arch.position.set(pt.x, pt.y + 0.2, pt.z);
+      arch.rotation.y = Math.atan2(pt.tx, pt.tz);
+      scene.add(arch);
+    }
   }
 
   // Corner Chevron Warning Signs along outer curves
@@ -6457,14 +7072,15 @@ export function buildKartWorld(
     emissiveIntensity: 0.35,
   });
   for (const [sPos, side] of [
-    [0.14, 1],
-    [0.24, -1],
+    [0.18, 1],
+    [0.29, -1],
     [0.42, 1],
-    [0.64, 1],
-    [0.78, -1],
-    [0.91, 1],
+    [0.57, 1],
+    [0.82, -1],
+    [0.92, 1],
   ] as Array<[number, number]>) {
-    const pt = sampleTrackAt(sPos);
+    const pt = sampleTrackAt(sPos, samples);
+    if (pt.isLoop) continue;
     const signGroup = new THREE.Group();
     signGroup.position.set(
       pt.x + pt.rx * side * (TRACK_HALF_WIDTH + 2.2),
@@ -6483,7 +7099,7 @@ export function buildKartWorld(
   }
 
   // Grand Checkered Start / Finish Archway with Interactive 3-Light Starting Gantry
-  const startPt = sampleTrackAt(0.0);
+  const startPt = sampleTrackAt(0.0, samples);
   const startAngle = Math.atan2(startPt.tx, startPt.tz);
   const startGroup = new THREE.Group();
   startGroup.position.set(startPt.x, startPt.y, startPt.z);
@@ -6530,7 +7146,9 @@ export function buildKartWorld(
   const archSign = new THREE.Mesh(
     new THREE.BoxGeometry((TRACK_HALF_WIDTH + 1.9) * 2, 3.0, 0.65),
     new THREE.MeshStandardMaterial({
-      map: createBannerTexture(maxAnisotropy),
+      map: isGreenHill
+        ? createGreenHillBannerTexture(maxAnisotropy)
+        : createBannerTexture(maxAnisotropy),
       roughness: 0.35,
     })
   );
@@ -6569,7 +7187,7 @@ export function buildKartWorld(
   startGroup.add(lRed, lAmber, lGreen);
   scene.add(startGroup);
 
-  // Boost Pads along track
+  // Boost Pads along track (oriented cleanly to track tangent & surface normal U)
   const boostTex = createBoostChevronTexture(maxAnisotropy);
   const boostMat = new THREE.MeshBasicMaterial({
     map: boostTex,
@@ -6578,16 +7196,21 @@ export function buildKartWorld(
     polygonOffsetUnits: -2,
   });
   for (const pad of boostPads) {
-    const pt = sampleTrackAt(pad.s);
+    const pt = sampleTrackAt(pad.s, samples);
+    _loopVecX.set(-pt.rx, -pt.ry, -pt.rz).normalize();
+    _loopVecY.set(pt.ux, pt.uy, pt.uz).normalize();
+    _loopVecZ.set(pt.tx, pt.ty, pt.tz).normalize();
+    _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+
     if (pad.isRamp) {
       // Raised 3D Jump Ramp with bright boost chevrons!
       const rampGroup = new THREE.Group();
       rampGroup.position.set(
-        pt.x + pt.rx * pad.lateral,
-        pt.y + 0.35,
-        pt.z + pt.rz * pad.lateral
+        pt.x + pt.rx * pad.lateral + pt.ux * 0.35,
+        pt.y + pt.ry * pad.lateral + pt.uy * 0.35,
+        pt.z + pt.rz * pad.lateral + pt.uz * 0.35
       );
-      rampGroup.rotation.y = Math.atan2(pt.tx, pt.tz);
+      rampGroup.quaternion.setFromRotationMatrix(_loopBasisMat);
       const deck = new THREE.Mesh(
         new THREE.BoxGeometry(5.6, 0.36, 7.2),
         new THREE.MeshStandardMaterial({
@@ -6598,19 +7221,25 @@ export function buildKartWorld(
         })
       );
       deck.rotation.x = -0.18;
-      rampGroup.add(deck);
+      const rampSupport = new THREE.Mesh(
+        new THREE.BoxGeometry(5.3, 0.96, 3.4),
+        bridgePillarMat
+      );
+      rampSupport.position.set(0, 0.08, 1.75);
+      rampGroup.add(deck, rampSupport);
       scene.add(rampGroup);
     } else {
-      const padMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 5.8), boostMat);
-      padMesh.position.set(
-        pt.x + pt.rx * pad.lateral,
-        pt.y + 0.06,
-        pt.z + pt.rz * pad.lateral
+      const padHolder = new THREE.Group();
+      padHolder.position.set(
+        pt.x + pt.rx * pad.lateral + pt.ux * 0.06,
+        pt.y + pt.ry * pad.lateral + pt.uy * 0.06,
+        pt.z + pt.rz * pad.lateral + pt.uz * 0.06
       );
-      padMesh.rotation.order = 'YXZ';
-      padMesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+      padHolder.quaternion.setFromRotationMatrix(_loopBasisMat);
+      const padMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 5.8), boostMat);
       padMesh.rotation.x = -Math.PI / 2;
-      scene.add(padMesh);
+      padHolder.add(padMesh);
+      scene.add(padHolder);
     }
   }
 
@@ -6643,13 +7272,18 @@ export function buildKartWorld(
 
   const boxGroups = new Map<string, THREE.Group>();
   for (const box of itemBoxes) {
-    const pt = sampleTrackAt(box.s);
+    const pt = sampleTrackAt(box.s, samples);
     const grp = new THREE.Group();
     grp.position.set(
-      pt.x + pt.rx * box.lateral,
-      pt.y + 1.45,
-      pt.z + pt.rz * box.lateral
+      pt.x + pt.rx * box.lateral + pt.ux * 1.45,
+      pt.y + pt.ry * box.lateral + pt.uy * 1.45,
+      pt.z + pt.rz * box.lateral + pt.uz * 1.45
     );
+    _loopVecX.set(-pt.rx, -pt.ry, -pt.rz).normalize();
+    _loopVecY.set(pt.ux, pt.uy, pt.uz).normalize();
+    _loopVecZ.set(pt.tx, pt.ty, pt.tz).normalize();
+    _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+    grp.quaternion.setFromRotationMatrix(_loopBasisMat);
     const inner = new THREE.Mesh(boxInnerGeo, boxInnerMat);
     const outer = new THREE.Mesh(boxShellGeo, boxShellMat);
     outer.rotation.set(Math.PI / 4, Math.PI / 4, 0);
@@ -6661,95 +7295,271 @@ export function buildKartWorld(
     boxGroups.set(box.id, grp);
   }
 
-  // Layered Snow-Dusted Pine Trees (InstancedMesh with 2 foliage tiers per tree!)
-  const treeCount = 86;
-  const trunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 2.8, 7);
-  const trunkMat = new THREE.MeshStandardMaterial({
-    color: 0x5c3a21,
-    roughness: 0.9,
-  });
-  const lowerCanopyGeo = new THREE.ConeGeometry(2.65, 5.2, 8);
-  const upperCanopyGeo = new THREE.ConeGeometry(1.9, 4.4, 8);
-  const foliageMat = new THREE.MeshStandardMaterial({
-    color: 0x166534,
-    roughness: 0.78,
-  });
-  const snowCrownMat = new THREE.MeshStandardMaterial({
-    color: 0xe0f2fe,
-    roughness: 0.7,
-  });
+  // Green Hill Zone Palm Trees + Sunflowers + Checkered Mesa Hills OR Alpine Pine Trees + Snowy Peaks
+  if (isGreenHill) {
+    const palmPlacements: Array<{ x: number; y: number; z: number; side: number; sc: number; idx: number }> = [];
+    const isClearOfAllTrack = (wx: number, wz: number, minDist: number): boolean => {
+      const minD2 = minDist * minDist;
+      for (let sIdx = 0; sIdx < samples.length; sIdx += 3) {
+        const sp = samples[sIdx];
+        const dx = wx - sp.x;
+        const dz = wz - sp.z;
+        if (dx * dx + dz * dz < minD2) return false;
+      }
+      return true;
+    };
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const lowerCanopies = new THREE.InstancedMesh(
-    lowerCanopyGeo,
-    foliageMat,
-    treeCount
-  );
-  const upperCanopies = new THREE.InstancedMesh(
-    upperCanopyGeo,
-    snowCrownMat,
-    treeCount
-  );
-  const tint = new THREE.Color();
+    for (let i = 0; i < 120; i++) {
+      const pt = sampleTrackAt((i / 120 + 0.008) % 1, samples);
+      if (pt.isLoop) continue;
+      const side = i % 2 === 0 ? 1 : -1;
+      const dist = TRACK_HALF_WIDTH + 9.8 + ((i * 11) % 28);
+      const x = pt.x + pt.rx * side * dist;
+      const z = pt.z + pt.rz * side * dist;
+      if (!isClearOfAllTrack(x, z, TRACK_HALF_WIDTH + 6.5)) continue;
+      const sc = 0.88 + ((i * 17) % 36) / 100;
+      const baseY = Math.max(-1.4, pt.y - 2.4);
+      palmPlacements.push({ x, y: baseY, z, side, sc, idx: i });
+    }
 
-  for (let i = 0; i < treeCount; i++) {
-    const pt = sampleTrackAt((i / treeCount + 0.013) % 1);
-    const side = i % 2 === 0 ? 1 : -1;
-    const dist = TRACK_HALF_WIDTH + 9.5 + ((i * 7) % 24);
-    const x = pt.x + pt.rx * side * dist;
-    const z = pt.z + pt.rz * side * dist;
-    const scale = 0.95 + ((i * 19) % 35) / 100;
+    const palmTrunkGeo = new THREE.CylinderGeometry(0.32, 0.58, 8.6, 7);
+    const palmTrunkMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      roughness: 0.85,
+    });
+    const palmCrownGeo = new THREE.SphereGeometry(0.75, 8, 6);
+    const palmCoconutMat = new THREE.MeshStandardMaterial({
+      color: 0x451a03,
+      roughness: 0.78,
+    });
+    const frondGeo = new THREE.ConeGeometry(1.15, 5.2, 5);
+    frondGeo.translate(0, 2.3, 0);
+    frondGeo.rotateX(Math.PI * 0.42);
+    const frondMat = new THREE.MeshStandardMaterial({
+      color: 0x16a34a,
+      roughness: 0.65,
+    });
 
-    dummy.position.set(x, -0.4, z);
-    dummy.scale.set(scale, scale, scale);
-    dummy.rotation.y = (i * 1.1) % (Math.PI * 2);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(x, 3.1 * scale, z);
-    dummy.updateMatrix();
-    lowerCanopies.setMatrixAt(i, dummy.matrix);
-    tint.setHSL(0.36 + ((i % 5) - 2) * 0.015, 0.56, 0.24 + (i % 4) * 0.035);
-    lowerCanopies.setColorAt(i, tint);
-
-    dummy.position.set(x, 5.6 * scale, z);
-    dummy.updateMatrix();
-    upperCanopies.setMatrixAt(i, dummy.matrix);
-  }
-  trunks.computeBoundingSphere();
-  lowerCanopies.computeBoundingSphere();
-  upperCanopies.computeBoundingSphere();
-  scene.add(trunks, lowerCanopies, upperCanopies);
-
-  // Towering Snow-Capped Alpine Peaks framing the horizon
-  const peakMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.85,
-  });
-  const capMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    roughness: 0.65,
-  });
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    const rad = 235 + (i % 3) * 40;
-    const px = 58 + Math.cos(angle) * rad;
-    const pz = Math.sin(angle) * rad;
-    const h = 68 + (i % 4) * 24;
-    const r = 40 + (i % 3) * 12;
-
-    const mountain = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), peakMat);
-    mountain.position.set(px, h * 0.5 - 3, pz);
-    mountain.rotation.y = i * 0.4;
-    scene.add(mountain);
-
-    const snowCap = new THREE.Mesh(
-      new THREE.ConeGeometry(r * 0.44, h * 0.44, 8),
-      capMat
+    const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmPlacements.length);
+    const palmCoconuts = new THREE.InstancedMesh(
+      palmCrownGeo,
+      palmCoconutMat,
+      palmPlacements.length
     );
-    snowCap.position.set(px, h * 0.79 - 3, pz);
-    snowCap.rotation.y = i * 0.4;
-    scene.add(snowCap);
+    const palmFronds = new THREE.InstancedMesh(frondGeo, frondMat, palmPlacements.length * 5);
+    const frondTint = new THREE.Color();
+
+    for (let i = 0; i < palmPlacements.length; i++) {
+      const p = palmPlacements[i];
+      dummy.position.set(p.x, p.y + 4.3 * p.sc, p.z);
+      dummy.scale.set(p.sc, p.sc, p.sc);
+      dummy.rotation.set(0.06 * p.side, (p.idx * 0.9) % (Math.PI * 2), -0.05 * p.side);
+      dummy.updateMatrix();
+      palmTrunks.setMatrixAt(i, dummy.matrix);
+
+      const topY = p.y + 8.5 * p.sc;
+      dummy.position.set(p.x, topY - 0.3 * p.sc, p.z);
+      dummy.scale.set(p.sc, p.sc, p.sc);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      palmCoconuts.setMatrixAt(i, dummy.matrix);
+
+      for (let f = 0; f < 5; f++) {
+        dummy.position.set(p.x, topY, p.z);
+        dummy.rotation.set(0, (p.idx * 0.6 + (f / 5) * Math.PI * 2) % (Math.PI * 2), 0);
+        dummy.scale.set(p.sc, p.sc, p.sc);
+        dummy.updateMatrix();
+        const fIdx = i * 5 + f;
+        palmFronds.setMatrixAt(fIdx, dummy.matrix);
+        frondTint.setHSL(0.35 + ((f + p.idx) % 3) * 0.015, 0.76, 0.4 + (f % 2) * 0.07);
+        palmFronds.setColorAt(fIdx, frondTint);
+      }
+    }
+    palmTrunks.computeBoundingSphere();
+    palmCoconuts.computeBoundingSphere();
+    palmFronds.computeBoundingSphere();
+    scene.add(palmTrunks, palmCoconuts, palmFronds);
+
+    // Tall Cheerful Green Hill Sunflowers along non-loop road shoulders
+    const sfPlacements: Array<{ pt: KartTrackPoint; side: number; x: number; z: number }> = [];
+    for (let i = 0; i < 36; i++) {
+      const pt = sampleTrackAt((i / 36 + 0.025) % 1, samples);
+      if (pt.isLoop) continue;
+      const side = i % 2 === 0 ? -1 : 1;
+      const dist = TRACK_HALF_WIDTH + 4.4;
+      const x = pt.x + pt.rx * side * dist;
+      const z = pt.z + pt.rz * side * dist;
+      if (!isClearOfAllTrack(x, z, TRACK_HALF_WIDTH + 2.6)) continue;
+      sfPlacements.push({ pt, side, x, z });
+    }
+    const sfStalks = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.14, 0.18, 4.0, 6),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 }),
+      sfPlacements.length
+    );
+    const sfPetals = new THREE.InstancedMesh(
+      new THREE.TorusGeometry(0.95, 0.34, 6, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xeab308,
+        emissiveIntensity: 0.25,
+        roughness: 0.45,
+      }),
+      sfPlacements.length
+    );
+    const sfCenters = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.66, 0.66, 0.36, 10),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }),
+      sfPlacements.length
+    );
+    for (let i = 0; i < sfPlacements.length; i++) {
+      const sf = sfPlacements[i];
+      dummy.position.set(sf.x, sf.pt.y + 1.4, sf.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sfStalks.setMatrixAt(i, dummy.matrix);
+
+      const faceYaw = Math.atan2(-sf.pt.rx * sf.side, -sf.pt.rz * sf.side);
+      dummy.position.set(sf.x, sf.pt.y + 3.55, sf.z);
+      dummy.rotation.set(0, faceYaw, 0);
+      dummy.updateMatrix();
+      sfPetals.setMatrixAt(i, dummy.matrix);
+
+      dummy.rotation.set(Math.PI / 2, 0, -faceYaw);
+      dummy.updateMatrix();
+      sfCenters.setMatrixAt(i, dummy.matrix);
+    }
+    sfStalks.computeBoundingSphere();
+    sfPetals.computeBoundingSphere();
+    sfCenters.computeBoundingSphere();
+    scene.add(sfStalks, sfPetals, sfCenters);
+
+    // Flat-topped Emerald-Capped Checkered Mesa Cliffs framing the wider horizon
+    const mesaSideMat = new THREE.MeshStandardMaterial({
+      map: createGreenHillCheckerCliffTexture(maxAnisotropy),
+      roughness: 0.72,
+    });
+    const mesaTopMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      roughness: 0.76,
+    });
+    for (let i = 0; i < 16; i++) {
+      const angle = (i / 16) * Math.PI * 2;
+      const rad = 395 + (i % 3) * 48;
+      const mx = Math.cos(angle) * rad;
+      const mz = Math.sin(angle) * rad;
+      const h = 44 + (i % 4) * 18;
+      const rBot = 32 + (i % 3) * 12;
+      const rTop = rBot * 0.72;
+
+      const cliff = new THREE.Mesh(
+        new THREE.CylinderGeometry(rTop, rBot, h, 8),
+        mesaSideMat
+      );
+      cliff.position.set(mx, h * 0.5 - 3, mz);
+      cliff.rotation.y = i * 0.45;
+      scene.add(cliff);
+
+      const turfCap = new THREE.Mesh(
+        new THREE.CylinderGeometry(rTop * 1.05, rTop * 1.02, 3.2, 8),
+        mesaTopMat
+      );
+      turfCap.position.set(mx, h - 1.8, mz);
+      turfCap.rotation.y = i * 0.45;
+      scene.add(turfCap);
+    }
+  } else {
+    // Layered Snow-Dusted Pine Trees (InstancedMesh with 2 foliage tiers per tree!)
+    const treeCount = 86;
+    const trunkGeo = new THREE.CylinderGeometry(0.42, 0.62, 2.8, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3a21,
+      roughness: 0.9,
+    });
+    const lowerCanopyGeo = new THREE.ConeGeometry(2.65, 5.2, 8);
+    const upperCanopyGeo = new THREE.ConeGeometry(1.9, 4.4, 8);
+    const foliageMat = new THREE.MeshStandardMaterial({
+      color: 0x166534,
+      roughness: 0.78,
+    });
+    const snowCrownMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      roughness: 0.7,
+    });
+
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const lowerCanopies = new THREE.InstancedMesh(
+      lowerCanopyGeo,
+      foliageMat,
+      treeCount
+    );
+    const upperCanopies = new THREE.InstancedMesh(
+      upperCanopyGeo,
+      snowCrownMat,
+      treeCount
+    );
+    const tint = new THREE.Color();
+
+    for (let i = 0; i < treeCount; i++) {
+      const pt = sampleTrackAt((i / treeCount + 0.013) % 1, samples);
+      const side = i % 2 === 0 ? 1 : -1;
+      const dist = TRACK_HALF_WIDTH + 9.5 + ((i * 7) % 24);
+      const x = pt.x + pt.rx * side * dist;
+      const z = pt.z + pt.rz * side * dist;
+      const scale = 0.95 + ((i * 19) % 35) / 100;
+
+      dummy.position.set(x, -0.4, z);
+      dummy.scale.set(scale, scale, scale);
+      dummy.rotation.y = (i * 1.1) % (Math.PI * 2);
+      dummy.updateMatrix();
+      trunks.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(x, 3.1 * scale, z);
+      dummy.updateMatrix();
+      lowerCanopies.setMatrixAt(i, dummy.matrix);
+      tint.setHSL(0.36 + ((i % 5) - 2) * 0.015, 0.56, 0.24 + (i % 4) * 0.035);
+      lowerCanopies.setColorAt(i, tint);
+
+      dummy.position.set(x, 5.6 * scale, z);
+      dummy.updateMatrix();
+      upperCanopies.setMatrixAt(i, dummy.matrix);
+    }
+    trunks.computeBoundingSphere();
+    lowerCanopies.computeBoundingSphere();
+    upperCanopies.computeBoundingSphere();
+    scene.add(trunks, lowerCanopies, upperCanopies);
+
+    // Towering Snow-Capped Alpine Peaks framing the horizon
+    const peakMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.85,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.65,
+    });
+    for (let i = 0; i < 16; i++) {
+      const angle = (i / 16) * Math.PI * 2;
+      const rad = 235 + (i % 3) * 40;
+      const px = 58 + Math.cos(angle) * rad;
+      const pz = Math.sin(angle) * rad;
+      const h = 68 + (i % 4) * 24;
+      const r = 40 + (i % 3) * 12;
+
+      const mountain = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), peakMat);
+      mountain.position.set(px, h * 0.5 - 3, pz);
+      mountain.rotation.y = i * 0.4;
+      scene.add(mountain);
+
+      const snowCap = new THREE.Mesh(
+        new THREE.ConeGeometry(r * 0.44, h * 0.44, 8),
+        capMat
+      );
+      snowCap.position.set(px, h * 0.79 - 3, pz);
+      snowCap.rotation.y = i * 0.4;
+      scene.add(snowCap);
+    }
   }
 
   // Helper to instantiate any playable/NPC standard kart rig
@@ -6813,15 +7623,36 @@ export function buildKartWorld(
     timeSec: number,
     dt: number
   ) => {
-    const pt = sampleTrackAt(racer.s);
-    rig.root.position.set(racer.x, pt.y, racer.z);
+    const pt = sampleTrackAt(racer.s, samples);
+    rig.root.position.set(
+      pt.x + pt.rx * racer.lateral,
+      pt.y + pt.ry * racer.lateral,
+      pt.z + pt.rz * racer.lateral
+    );
+    const relYaw = pt.isLoop
+      ? racer.loopRelYaw
+      : normalizeAngle(racer.yaw - Math.atan2(pt.tx, pt.tz));
     const driftVisualYaw = racer.drifting ? -racer.driftDir * 0.22 : 0;
     const spinYaw = racer.spinoutTimer > 0 ? racer.spinoutTimer * 12 : 0;
-    rig.root.rotation.y = racer.yaw + driftVisualYaw + spinYaw;
+    const visYaw = relYaw + driftVisualYaw + spinYaw;
+    const cosY = Math.cos(visYaw);
+    const sinY = Math.sin(visYaw);
+    _loopVecZ
+      .set(
+        pt.tx * cosY - pt.rx * sinY,
+        pt.ty * cosY - pt.ry * sinY,
+        pt.tz * cosY - pt.rz * sinY
+      )
+      .normalize();
+    _loopVecY.set(pt.ux, pt.uy, pt.uz).normalize();
+    _loopVecX.crossVectors(_loopVecY, _loopVecZ).normalize();
+    _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+    rig.root.quaternion.setFromRotationMatrix(_loopBasisMat);
+
     rig.bodyPivot.position.y = racer.hopY;
     rig.shadowMesh.scale.setScalar(Math.max(0.45, 1 - racer.hopY * 0.1));
     rig.bodyPivot.rotation.x =
-      -Math.asin(Math.max(-0.5, Math.min(0.5, pt.ty))) -
+      (pt.isLoop ? 0 : -Math.asin(Math.max(-0.5, Math.min(0.5, pt.ty)))) -
       Math.max(-0.22, Math.min(0.22, racer.hopVel * 0.018));
     rig.bodyPivot.rotation.z =
       -racer.steerAngle * 0.11 + (racer.drifting ? racer.driftDir * 0.1 : 0);
@@ -6929,20 +7760,26 @@ export function buildKartWorld(
       }
     }
 
-    // Place Bowser & Koopa Troopa Ambulance
+    // Place Bowser & Koopa Troopa Ambulance (follows full 3D loop basis too!)
     if (bowser) {
-      const bPt = sampleTrackAt(bowser.s);
+      const bPt = sampleTrackAt(bowser.s, samples);
       bowserKart.root.position.set(
         bPt.x + bPt.rx * bowser.lateral,
-        bPt.y,
+        bPt.y + bPt.ry * bowser.lateral,
         bPt.z + bPt.rz * bowser.lateral
       );
-      const bHeading = Math.atan2(bPt.tx, bPt.tz);
-      const bSpinYaw = bowser.spinoutTimer > 0 ? bowser.spinoutTimer * 10 : 0;
-      bowserKart.root.rotation.y = bHeading + bSpinYaw;
-      bowserKart.bodyPivot.rotation.x = -Math.asin(
-        Math.max(-0.5, Math.min(0.5, bPt.ty))
-      );
+      _loopVecZ.set(bPt.tx, bPt.ty, bPt.tz).normalize();
+      _loopVecY.set(bPt.ux, bPt.uy, bPt.uz).normalize();
+      _loopVecX.crossVectors(_loopVecY, _loopVecZ).normalize();
+      _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+      bowserKart.root.quaternion.setFromRotationMatrix(_loopBasisMat);
+      if (bowser.spinoutTimer > 0) {
+        _spinQuat.setFromAxisAngle(_localYAxis, bowser.spinoutTimer * 10);
+        bowserKart.root.quaternion.multiply(_spinQuat);
+      }
+      bowserKart.bodyPivot.rotation.x = bPt.isLoop
+        ? 0
+        : -Math.asin(Math.max(-0.5, Math.min(0.5, bPt.ty)));
       bowserKart.bodyPivot.rotation.z = -bowser.steerAngle * 0.06;
 
       const bWheelSpin = (bowser.speed * dt) / 0.58;
@@ -6964,6 +7801,20 @@ export function buildKartWorld(
       bowserKart.bowserHead.rotation.y = Math.sin(timeSec * 2.2) * 0.16;
     }
 
+    // Animate Green Hill Spinning Gold Rings & Shimmering Waterfall
+    for (let i = 0; i < ghSpinningRings.length; i++) {
+      const ring = ghSpinningRings[i];
+      ring.rotation.y += dt * 3.6;
+      if (typeof ring.userData.baseY === 'number') {
+        ring.position.y =
+          ring.userData.baseY + Math.sin(timeSec * 3.4 + i * 0.7) * 0.22;
+      }
+    }
+    if (ghWaterfallMesh) {
+      (ghWaterfallMesh.material as THREE.MeshBasicMaterial).opacity =
+        0.78 + Math.sin(timeSec * 12) * 0.12;
+    }
+
     // Animate Dual-Layer '?' Item Boxes
     for (const box of boxes) {
       const grp = boxGroups.get(box.id);
@@ -6977,7 +7828,7 @@ export function buildKartWorld(
       }
     }
 
-    // Sync Projectile Meshes
+    // Sync Projectile Meshes along 3D surface coordinates
     const activeIds = new Set<number>();
     for (const proj of projectiles) {
       activeIds.add(proj.id);
@@ -6987,7 +7838,7 @@ export function buildKartWorld(
         projectileGroup.add(mesh);
         projectileMeshes.set(proj.id, mesh);
       }
-      const pt = sampleTrackAt(proj.s);
+      const pt = sampleTrackAt(proj.s, samples);
       let arcOffsetY = 0.16;
       if (proj.kind === 'molotov_bottle') {
         const flightT = THREE.MathUtils.clamp(1 - proj.ttl / 0.46, 0, 1);
@@ -6996,12 +7847,16 @@ export function buildKartWorld(
         arcOffsetY = 0.08;
       }
       mesh.position.set(
-        pt.x + pt.rx * proj.lateral,
-        pt.y + arcOffsetY,
-        pt.z + pt.rz * proj.lateral
+        pt.x + pt.rx * proj.lateral + pt.ux * arcOffsetY,
+        pt.y + pt.ry * proj.lateral + pt.uy * arcOffsetY,
+        pt.z + pt.rz * proj.lateral + pt.uz * arcOffsetY
       );
       if (proj.kind === 'ak47_bullet') {
-        mesh.rotation.y = Math.atan2(pt.tx, pt.tz);
+        _loopVecX.set(-pt.rx, -pt.ry, -pt.rz).normalize();
+        _loopVecY.set(pt.ux, pt.uy, pt.uz).normalize();
+        _loopVecZ.set(pt.tx, pt.ty, pt.tz).normalize();
+        _loopBasisMat.makeBasis(_loopVecX, _loopVecY, _loopVecZ);
+        mesh.quaternion.setFromRotationMatrix(_loopBasisMat);
       } else if (proj.kind === 'tusk_nail') {
         mesh.rotation.y =
           Math.atan2(pt.tx, pt.tz) + (proj.speedS < 0 ? Math.PI : 0);

@@ -5,6 +5,7 @@ import {
   BookHeart,
   BookOpen,
   Gamepad2,
+  ShoppingBag,
   Sparkles,
   Trophy,
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { playLevelUp, playUiTick } from '../game/audio';
 import { ALL_ENDING_IDS } from '../game/endings';
+import { formatBigCash } from '../game/electronicsTycoonEngine';
 
 interface TitleScreenProps {
   unlockedEndingsCount?: number;
@@ -22,6 +24,8 @@ interface TitleScreenProps {
   isAlbumOpen?: boolean;
   isArcadeOpen?: boolean;
   isTycoonOpen?: boolean;
+  isShopOpen?: boolean;
+  tycoonCash?: number;
   isEndingsOpen?: boolean;
   achievementsCount?: number;
   achievementsTotal?: number;
@@ -30,6 +34,7 @@ interface TitleScreenProps {
   onOpenAlbum?: () => void;
   onOpenArcade?: () => void;
   onOpenTycoon?: () => void;
+  onOpenShop?: () => void;
   onOpenEndings?: () => void;
   onOpenAchievements?: () => void;
   onStart: () => void;
@@ -44,6 +49,8 @@ export function TitleScreen({
   isAlbumOpen = false,
   isArcadeOpen = false,
   isTycoonOpen = false,
+  isShopOpen = false,
+  tycoonCash = 0,
   isEndingsOpen = false,
   achievementsCount = 0,
   achievementsTotal = ACHIEVEMENTS.length,
@@ -52,6 +59,7 @@ export function TitleScreen({
   onOpenAlbum,
   onOpenArcade,
   onOpenTycoon,
+  onOpenShop,
   onOpenEndings,
   onOpenAchievements,
   onStart,
@@ -69,6 +77,7 @@ export function TitleScreen({
         isAlbumOpen ||
         isArcadeOpen ||
         isTycoonOpen ||
+        isShopOpen ||
         isEndingsOpen ||
         isAchievementsOpen
       )
@@ -86,6 +95,7 @@ export function TitleScreen({
     isAlbumOpen,
     isArcadeOpen,
     isTycoonOpen,
+    isShopOpen,
     isEndingsOpen,
     isAchievementsOpen,
   ]);
@@ -326,8 +336,8 @@ export function TitleScreen({
               </button>
             </div>
 
-            {/* Row 2: Arcade + Want to make lots of money? */}
-            {(onOpenArcade || onOpenTycoon) && (
+            {/* Row 2: Arcade + Tycoon + Tycoon Shop */}
+            {(onOpenArcade || onOpenTycoon || onOpenShop) && (
               <div className="flex flex-wrap items-center gap-3">
                 {onOpenArcade && (
                   <button
@@ -356,6 +366,21 @@ export function TitleScreen({
                   >
                     <Banknote className="w-5 h-5 text-[#fde047]" />
                     <span>Want to make lots of money? Click here!</span>
+                  </button>
+                )}
+
+                {onOpenShop && (
+                  <button
+                    type="button"
+                    data-testid="open-shop-btn"
+                    onClick={() => {
+                      playUiTick();
+                      onOpenShop();
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-3.5 bg-[#1a1524] hover:bg-[#271f37] hover:-translate-y-0.5 text-[#fde047] font-display text-xl font-bold tracking-wider uppercase border-2 border-[#f59e0b] shadow-[4px_4px_0px_#e11d48] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap shrink-0 tabular-nums"
+                  >
+                    <ShoppingBag className="w-5 h-5 text-[#fda4af]" />
+                    <span>Tycoon Shop ({formatBigCash(tycoonCash)})</span>
                   </button>
                 )}
               </div>

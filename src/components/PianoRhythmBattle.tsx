@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Music, RotateCcw, Sparkles, Trophy, Volume2 } from 'lucide-react';
+import { ChevronRight, Lock, Music, RotateCcw, Sparkles, Trophy, Volume2 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS, getHouseAsset } from './AssetImage';
 import { getAudioMuted, playAllOutAttack, playLevelUp, playUiTick } from '../game/audio';
 import { getStandDefinition } from '../game/combatEngine';
+import { formatBigCash } from '../game/electronicsTycoonEngine';
 import {
   ALL_RHYTHM_TRACK_IDS,
   buildTrackChart,
@@ -12,6 +13,7 @@ import {
   preloadTrackAudio,
   RhythmTrackId,
 } from '../game/ilVentoDoro';
+import { ITS_GOING_DOWN_PRICE } from '../game/tycoonShopEngine';
 import {
   calculateAccuracyPercent,
   createInitialScoreState,
@@ -35,6 +37,7 @@ interface PianoRhythmBattleProps {
   hasSteelBall?: boolean;
   isArcadeMode?: boolean;
   initialTrackId?: RhythmTrackId;
+  unlockedArcadeTracks?: RhythmTrackId[];
   isBlocked: boolean;
   onComplete: (reward: RhythmStatReward) => void;
 }
@@ -149,12 +152,15 @@ export function PianoRhythmBattle({
   hasSteelBall = false,
   isArcadeMode = false,
   initialTrackId,
+  unlockedArcadeTracks = ['il_vento', 'dance_sbr'],
   isBlocked,
   onComplete,
 }: PianoRhythmBattleProps) {
   const stand = getStandDefinition(standId);
   const [selectedTrackId, setSelectedTrackId] = useState<RhythmTrackId>(() =>
-    isArcadeMode && initialTrackId
+    isArcadeMode &&
+    initialTrackId &&
+    unlockedArcadeTracks.includes(initialTrackId)
       ? initialTrackId
       : hasSteelBall
         ? 'dance_sbr'
@@ -304,6 +310,7 @@ export function PianoRhythmBattle({
   const handleSelectArcadeTrack = useCallback(
     (nextTrackId: RhythmTrackId) => {
       if (!isArcadeMode) return;
+      if (!unlockedArcadeTracks.includes(nextTrackId)) return;
       playUiTick();
       audioStartedRef.current = false;
       synthRef.current?.dispose();
@@ -323,7 +330,7 @@ export function PianoRhythmBattle({
       setHudScore(freshScore);
       setPhase('ready');
     },
-    [isArcadeMode]
+    [isArcadeMode, unlockedArcadeTracks]
   );
 
   const startSong = useCallback(async () => {
@@ -1106,23 +1113,30 @@ export function PianoRhythmBattle({
                       {ALL_RHYTHM_TRACK_IDS.map((id) => {
                         const meta = getRhythmTrackMeta(id);
                         const isSelected = id === trackId;
+                        const isUnlocked = unlockedArcadeTracks.includes(id);
                         return (
                           <button
                             key={id}
                             type="button"
+                            disabled={!isUnlocked}
                             data-testid={`rhythm-select-${id}`}
                             onClick={() => handleSelectArcadeTrack(id)}
-                            className={`px-3 py-1.5 border text-left transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#e11d48] border-[#facc15] text-[#f8f6f0] shadow-[2px_2px_0px_#f59e0b]'
-                                : 'bg-[#141720] hover:bg-[#1e2433] border-[#475569] text-[#cbd5e1]'
+                            className={`px-3 py-1.5 border text-left transition-colors ${
+                              !isUnlocked
+                                ? 'bg-[#0e1118] border-[#334155] text-[#64748b] cursor-not-allowed'
+                                : isSelected
+                                  ? 'bg-[#e11d48] border-[#facc15] text-[#f8f6f0] shadow-[2px_2px_0px_#f59e0b] cursor-pointer'
+                                  : 'bg-[#141720] hover:bg-[#1e2433] border-[#475569] text-[#cbd5e1] cursor-pointer'
                             }`}
                           >
-                            <span className="font-display text-sm font-bold uppercase block leading-tight">
-                              {meta.title}
+                            <span className="font-display text-sm font-bold uppercase flex items-center gap-1 leading-tight">
+                              {!isUnlocked && <Lock className="w-3 h-3 text-[#fb7185]" />}
+                              <span>{meta.title}</span>
                             </span>
-                            <span className="font-mono text-[10px] opacity-85 block">
-                              {meta.bpm} BPM · {meta.musicalKey}
+                            <span className="font-mono text-[10px] opacity-85 block tabular-nums">
+                              {isUnlocked
+                                ? `${meta.bpm} BPM · ${meta.musicalKey}`
+                                : `Locked · ${formatBigCash(ITS_GOING_DOWN_PRICE)} in Shop`}
                             </span>
                           </button>
                         );

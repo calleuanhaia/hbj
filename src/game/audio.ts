@@ -3,6 +3,7 @@ import {
   GTA_VOICE_CLIPS,
   GtaVoiceClipSpec,
 } from './gtaVoiceEngine';
+import type { KartTrackId } from './kartRaceEngine';
 import {
   SONIC_VOICE_CLIPS,
   SonicVoiceClipSpec,
@@ -1090,7 +1091,9 @@ interface KartAudioNodes {
 let kartAudio: KartAudioNodes | null = null;
 let kartMusicStep = 0;
 
-export function startKartAudioEngine(): void {
+export function startKartAudioEngine(
+  trackId: KartTrackId = 'mt_differential'
+): void {
   stopKartAudioEngine();
   const ctx = getCtx();
   if (!ctx) return;
@@ -1144,9 +1147,14 @@ export function startKartAudioEngine(): void {
     screechGain.connect(ctx.destination);
     screechSource.start();
 
-    // 3. Upbeat Arcade Kart Groove Scheduler (150 BPM eighth notes)
-    const bassPattern = [130.81, 130.81, 155.56, 174.61, 130.81, 196.0, 174.61, 155.56];
-    const leadPattern = [523.25, 0, 622.25, 587.33, 523.25, 0, 783.99, 698.46];
+    // 3. Upbeat Arcade Kart Groove Scheduler (Green Hill coastal major vs Mt. Differential minor)
+    const isGreenHill = trackId === 'green_hill_zone';
+    const bassPattern = isGreenHill
+      ? [130.81, 164.81, 196.0, 220.0, 174.61, 196.0, 220.0, 261.63]
+      : [130.81, 130.81, 155.56, 174.61, 130.81, 196.0, 174.61, 155.56];
+    const leadPattern = isGreenHill
+      ? [659.25, 523.25, 659.25, 587.33, 659.25, 587.33, 783.99, 659.25]
+      : [523.25, 0, 622.25, 587.33, 523.25, 0, 783.99, 698.46];
     kartMusicStep = 0;
     const musicTimer = window.setInterval(() => {
       if (!kartAudio) return;
@@ -1154,9 +1162,15 @@ export function startKartAudioEngine(): void {
       kartMusicStep += 1;
       playTone(bassPattern[step], 0.14, 'triangle', 0.024, 0);
       if (leadPattern[step] > 0) {
-        playTone(leadPattern[step], 0.11, 'square', 0.015, 0.01);
+        playTone(
+          leadPattern[step],
+          0.11,
+          isGreenHill ? 'triangle' : 'square',
+          isGreenHill ? 0.017 : 0.015,
+          0.01
+        );
       }
-    }, 185);
+    }, isGreenHill ? 168 : 185);
 
     kartAudio = {
       engineOsc,

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Cake, Clock, Flag, Gamepad2, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
+import { Cake, Clock, Flag, Gamepad2, Lock, Music, Pill, Sparkles, Swords, Trophy, X, Zap } from 'lucide-react';
 import { playUiTick } from '../game/audio';
 import { DrBowserRecord, loadDrBowserRecord } from '../game/drBowserEngine';
+import { formatBigCash } from '../game/electronicsTycoonEngine';
 import {
   ALL_RHYTHM_TRACK_IDS,
   getRhythmTrackMeta,
   RhythmTrackId,
 } from '../game/ilVentoDoro';
 import { RetroCharacterId } from '../game/retroCharacters';
+import { ITS_GOING_DOWN_PRICE } from '../game/tycoonShopEngine';
 import { StandId } from '../game/types';
 
 export type ArcadeGameId =
@@ -23,6 +25,8 @@ export type ArcadeGameId =
 interface ArcadeReplayModalProps {
   unlockedRetroChars?: RetroCharacterId[];
   isJohnnyKartUnlocked?: boolean;
+  unlockedRhythmTracks?: RhythmTrackId[];
+  onOpenShop?: () => void;
   onLaunchMinigame: (
     id: ArcadeGameId,
     trackId?: RhythmTrackId,
@@ -115,6 +119,8 @@ const TUCKER_ARCADE_STANDS: Array<{ id: StandId; label: string }> = [
 export function ArcadeReplayModal({
   unlockedRetroChars = [],
   isJohnnyKartUnlocked = false,
+  unlockedRhythmTracks = ['il_vento', 'dance_sbr'],
+  onOpenShop,
   onLaunchMinigame,
   onClose,
 }: ArcadeReplayModalProps) {
@@ -268,6 +274,39 @@ export function ArcadeReplayModal({
                   <div className="flex flex-col gap-1.5">
                     {ALL_RHYTHM_TRACK_IDS.map((trackId) => {
                       const track = getRhythmTrackMeta(trackId);
+                      const isLocked =
+                        trackId === 'its_going_down' &&
+                        !unlockedRhythmTracks.includes('its_going_down');
+
+                      if (isLocked) {
+                        return (
+                          <button
+                            key={trackId}
+                            type="button"
+                            data-testid={`arcade-locked-rhythm-${trackId}`}
+                            disabled={!onOpenShop}
+                            onClick={() => {
+                              if (!onOpenShop) return;
+                              playUiTick();
+                              onOpenShop();
+                            }}
+                            className={`inline-flex items-center justify-between gap-2 px-3 py-2 bg-[#10131c] border border-[#475569] text-[#94a3b8] transition-colors text-left ${
+                              onOpenShop
+                                ? 'hover:border-[#f59e0b] hover:text-[#fde047] cursor-pointer'
+                                : 'opacity-75 cursor-not-allowed'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wider">
+                              <Lock className="w-3.5 h-3.5 text-[#fb7185] shrink-0" />
+                              <span>{track.title}</span>
+                            </span>
+                            <span className="font-mono text-[10px] uppercase text-[#fde047] tabular-nums shrink-0 whitespace-nowrap">
+                              LOCKED · BUY ({formatBigCash(ITS_GOING_DOWN_PRICE)})
+                            </span>
+                          </button>
+                        );
+                      }
+
                       return (
                         <button
                           key={trackId}
