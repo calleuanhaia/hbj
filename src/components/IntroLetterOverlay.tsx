@@ -238,7 +238,7 @@ export function IntroLetterOverlay({
             </p>
 
             <p>
-              Please let me know what you think of the gift once you’ve finished; I’d love to hear your reaction.
+              Please let me know what you think of the gift once you’ve finished; I’d love to hear and see your reaction.
             </p>
 
             <p>
