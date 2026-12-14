@@ -6,12 +6,16 @@ import {
   computeUnwrapDisplayPercent,
   createTearGrid,
   GIFT_WRAP_STORAGE_KEY,
+  INTRO_LETTER_STORAGE_KEY,
   loadGiftWrapUnwrapped,
+  loadIntroLetterRead,
   markTearBlobOnGrid,
   markTearSegmentOnGrid,
   saveGiftWrapUnwrapped,
+  saveIntroLetterRead,
   shouldResetGiftWrapFromSearch,
   shouldShowGiftWrap,
+  shouldShowIntroLetter,
   StorageLike,
   TEAR_GRID_COLS,
   TEAR_GRID_ROWS,
@@ -53,6 +57,38 @@ test('first visit shows gift wrap and saving unwrapped hides it on subsequent op
   assert.equal(
     shouldShowGiftWrap({ search: '', shellState: 'title', storage }),
     true
+  );
+});
+
+test('intro letter shows on first visit before gift wrap and persists after reading', () => {
+  const storage = createMemoryStorage();
+  assert.equal(loadIntroLetterRead(storage), false);
+  assert.equal(
+    shouldShowIntroLetter({ search: '', shellState: 'title', storage }),
+    true
+  );
+
+  saveIntroLetterRead(true, storage);
+  assert.equal(storage.getItem(INTRO_LETTER_STORAGE_KEY), '1');
+  assert.equal(loadIntroLetterRead(storage), true);
+  assert.equal(
+    shouldShowIntroLetter({ search: '', shellState: 'title', storage }),
+    false
+  );
+
+  // Explicit ?letter=1 allows re-opening even after read
+  assert.equal(
+    shouldShowIntroLetter({ search: '?letter=1', shellState: 'title', storage }),
+    true
+  );
+  // Autostart deep-links skip letter on first visit
+  assert.equal(
+    shouldShowIntroLetter({
+      search: '?autostart=1',
+      shellState: 'playing',
+      storage: createMemoryStorage(),
+    }),
+    false
   );
 });
 

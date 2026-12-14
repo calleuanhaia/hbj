@@ -1993,3 +1993,22 @@ export function playGiftUnwrapRevealSfx(): void {
     // ignore Web Audio failure safely
   }
 }
+
+export function playLetterOpenSfx(): void {
+  if (typeof window === 'undefined' || isMuted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    playPaperTearTickSfx(0.42);
+    const gentleNotes = [440, 554.37, 659.25, 880];
+    gentleNotes.forEach((freq, idx) => {
+      playTone(freq, 0.34, 'sine', 0.05, 0.04 + idx * 0.075);
+    });
+  } catch {
+    // ignore Web Audio failure safely
+  }
+}

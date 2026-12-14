@@ -892,7 +892,9 @@
   .animate-dialogue-portrait,
   .animate-dialogue-card,
   .animate-gift-scrap,
-  .animate-gift-tag-float {
+  .animate-gift-tag-float,
+  .animate-letter-envelope-enter,
+  .animate-letter-paper-reveal {
     animation: none !important;
   }
 
@@ -938,4 +940,36 @@
 
 .animate-gift-scrap {
   animation: giftScrapFly 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ================= INTRO BIRTHDAY LETTER ================= */
+
+@keyframes letterEnvelopeEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes letterPaperReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-letter-envelope-enter {
+  animation: letterEnvelopeEnter 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-letter-paper-reveal {
+  animation: letterPaperReveal 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

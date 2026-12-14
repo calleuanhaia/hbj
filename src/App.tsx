@@ -21,6 +21,7 @@ import { GiftWrapOverlay } from './components/GiftWrapOverlay';
 import { HorseRaceMinigame } from './components/HorseRaceMinigame';
 import { HospitalExplore } from './components/HospitalExplore';
 import { HospitalLockerModal } from './components/HospitalLockerModal';
+import { IntroLetterOverlay } from './components/IntroLetterOverlay';
 import { IntroShowtimeOverlay } from './components/IntroShowtimeOverlay';
 import { JoJoMangaCutscene } from './components/JoJoMangaCutscene';
 import { OcarinaSpinModal } from './components/OcarinaSpinModal';
@@ -129,8 +130,10 @@ import {
 } from './game/kartRaceEngine';
 import {
   saveGiftWrapUnwrapped,
+  saveIntroLetterRead,
   shouldResetGiftWrapFromSearch,
   shouldShowGiftWrap,
+  shouldShowIntroLetter,
 } from './game/giftWrap';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
 import { ALL_RHYTHM_TRACK_IDS, RhythmTrackId } from './game/ilVentoDoro';
@@ -220,6 +223,20 @@ export default function App() {
     return shouldShowGiftWrap({ search, shellState });
   });
 
+  const [introLetterState, setIntroLetterState] = useState<{
+    open: boolean;
+    mode: 'intro' | 'replay';
+  }>(() => {
+    const search = window.location.search;
+    if (shouldResetGiftWrapFromSearch(search)) {
+      saveIntroLetterRead(false);
+    }
+    return {
+      open: shouldShowIntroLetter({ search, shellState }),
+      mode: 'intro',
+    };
+  });
+
   const handleGiftUnwrapped = useCallback(() => {
     saveGiftWrapUnwrapped(true);
     setIsGiftWrapActive(false);
@@ -228,6 +245,15 @@ export default function App() {
   const handleRewrapGift = useCallback(() => {
     saveGiftWrapUnwrapped(false);
     setIsGiftWrapActive(true);
+  }, []);
+
+  const handleOpenLetterFromTitle = useCallback(() => {
+    setIntroLetterState({ open: true, mode: 'replay' });
+  }, []);
+
+  const handleIntroLetterDone = useCallback(() => {
+    saveIntroLetterRead(true);
+    setIntroLetterState((prev) => ({ ...prev, open: false }));
   }, []);
 
   const [stage, setStage] = useState<ChapterStage>(() => {
@@ -1290,8 +1316,8 @@ export default function App() {
     return (
       <>
         <div
-          aria-hidden={isGiftWrapActive || undefined}
-          inert={isGiftWrapActive || undefined}
+          aria-hidden={isGiftWrapActive || introLetterState.open || undefined}
+          inert={isGiftWrapActive || introLetterState.open || undefined}
         >
           <TitleScreen
             unlockedEndingsCount={unlockedEndings.length}
@@ -1308,7 +1334,8 @@ export default function App() {
             achievementsCount={unlockedAchievementsCount}
             achievementsTotal={ACHIEVEMENTS.length}
             isAchievementsOpen={isAchievementsOpen}
-            isBlockedByGiftWrap={isGiftWrapActive}
+            isBlockedByGiftWrap={isGiftWrapActive || introLetterState.open}
+            onOpenLetter={handleOpenLetterFromTitle}
             onRewrapGift={handleRewrapGift}
             onOpenFicNote={() => setIsFicNoteOpen(true)}
             onOpenAlbum={() => {
@@ -1326,8 +1353,14 @@ export default function App() {
             onStart={startNewRun}
           />
         </div>
-        {isGiftWrapActive && (
+        {isGiftWrapActive && !introLetterState.open && (
           <GiftWrapOverlay onUnwrapped={handleGiftUnwrapped} />
+        )}
+        {introLetterState.open && (
+          <IntroLetterOverlay
+            mode={introLetterState.mode}
+            onDone={handleIntroLetterDone}
+          />
         )}
         {isFicNoteOpen && (
           <FicNoteModal

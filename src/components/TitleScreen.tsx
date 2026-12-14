@@ -6,6 +6,7 @@ import {
   BookOpen,
   Gamepad2,
   Gift,
+  Mail,
   ShoppingBag,
   Sparkles,
   Trophy,
@@ -32,6 +33,7 @@ interface TitleScreenProps {
   achievementsTotal?: number;
   isAchievementsOpen?: boolean;
   isBlockedByGiftWrap?: boolean;
+  onOpenLetter?: () => void;
   onRewrapGift?: () => void;
   onOpenFicNote?: () => void;
   onOpenAlbum?: () => void;
@@ -59,6 +61,7 @@ export function TitleScreen({
   achievementsTotal = ACHIEVEMENTS.length,
   isAchievementsOpen = false,
   isBlockedByGiftWrap = false,
+  onOpenLetter,
   onRewrapGift,
   onOpenFicNote,
   onOpenAlbum,
@@ -232,6 +235,21 @@ export function TitleScreen({
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#4ade80] tabular-nums">
               Endings Unlocked: {unlockedEndingsCount} / {ALL_ENDING_IDS.length}
             </span>
+          )}
+          {onOpenLetter && (
+            <button
+              type="button"
+              data-testid="open-intro-letter-btn"
+              onClick={() => {
+                playUiTick();
+                onOpenLetter();
+              }}
+              aria-label="Read birthday letter again"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1b1218]/90 hover:bg-[#2b1922] text-[#fda4af] font-mono text-xs font-bold uppercase tracking-wider border border-[#e11d48]/75 shadow-[2px_2px_0px_#0e1016] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap"
+            >
+              <Mail className="w-3.5 h-3.5 text-[#fde047]" aria-hidden="true" />
+              <span>Letter</span>
+            </button>
           )}
           {onRewrapGift && (
             <button

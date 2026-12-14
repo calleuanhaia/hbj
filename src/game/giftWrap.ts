@@ -1,6 +1,7 @@
 import type { GameShellState } from './types';
 
 export const GIFT_WRAP_STORAGE_KEY = 'larpersona_gift_unwrapped_v1';
+export const INTRO_LETTER_STORAGE_KEY = 'larpersona_intro_letter_read_v1';
 
 export const TEAR_GRID_COLS = 20;
 export const TEAR_GRID_ROWS = 12;
@@ -59,9 +60,59 @@ export function saveGiftWrapUnwrapped(
   return unwrapped;
 }
 
+export function loadIntroLetterRead(storage?: StorageLike | null): boolean {
+  const target = resolveStorage(storage);
+  if (!target) return false;
+  try {
+    return target.getItem(INTRO_LETTER_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveIntroLetterRead(
+  read: boolean,
+  storage?: StorageLike | null
+): boolean {
+  const target = resolveStorage(storage);
+  if (!target) return read;
+  try {
+    if (read) {
+      target.setItem(INTRO_LETTER_STORAGE_KEY, '1');
+    } else {
+      target.removeItem(INTRO_LETTER_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota or privacy-mode errors safely
+  }
+  return read;
+}
+
 export function shouldResetGiftWrapFromSearch(search: string): boolean {
   const params = new URLSearchParams(search);
   return params.get('resetwrap') === '1';
+}
+
+export function shouldShowIntroLetter({
+  search,
+  shellState,
+  storage,
+}: {
+  search: string;
+  shellState: GameShellState;
+  storage?: StorageLike | null;
+}): boolean {
+  const params = new URLSearchParams(search);
+  if (params.get('letter') === '1' || params.get('resetwrap') === '1') {
+    return true;
+  }
+  if (params.get('giftwrap') === '1' && !params.has('letter')) {
+    return false;
+  }
+  if (shellState !== 'title') {
+    return false;
+  }
+  return !loadIntroLetterRead(storage);
 }
 
 export function shouldShowGiftWrap({
