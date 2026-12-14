@@ -225,6 +225,11 @@ export default function App() {
     setIsGiftWrapActive(false);
   }, []);
 
+  const handleRewrapGift = useCallback(() => {
+    saveGiftWrapUnwrapped(false);
+    setIsGiftWrapActive(true);
+  }, []);
+
   const [stage, setStage] = useState<ChapterStage>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('wall') === 'glass') return 'GLASS_BREACH';
@@ -1304,6 +1309,7 @@ export default function App() {
             achievementsTotal={ACHIEVEMENTS.length}
             isAchievementsOpen={isAchievementsOpen}
             isBlockedByGiftWrap={isGiftWrapActive}
+            onRewrapGift={handleRewrapGift}
             onOpenFicNote={() => setIsFicNoteOpen(true)}
             onOpenAlbum={() => {
               setAlbumInitialTab('album');

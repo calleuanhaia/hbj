@@ -5,13 +5,14 @@ import {
   BookHeart,
   BookOpen,
   Gamepad2,
+  Gift,
   ShoppingBag,
   Sparkles,
   Trophy,
 } from 'lucide-react';
 import { AssetImage, GAME_ASSETS } from './AssetImage';
 import { ACHIEVEMENTS } from '../game/achievements';
-import { playLevelUp, playUiTick } from '../game/audio';
+import { playLevelUp, playPaperTearTickSfx, playUiTick } from '../game/audio';
 import { ALL_ENDING_IDS } from '../game/endings';
 import { formatBigCash } from '../game/electronicsTycoonEngine';
 
@@ -31,6 +32,7 @@ interface TitleScreenProps {
   achievementsTotal?: number;
   isAchievementsOpen?: boolean;
   isBlockedByGiftWrap?: boolean;
+  onRewrapGift?: () => void;
   onOpenFicNote?: () => void;
   onOpenAlbum?: () => void;
   onOpenArcade?: () => void;
@@ -57,6 +59,7 @@ export function TitleScreen({
   achievementsTotal = ACHIEVEMENTS.length,
   isAchievementsOpen = false,
   isBlockedByGiftWrap = false,
+  onRewrapGift,
   onOpenFicNote,
   onOpenAlbum,
   onOpenArcade,
@@ -229,6 +232,21 @@ export function TitleScreen({
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#4ade80] tabular-nums">
               Endings Unlocked: {unlockedEndingsCount} / {ALL_ENDING_IDS.length}
             </span>
+          )}
+          {onRewrapGift && (
+            <button
+              type="button"
+              data-testid="rewrap-gift-btn"
+              onClick={() => {
+                playUiTick();
+                playPaperTearTickSfx(0.45);
+                onRewrapGift();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1b1218]/90 hover:bg-[#2b1922] text-[#fde047] font-mono text-xs font-bold uppercase tracking-wider border border-[#f59e0b]/70 shadow-[2px_2px_0px_#0e1016] transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f59e0b] whitespace-nowrap"
+            >
+              <Gift className="w-3.5 h-3.5 text-[#fda4af]" aria-hidden="true" />
+              <span>Re-wrap Gift</span>
+            </button>
           )}
         </div>
 
