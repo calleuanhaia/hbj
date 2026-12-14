@@ -30,6 +30,7 @@ interface TitleScreenProps {
   achievementsCount?: number;
   achievementsTotal?: number;
   isAchievementsOpen?: boolean;
+  isBlockedByGiftWrap?: boolean;
   onOpenFicNote?: () => void;
   onOpenAlbum?: () => void;
   onOpenArcade?: () => void;
@@ -55,6 +56,7 @@ export function TitleScreen({
   achievementsCount = 0,
   achievementsTotal = ACHIEVEMENTS.length,
   isAchievementsOpen = false,
+  isBlockedByGiftWrap = false,
   onOpenFicNote,
   onOpenAlbum,
   onOpenArcade,
@@ -73,6 +75,7 @@ export function TitleScreen({
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (
+        isBlockedByGiftWrap ||
         isFicNoteOpen ||
         isAlbumOpen ||
         isArcadeOpen ||
@@ -91,6 +94,7 @@ export function TitleScreen({
     return () => window.removeEventListener('keydown', handleKey);
   }, [
     handleLaunchGame,
+    isBlockedByGiftWrap,
     isFicNoteOpen,
     isAlbumOpen,
     isArcadeOpen,

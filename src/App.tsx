@@ -17,6 +17,7 @@ import { FicNoteModal } from './components/FicNoteModal';
 import { ForemanFighterArena } from './components/ForemanFighterArena';
 import { ForemanTrialScene } from './components/ForemanTrialScene';
 import { GameHud } from './components/GameHud';
+import { GiftWrapOverlay } from './components/GiftWrapOverlay';
 import { HorseRaceMinigame } from './components/HorseRaceMinigame';
 import { HospitalExplore } from './components/HospitalExplore';
 import { HospitalLockerModal } from './components/HospitalLockerModal';
@@ -126,6 +127,11 @@ import {
   loadJohnnyKartUnlock,
   saveJohnnyKartUnlock,
 } from './game/kartRaceEngine';
+import {
+  saveGiftWrapUnwrapped,
+  shouldResetGiftWrapFromSearch,
+  shouldShowGiftWrap,
+} from './game/giftWrap';
 import { getPostHospitalCutsceneStage } from './game/horseRaceEngine';
 import { ALL_RHYTHM_TRACK_IDS, RhythmTrackId } from './game/ilVentoDoro';
 import {
@@ -205,6 +211,19 @@ export default function App() {
       ? 'playing'
       : 'title';
   });
+
+  const [isGiftWrapActive, setIsGiftWrapActive] = useState<boolean>(() => {
+    const search = window.location.search;
+    if (shouldResetGiftWrapFromSearch(search)) {
+      saveGiftWrapUnwrapped(false);
+    }
+    return shouldShowGiftWrap({ search, shellState });
+  });
+
+  const handleGiftUnwrapped = useCallback(() => {
+    saveGiftWrapUnwrapped(true);
+    setIsGiftWrapActive(false);
+  }, []);
 
   const [stage, setStage] = useState<ChapterStage>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1265,36 +1284,45 @@ export default function App() {
   if (shellState === 'title') {
     return (
       <>
-        <TitleScreen
-          unlockedEndingsCount={unlockedEndings.length}
-          ficNoteUnlocked={ficNoteUnlocked}
-          ficNoteCount={ficNoteEntries.length}
-          isFicNoteOpen={isFicNoteOpen}
-          albumCount={albumPhotos.length}
-          isAlbumOpen={isAlbumOpen}
-          isArcadeOpen={isArcadeOpen}
-          isTycoonOpen={isTycoonOpen}
-          isShopOpen={isShopOpen}
-          tycoonCash={tycoonState.cash}
-          isEndingsOpen={isEndingsOpen}
-          achievementsCount={unlockedAchievementsCount}
-          achievementsTotal={ACHIEVEMENTS.length}
-          isAchievementsOpen={isAchievementsOpen}
-          onOpenFicNote={() => setIsFicNoteOpen(true)}
-          onOpenAlbum={() => {
-            setAlbumInitialTab('album');
-            setIsAlbumOpen(true);
-          }}
-          onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
-          onOpenTycoon={tycoonUnlocked ? () => setIsTycoonOpen(true) : undefined}
-          onOpenShop={() => {
-            refreshTycoonState();
-            setIsShopOpen(true);
-          }}
-          onOpenEndings={() => setIsEndingsOpen(true)}
-          onOpenAchievements={() => setIsAchievementsOpen(true)}
-          onStart={startNewRun}
-        />
+        <div
+          aria-hidden={isGiftWrapActive || undefined}
+          inert={isGiftWrapActive || undefined}
+        >
+          <TitleScreen
+            unlockedEndingsCount={unlockedEndings.length}
+            ficNoteUnlocked={ficNoteUnlocked}
+            ficNoteCount={ficNoteEntries.length}
+            isFicNoteOpen={isFicNoteOpen}
+            albumCount={albumPhotos.length}
+            isAlbumOpen={isAlbumOpen}
+            isArcadeOpen={isArcadeOpen}
+            isTycoonOpen={isTycoonOpen}
+            isShopOpen={isShopOpen}
+            tycoonCash={tycoonState.cash}
+            isEndingsOpen={isEndingsOpen}
+            achievementsCount={unlockedAchievementsCount}
+            achievementsTotal={ACHIEVEMENTS.length}
+            isAchievementsOpen={isAchievementsOpen}
+            isBlockedByGiftWrap={isGiftWrapActive}
+            onOpenFicNote={() => setIsFicNoteOpen(true)}
+            onOpenAlbum={() => {
+              setAlbumInitialTab('album');
+              setIsAlbumOpen(true);
+            }}
+            onOpenArcade={arcadeUnlocked ? () => setIsArcadeOpen(true) : undefined}
+            onOpenTycoon={tycoonUnlocked ? () => setIsTycoonOpen(true) : undefined}
+            onOpenShop={() => {
+              refreshTycoonState();
+              setIsShopOpen(true);
+            }}
+            onOpenEndings={() => setIsEndingsOpen(true)}
+            onOpenAchievements={() => setIsAchievementsOpen(true)}
+            onStart={startNewRun}
+          />
+        </div>
+        {isGiftWrapActive && (
+          <GiftWrapOverlay onUnwrapped={handleGiftUnwrapped} />
+        )}
         {isFicNoteOpen && (
           <FicNoteModal
             entries={ficNoteEntries}

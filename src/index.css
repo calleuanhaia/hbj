@@ -890,9 +890,52 @@
   .animate-intro-confetti,
   .animate-dialogue-backdrop,
   .animate-dialogue-portrait,
-  .animate-dialogue-card {
+  .animate-dialogue-card,
+  .animate-gift-scrap,
+  .animate-gift-tag-float {
     animation: none !important;
+  }
+
+  .gift-half-panel,
+  .gift-canvas-layer {
+    transition-duration: 0.01ms !important;
   }
 }
 
+/* ================= FIRST-VISIT GIFT WRAP REVEAL ================= */
 
+@keyframes giftTagFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(0.8deg);
+  }
+}
+
+@keyframes giftScrapFly {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--scrap-tx, 60px), var(--scrap-ty, -90px), 0)
+      rotate(var(--scrap-rot, 165deg)) scale(0.55);
+  }
+}
+
+.gift-half-panel {
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.65s ease-out;
+  will-change: transform, opacity;
+}
+
+.animate-gift-tag-float {
+  animation: giftTagFloat 4.2s ease-in-out infinite;
+}
+
+.animate-gift-scrap {
+  animation: giftScrapFly 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

@@ -1890,3 +1890,106 @@ export function playTycoonFranchiseSfx(): void {
   });
 }
 
+// ================= GIFT WRAP PAPER TEARING SFX =================
+
+export function playPaperTearTickSfx(intensity = 0.65): void {
+  if (typeof window === 'undefined' || isMuted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const clamped = Math.max(0.2, Math.min(1, intensity));
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const dur = 0.085 + clamped * 0.06;
+    const bufLen = Math.max(128, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+
+    let last = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const t = i / bufLen;
+      const env = Math.sin(Math.PI * Math.pow(t, 0.45)) * Math.exp(-t * 1.4);
+      const white = Math.random() * 2 - 1;
+      // High-frequency crisp fibrous flutter for tearing paper
+      const flutter = 0.72 + 0.28 * Math.sin(t * Math.PI * 14);
+      const sample = (white - last * 0.42) * env * flutter;
+      last = white;
+      data[i] = sample;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1750 + clamped * 950, now);
+    filter.frequency.exponentialRampToValueAtTime(2900, now + dur);
+    filter.Q.setValueAtTime(0.95, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11 + clamped * 0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+  } catch {
+    // ignore Web Audio failure safely
+  }
+}
+
+export function playGiftUnwrapRevealSfx(): void {
+  if (typeof window === 'undefined' || isMuted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const dur = 0.28;
+    const bufLen = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+
+    for (let i = 0; i < bufLen; i++) {
+      const t = i / bufLen;
+      const env = Math.pow(1 - t, 0.75) * Math.min(1, t * 12);
+      const white = Math.random() * 2 - 1;
+      data[i] = (white - last * 0.45) * env;
+      last = white;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1500, now);
+    filter.frequency.exponentialRampToValueAtTime(3400, now + dur);
+    filter.Q.setValueAtTime(0.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+
+    // Warm birthday unwrap reveal chord
+    const notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+    notes.forEach((freq, idx) => {
+      playTone(freq, 0.28, 'triangle', 0.065, 0.07 + idx * 0.055);
+    });
+  } catch {
+    // ignore Web Audio failure safely
+  }
+}
